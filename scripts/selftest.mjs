@@ -407,10 +407,10 @@ await test('예산 기록: 한도일이 바뀌면 새로 시작 · 손상된 항
 });
 
 // ===== 파이프라인(가짜 네트워크) =====
-await test('정상: 9개 파일 생성(파일 지문·급등락 기록 포함) · 급등락만 AI 분석 · 두 모델 고루 사용 · 분석 시각 기록 · 외부 차단 0건', async () => {
+await test('정상: 10개 파일 생성(파일 지문·급등락 기록·지수 하루 종가 포함) · 급등락만 AI 분석 · 두 모델 고루 사용 · 분석 시각 기록 · 외부 차단 0건', async () => {
   const root = workspace();
   const { value } = await pipeline(root);
-  assert.deepEqual([...value.written].sort(), [...FILES, 'manifest.json', 'moves.json'].sort());
+  assert.deepEqual([...value.written].sort(), [...FILES, 'manifest.json', 'moves.json', 'indexhist.json'].sort());
   const q = read(root, 'quotes.json').quotes;
   assert.equal(q.length, 3);
   assert.ok(q.every((x) => x.ok));
@@ -858,7 +858,7 @@ await test('파일 지문(manifest.json): 화면이 받는 파일마다 sha1 앞
   const { value } = await pipeline(root);
   assert.ok(value.written.includes('manifest.json'));
   const man = read(root, 'manifest.json');
-  const names = ['analysis.json', 'history.json', 'investors.json', 'market.json', 'moves.json', 'news.json', 'quotes.json', 'status.json'];
+  const names = ['analysis.json', 'history.json', 'indexhist.json', 'investors.json', 'market.json', 'moves.json', 'news.json', 'quotes.json', 'status.json'];
   assert.deepEqual(Object.keys(man.files).sort(), names, '공시 키가 없으면 disclosures.json이 없어 빠짐(화면은 그 파일만 예전처럼)');
   for (const f of names) assert.equal(man.files[f], sha10(fs.readFileSync(file(root, f))), `${f} 지문`);
   // 다음 회차(간격 밖) — 시세는 바뀌고 과거 시세·뉴스·수급은 직전 값 그대로라 지문도 그대로
@@ -5453,6 +5453,389 @@ await test('종목 편집 반영: 잘못된 요청·읽을 수 없는 설정 파
   const same = applyIn(workspace(), issueBody({ add: [{ code: '005930' }] }));
   assert.equal(same.changed, false, '이미 있는 종목만 → 바뀐 것 없음');
   assert.ok(same.result.startsWith('ℹ️ 바뀐 내용이 없습니다'));
+});
+
+// ---------- 매매 돌아보기(125차) — 시험 파일 만들기: EUC-KR 글자 · UTF-16 · xlsx(zip) · xls(복합 문서 + BIFF8) ----------
+let EUC_MAP = null;
+function eucKr(s) { // TextDecoder로 거꾸로 표를 만든 CP949 인코더(시험용)
+  if (!EUC_MAP) {
+    EUC_MAP = new Map();
+    const dec = new TextDecoder('euc-kr');
+    for (let a = 0x81; a <= 0xFE; a++) for (let b = 0x41; b <= 0xFE; b++) {
+      const ch = dec.decode(Uint8Array.of(a, b));
+      if (ch.length === 1 && ch.charCodeAt(0) !== 0xFFFD && !EUC_MAP.has(ch)) EUC_MAP.set(ch, [a, b]);
+    }
+  }
+  const out = [];
+  for (const ch of s) { const c = ch.charCodeAt(0); if (c < 0x80) out.push(c); else { const p = EUC_MAP.get(ch); if (!p) throw new Error(`EUC-KR에 없는 글자: ${ch}`); out.push(...p); } }
+  return Uint8Array.from(out);
+}
+const utf16le = (s, bom = true) => { const b = Buffer.alloc((bom ? 2 : 0) + s.length * 2); let o = 0; if (bom) { b[0] = 0xFF; b[1] = 0xFE; o = 2; } for (let i = 0; i < s.length; i++) b.writeUInt16LE(s.charCodeAt(i), o + 2 * i); return new Uint8Array(b); };
+const leN = (n, bytes) => { const b = Buffer.alloc(bytes); for (let i = 0; i < bytes; i++) b[i] = Math.floor(n / 2 ** (8 * i)) & 255; return b; };
+// rows: [[값...]] — 짝수 열 글자는 공유 문자열, 홀수 열은 인라인 글자, 숫자는 그대로. 첫 공유 문자열은 글자 조각 둘 + 읽는 법(rPh)
+function xlsxBytes(rows, method = 8) {
+  const sst = [], sidx = new Map();
+  const col = (i) => { let s = ''; i++; while (i) { s = String.fromCharCode(65 + ((i - 1) % 26)) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const xe = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let body = '';
+  rows.forEach((r, ri) => {
+    body += `<row r="${ri + 1}">`;
+    r.forEach((v, ci) => {
+      if (v === '' || v == null) return;
+      const ref = `${col(ci)}${ri + 1}`;
+      if (typeof v === 'number') body += `<c r="${ref}" s="1"><v>${v}</v></c>`;
+      else if (ci % 2) body += `<c r="${ref}" t="inlineStr"><is><t>${xe(v)}</t></is></c>`;
+      else { if (!sidx.has(v)) { sidx.set(v, sst.length); sst.push(v); } body += `<c r="${ref}" t="s"><v>${sidx.get(v)}</v></c>`; }
+    });
+    body += '</row>';
+  });
+  const sstXml = `<sst count="${sst.length}">${sst.map((s, i) => (i ? `<si><t>${xe(s)}</t></si>` : `<si><r><t>${xe(s.slice(0, 1))}</t></r><r><rPr><b/></rPr><t xml:space="preserve">${xe(s.slice(1))}</t></r><rPh sb="0" eb="1"><t>ヨミ</t></rPh></si>`)).join('')}</sst>`;
+  return new Uint8Array(makeZip([
+    ['[Content_Types].xml', '<Types/>'],
+    ['xl/workbook.xml', '<workbook xmlns:r="x"><sheets><sheet name="체결" sheetId="1" r:id="rId3"/></sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Type="x/styles" Target="styles.xml"/><Relationship Target="worksheets/sheet7.xml" Type="x/worksheet" Id="rId3"/></Relationships>'],
+    ['xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>다른 시트</t></is></c></row></sheetData></worksheet>'],
+    ['xl/worksheets/sheet7.xml', `<worksheet><cols><col min="1" max="3" width="12"/></cols><sheetData>${body}</sheetData></worksheet>`],
+    ['xl/sharedStrings.xml', sstXml],
+  ], { method }));
+}
+// xls(BIFF8) — cells: [[행, 열, 값, 꼴]] 꼴: sst·label·num·rk·rkc(×100 정수)·mulrk([값...])·fnum·fstr(수식 글자 결과 → STRING)
+// splitAt = [공유 문자열 번호, 글자 수]면 그 글자 가운데서 SST를 CONTINUE로 나눈다 · mini면 4KB 미만(작은 섹터)
+function xlsBytes(cells, { mini = false, splitAt = null, pad = true, encrypted = false } = {}) {
+  const rec = (type, data) => Buffer.concat([leN(type, 2), leN(data.length, 2), data]);
+  const wide = (s) => [...s].some((c) => c.charCodeAt(0) > 255);
+  const chars = (s, w) => (w ? Buffer.from(utf16le(s, false)) : Buffer.from([...s].map((c) => c.charCodeAt(0))));
+  const xlStr = (s) => { const w = wide(s); return Buffer.concat([leN(s.length, 2), Buffer.from([w ? 1 : 0]), chars(s, w)]); };
+  const f64 = (n) => { const b = Buffer.alloc(8); b.writeDoubleLE(n); return b; };
+  const rkInt = (n) => leN(((n << 2) | 2) >>> 0, 4), rkCent = (x) => leN(((Math.round(x * 100) << 2) | 3) >>> 0, 4);
+  const strs = [], sidx = new Map();
+  for (const c of cells) if (c[3] === 'sst' && !sidx.has(c[2])) { sidx.set(c[2], strs.length); strs.push(c[2]); }
+  const sstParts = [leN(strs.length, 4), leN(strs.length, 4)], cont = [];
+  let cur = sstParts;
+  strs.forEach((s, i) => {
+    const w = wide(s);
+    if (splitAt && splitAt[0] === i) {
+      const w2 = wide(s.slice(splitAt[1])); // 이어지는 레코드의 글자 꼴은 따로(앞이 2바이트여도 뒤가 영문이면 1바이트)
+      cur.push(Buffer.concat([leN(s.length, 2), Buffer.from([w ? 1 : 0]), chars(s.slice(0, splitAt[1]), w)]));
+      cur = cont;
+      cur.push(Buffer.from([w2 ? 1 : 0]), chars(s.slice(splitAt[1]), w2));
+    } else cur.push(xlStr(s));
+  });
+  const glob = [rec(0x0809, Buffer.concat([leN(0x0600, 2), leN(0x0005, 2), Buffer.alloc(12)]))];
+  if (encrypted) glob.push(rec(0x002F, Buffer.alloc(6)));
+  glob.push(rec(0x00FC, Buffer.concat(sstParts)));
+  if (cont.length) glob.push(rec(0x003C, Buffer.concat(cont)));
+  if (pad) glob.push(rec(0x00EF, Buffer.alloc(mini ? 64 : 4200))); // 크기 채우기 — 모르는 레코드는 건너뛴다
+  glob.push(rec(0x000A, Buffer.alloc(0)));
+  const sheet = [rec(0x0809, Buffer.concat([leN(0x0600, 2), leN(0x0010, 2), Buffer.alloc(12)]))];
+  for (const [r, c, v, kind] of cells) {
+    const rc = Buffer.concat([leN(r, 2), leN(c, 2), leN(15, 2)]);
+    if (kind === 'sst') sheet.push(rec(0x00FD, Buffer.concat([rc, leN(sidx.get(v), 4)])));
+    else if (kind === 'label') sheet.push(rec(0x0204, Buffer.concat([rc, xlStr(v)])));
+    else if (kind === 'num') sheet.push(rec(0x0203, Buffer.concat([rc, f64(v)])));
+    else if (kind === 'rk') sheet.push(rec(0x027E, Buffer.concat([rc, rkInt(v)])));
+    else if (kind === 'rkc') sheet.push(rec(0x027E, Buffer.concat([rc, rkCent(v)])));
+    else if (kind === 'mulrk') sheet.push(rec(0x00BD, Buffer.concat([leN(r, 2), leN(c, 2), ...v.map((x) => Buffer.concat([leN(15, 2), Number.isInteger(x) ? rkInt(x) : rkCent(x)])), leN(c + v.length - 1, 2)])));
+    else if (kind === 'fnum') sheet.push(rec(0x0006, Buffer.concat([rc, f64(v), Buffer.alloc(8)])));
+    else if (kind === 'fstr') { sheet.push(rec(0x0006, Buffer.concat([rc, Buffer.from([0, 0, 0, 0, 0, 0, 0xFF, 0xFF]), Buffer.alloc(8)]))); sheet.push(rec(0x0207, xlStr(v))); }
+  }
+  sheet.push(rec(0x000A, Buffer.alloc(0)));
+  const data = Buffer.concat([...glob, ...sheet]);
+  // 복합 문서 — 512바이트 섹터: 0 = FAT, 그다음 (작은 섹터 표·작은 스트림) · 통합 문서 · 디렉터리
+  const SS = 512, sectors = [Buffer.alloc(SS)], fat = [0xFFFFFFFD];
+  const alloc = (bytes) => {
+    const start = sectors.length, n = Math.max(1, Math.ceil(bytes.length / SS));
+    for (let i = 0; i < n; i++) { const s = Buffer.alloc(SS); bytes.copy(s, 0, i * SS, Math.min((i + 1) * SS, bytes.length)); sectors.push(s); fat.push(i === n - 1 ? 0xFFFFFFFE : start + i + 1); }
+    return start;
+  };
+  let wbStart, rootStart = 0xFFFFFFFE, rootSize = 0, mfStart = 0xFFFFFFFE, nMf = 0;
+  if (!mini) { assert.ok(data.length >= 4096, '일반 섹터 시험 파일은 4KB 이상'); wbStart = alloc(data); }
+  else {
+    assert.ok(data.length < 4096, '작은 섹터 시험 파일은 4KB 미만');
+    const nm = Math.ceil(data.length / 64), mf = Buffer.alloc(SS);
+    for (let i = 0; i < 128; i++) mf.writeUInt32LE(i < nm ? (i === nm - 1 ? 0xFFFFFFFE : i + 1) : 0xFFFFFFFF, i * 4);
+    mfStart = alloc(mf); nMf = 1;
+    const ms = Buffer.alloc(nm * 64); data.copy(ms);
+    rootStart = alloc(ms); rootSize = ms.length; wbStart = 0;
+  }
+  const dir = Buffer.alloc(SS);
+  const ent = (o, nm, type, start, size, child) => {
+    for (let i = 0; i < nm.length; i++) dir.writeUInt16LE(nm.charCodeAt(i), o + 2 * i);
+    dir.writeUInt16LE((nm.length + 1) * 2, o + 64); dir[o + 66] = type; dir[o + 67] = 1;
+    dir.writeUInt32LE(0xFFFFFFFF, o + 68); dir.writeUInt32LE(0xFFFFFFFF, o + 72); dir.writeUInt32LE(child, o + 76);
+    dir.writeUInt32LE(start, o + 116); dir.writeUInt32LE(size, o + 120);
+  };
+  ent(0, 'Root Entry', 5, rootStart, rootSize, 1);
+  ent(128, 'Workbook', 2, wbStart, data.length, 0xFFFFFFFF);
+  for (const o of [256, 384]) { dir.writeUInt32LE(0xFFFFFFFF, o + 68); dir.writeUInt32LE(0xFFFFFFFF, o + 72); dir.writeUInt32LE(0xFFFFFFFF, o + 76); }
+  const dirStart = alloc(dir);
+  for (let i = 0; i < 128; i++) sectors[0].writeUInt32LE(i < fat.length ? fat[i] : 0xFFFFFFFF, i * 4);
+  const hdr = Buffer.alloc(512);
+  Buffer.from([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]).copy(hdr);
+  hdr.writeUInt16LE(0x3E, 0x18); hdr.writeUInt16LE(3, 0x1A); hdr.writeUInt16LE(0xFFFE, 0x1C); hdr.writeUInt16LE(9, 0x1E); hdr.writeUInt16LE(6, 0x20);
+  hdr.writeUInt32LE(1, 0x2C); hdr.writeUInt32LE(dirStart, 0x30); hdr.writeUInt32LE(4096, 0x38); hdr.writeUInt32LE(mfStart, 0x3C); hdr.writeUInt32LE(nMf, 0x40); hdr.writeUInt32LE(0xFFFFFFFE, 0x44);
+  hdr.writeUInt32LE(0, 0x4C); for (let i = 1; i < 109; i++) hdr.writeUInt32LE(0xFFFFFFFF, 0x4C + i * 4);
+  return new Uint8Array(Buffer.concat([hdr, ...sectors]));
+}
+// review.js의 계산부(화면 앞까지)를 따로 띄운다 — 화면 코드(document)는 빼고, 브라우저 내장(TextDecoder·DecompressionStream·Response)은 Node 것을 넘긴다
+async function reviewCalc() {
+  const vm = await import('node:vm');
+  const js = fs.readFileSync(new URL('../docs/review.js', import.meta.url), 'utf8');
+  const block = js.slice(js.indexOf('// ---------- 계산'), js.indexOf('// ---------- 화면'));
+  return vm.runInNewContext(`${block}; ({ readTable, textTable, parseTrades, buildRounds, review, makeCtx, renderReview, mergeExecs, toDay, toSec, toNum, toSide, splitName, decodeText, ERR_TEXT })`,
+    { TextDecoder, TextEncoder, DecompressionStream, Blob, Response, Uint8Array, DataView, ArrayBuffer });
+}
+const plainJ = (x) => JSON.parse(JSON.stringify(x)); // vm 안 배열·객체는 다른 영역 — 깊은 비교 전에 평범한 값으로
+const nearly = (a, b, eps, what) => assert.ok(Math.abs(a - b) <= eps, `${what}: ${a} ≠ ${b}`);
+const RV_TODAY = '20261127';
+
+await test('매매 돌아보기(파일 읽기): EUC-KR CSV·UTF-8 BOM·UTF-16 탭·HTML 표(rowspan·colspan)·엑셀 2003 XML·xlsx·xls(BIFF8 — CONTINUE·작은 섹터) → 같은 체결', async () => {
+  const R = await reviewCalc();
+  const parse = async (bytes) => R.parseTrades(await R.readTable(bytes), RV_TODAY);
+  // 체결내역 CSV(EUC-KR) — 제목 줄·최근 것부터·'A' 붙은 코드·합계 줄
+  const f1 = await parse(eucKr(['체결내역 조회 (기간: 2026/11/24 ~ 2026/11/26)',
+    '체결일자,체결시간,종목코드,종목명,매매구분,체결수량,체결단가,체결금액,수수료,제세금',
+    '2026/11/26,09:12:30,A005930,삼성전자,현금매도,10,"103,000","1,030,000",150,"2,060"',
+    '2026/11/26,09:01:05,A005930,삼성전자,현금매수,10,"100,000","1,000,000",150,0',
+    '2026/11/25,09:40:00,A000660,SK하이닉스,매도,5,"190,000","950,000",140,"1,900"',
+    '2026/11/25,09:02:00,A000660,SK하이닉스,매수,5,"200,000","1,000,000",150,0',
+    '합계,,,,,30,,"3,980,000",590,"3,960"'].join('\r\n')));
+  assert.ok(!f1.error, f1.error);
+  assert.deepEqual(plainJ(f1.execs.map((e) => e.side + e.day.slice(6) + e.code)), ['B25000660', 'S25000660', 'B26005930', 'S26005930'], '일어난 순서·합계 줄 뺌');
+  assert.equal(f1.info.hasCost, true); assert.equal(f1.info.hasTime, true); assert.equal(f1.info.kind, 'text');
+  const r1 = R.buildRounds(f1.execs).rounds;
+  assert.equal(r1.length, 2);
+  const ss = r1.find((x) => x.code === '005930');
+  nearly(ss.pnl, 1030000 - 150 - 2060 - 1000150, 0.01, '삼성 손익(수수료·세금 뺌)');
+  nearly(ss.ret, ss.pnl / 1000150 * 100, 1e-9, '수익률 = 손익 ÷ 산 돈');
+  assert.equal(ss.s0, 9 * 3600 + 65); assert.equal(ss.s1, 9 * 3600 + 750);
+  // 거래내역(UTF-8 BOM) — 입출금·배당 줄 섞임, 정산금액 믿음, 시각 없음
+  const f2 = await parse(new TextEncoder().encode(String.fromCharCode(0xFEFF) + ['거래일자,거래종류,종목명,거래수량,거래단가,거래금액,수수료,제세금,정산금액,예수금잔액',
+    '2026.11.20,이체입금,,0,0,"5,000,000",0,0,"5,000,000","5,000,000"',
+    '2026.11.20,이자입금,,0,0,12,0,2,10,"5,000,010"',
+    '2026.11.20,장내매수,에코프로비엠,20,"150,000","3,000,000",450,0,"3,000,450","1,999,560"',
+    '2026.11.21,장내매도,에코프로비엠,20,"156,000","3,120,000",468,"5,616","3,113,900","5,113,460"',
+    '2026.11.21,배당금입금,삼성전자,0,0,"3,610",0,550,"3,060","5,116,520"',
+    '2026.11.22,출금,,0,0,"100,000",0,0,"100,000","5,016,520"'].join('\n')));
+  assert.equal(f2.execs.length, 2, '입출금·배당 줄은 뺌(그런 줄이 많아도 매매 구분 열을 찾음)');
+  assert.equal(f2.info.hasTime, false);
+  nearly(R.buildRounds(f2.execs).rounds[0].pnl, 3113900 - 3000450, 0.01, '정산금액 손익(열에 없는 비용까지)');
+  // HTML 표(EUC-KR) — 제목 줄 + 두 줄 머리(rowspan·colspan) · 날짜는 묶음 첫 줄에만 · 이름 속 코드 · 오전/오후
+  const html = `<html><head><meta charset="euc-kr"><style>td{x:1}</style></head><body><table border=1>
+<tr><td colspan=6>주식 체결내역</td></tr>
+<tr><th rowspan=2>일자</th><th rowspan=2>종목명</th><th rowspan=2>구분</th><th colspan=2>체결</th><th rowspan=2>시간</th></tr>
+<tr><th>수량</th><th>단가</th></tr>
+<tr><td>2026-11-26</td><td>삼성전자 (005930)</td><td>매수</td><td>10</td><td>100,000</td><td>오전 9:01:05</td></tr>
+<tr><td></td><td>삼성전자 (005930)</td><td>매도</td><td>10</td><td>99,000</td><td>오후 1:30:00</td></tr>
+</table></body></html>`;
+  const t4 = await R.readTable(eucKr(html));
+  assert.equal(t4.kind, 'html');
+  const f4 = R.parseTrades(t4, RV_TODAY);
+  assert.deepEqual(plainJ(f4.execs.map((e) => [e.side, e.day, e.sec, e.code, e.name])), [['B', '20261126', 32465, '005930', '삼성전자'], ['S', '20261126', 48600, '005930', '삼성전자']]);
+  assert.equal(f4.info.hasCost, false, '수수료 열 없음');
+  // 엑셀 2003 XML — 일시 한 칸 · '매도/매수' · ss:Index · 엔티티
+  const cell = (v, t = 'String', a = '') => `<Cell${a}><Data ss:Type="${t}">${v}</Data></Cell>`;
+  const t5 = await R.readTable(new TextEncoder().encode(`<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="a"><Table>
+<Row>${cell('주문일시')}${cell('종목명')}${cell('매도/매수')}${cell('체결량')}${cell('체결가')}</Row>
+<Row>${cell('2026-11-25 08:45:10')}${cell('LG전자 &amp; 우')}${cell('매수', 'String', ' ss:Index="3"')}${cell(7, 'Number')}${cell(95000, 'Number')}</Row>
+<Row>${cell('2026-11-25 09:03:00')}${cell('LG전자 &amp; 우')}${cell('매도')}${cell(7, 'Number')}${cell(97850, 'Number')}</Row></Table></Worksheet></Workbook>`));
+  assert.equal(t5.kind, 'xml');
+  const f5 = R.parseTrades(t5, RV_TODAY);
+  assert.equal(f5.execs[0].name, 'LG전자 & 우'); assert.equal(f5.execs[0].sec, 8 * 3600 + 2710);
+  // xlsx — 엑셀 날짜·시각 숫자 · 나눠 팔기 · rels로 고른 시트 · 공유/인라인 글자 · 저장(무압축)도
+  const serial = (Date.UTC(2026, 10, 23) - Date.UTC(1899, 11, 30)) / 86400e3;
+  const xrows = [['체결일자', '체결시각', '종목명', '매매구분', '체결수량', '체결단가', '수수료', '세금'],
+    [serial, 0.37645833, '파두', '매수', 50, 30000, 225, 0], [serial, 0.38541667, '파두', '매도', 30, 31500, 142, 1890], [serial, 0.39583333, '파두', '매도', 20, 29000, 87, 1160]];
+  for (const method of [8, 0]) {
+    const t6 = await R.readTable(xlsxBytes(xrows, method));
+    assert.equal(t6.kind, 'xlsx');
+    assert.equal(t6.rows[0][0], '체결일자', '글자 조각 잇기·읽는 법 뺌');
+    const f6 = R.parseTrades(t6, RV_TODAY);
+    assert.ok(!f6.error, `${f6.error} ${JSON.stringify(f6.diag)}`);
+    assert.equal(f6.execs[0].day, '20261123'); assert.equal(f6.execs[0].sec, 9 * 3600 + 126);
+    const r6 = R.buildRounds(f6.execs).rounds;
+    assert.equal(r6.length, 1, '나눠 판 것도 한 회차');
+    nearly(r6[0].pnl, 945000 - 142 - 1890 + 580000 - 87 - 1160 - 1500225, 0.02, 'xlsx 손익(이동평균)');
+    assert.equal(r6[0].s1, 9 * 3600 + 1800, '마지막 판 시각');
+  }
+  // xls(BIFF8) — SST가 글자 가운데서 CONTINUE로 나뉨(뒤 글자 꼴 바뀜) · LABELSST·LABEL·NUMBER·RK·MULRK·수식(숫자·글자)
+  const xc = [[0, 0, '일자', 'sst'], [0, 1, '시간', 'sst'], [0, 2, '종목명', 'sst'], [0, 3, '매매구분', 'sst'], [0, 4, '체결수량', 'sst'], [0, 5, '체결단가', 'sst'], [0, 6, '체결금액', 'label'], [0, 7, '수수료', 'fstr'], [0, 8, '비고', 'sst'],
+    [1, 0, '20261126', 'label'], [1, 1, '090105', 'label'], [1, 2, 'SK하이닉스', 'sst'], [1, 3, '매수', 'sst'], [1, 4, [10, 200000, 2000000], 'mulrk'], [1, 7, 300, 'num'], [1, 8, '코드 KRX', 'sst'],
+    [2, 0, '20261126', 'fstr'], [2, 1, '091500', 'label'], [2, 2, 'SK하이닉스', 'sst'], [2, 3, '매도', 'sst'], [2, 4, 10, 'rk'], [2, 5, 210000, 'num'], [2, 6, 2100000, 'rkc'], [2, 7, 315, 'fnum']];
+  const t7 = await R.readTable(xlsBytes(xc, { splitAt: [9, 3] }));
+  assert.equal(t7.kind, 'xls');
+  assert.equal(t7.rows[1][2], 'SK하이닉스');
+  assert.equal(t7.rows[1][8], '코드 KRX', 'CONTINUE로 넘어가며 2바이트 → 1바이트 글자');
+  assert.equal(t7.rows[2][3], '매도', '나뉜 뒤 공유 문자열');
+  assert.equal(t7.rows[0][7], '수수료', '수식 글자 결과');
+  assert.equal(t7.rows[2][6], '2100000', 'RK ×100');
+  const f7 = R.parseTrades(t7, RV_TODAY);
+  nearly(R.buildRounds(f7.execs).rounds[0].pnl, 2100000 - 315 - 2000300, 0.01, 'xls 손익');
+  const t8 = await R.readTable(xlsBytes([[0, 0, '체결일자', 'sst'], [0, 1, '종목명', 'sst'], [0, 2, '구분', 'sst'], [0, 3, '수량', 'sst'], [0, 4, '단가', 'sst'],
+    [1, 0, '2026-11-20', 'label'], [1, 1, '두산에너빌리티', 'sst'], [1, 2, '매수', 'sst'], [1, 3, 100, 'rk'], [1, 4, 50000, 'rk'],
+    [2, 0, '2026-11-20', 'label'], [2, 1, '두산에너빌리티', 'sst'], [2, 2, '매도', 'sst'], [2, 3, 100, 'rk'], [2, 4, 51500.5, 'num']], { mini: true, pad: false }));
+  nearly(R.buildRounds(R.parseTrades(t8, RV_TODAY).execs).rounds[0].pnl, 150050, 0.01, '작은 섹터 xls');
+  await assert.rejects(R.readTable(xlsBytes(xc, { encrypted: true })), /암호가 걸린/, '암호 걸린 xls는 이유를 말함');
+  await assert.rejects(R.readTable(new TextEncoder().encode('%PDF-1.7 ...')), /PDF는 읽을 수 없어요/);
+  // UTF-16 탭(BOM) · 날짜 열 없는 당일 화면 → 오늘
+  const f9 = await parse(utf16le(['종목명\t매매구분\t체결수량\t체결단가\t체결시간', '셀트리온\t매수\t5\t180,000\t09:00:12', '셀트리온\t매도\t5\t184,000\t09:03:40'].join('\r\n')));
+  assert.equal(f9.info.dated, false);
+  assert.deepEqual(plainJ(f9.execs.map((e) => e.day)), [RV_TODAY, RV_TODAY]);
+});
+
+await test('매매 돌아보기(열 찾기): 매매일지(한 줄에 매수·매도)·두 줄이 한 기록·구분 열이 시장이면 내용으로·해외 통화·못 읽으면 열 이름 줄(숫자 가림)', async () => {
+  const R = await reviewCalc();
+  const P = (s) => R.parseTrades(R.textTable(s), RV_TODAY);
+  const j = P(['일자\t종목명\t매수수량\t매수평균가\t매수금액\t매도수량\t매도평균가\t매도금액\t수수료\t세금\t손익', '2026-11-24\t한화오션\t30\t100,000\t3,000,000\t30\t103,500\t3,105,000\t915\t5,589\t98,496',
+    '합계\t\t30\t\t3,000,000\t30\t\t3,105,000\t915\t5,589\t98,496'].join('\n'));
+  assert.equal(j.info.split, true);
+  assert.deepEqual(plainJ(j.execs.map((e) => e.side)), ['B', 'S'], '같은 날 산 것 먼저');
+  nearly(R.buildRounds(j.execs).rounds[0].pnl, 98496, 0.01, '매매일지 손익 — 수수료는 금액 비율, 세금은 판 쪽');
+  const st = P(['주문번호\t종목명\t매매구분\t체결수량\t체결시간', '원주문번호\t종목코드\t주문유형\t체결단가\t체결일자',
+    '0001\t카카오\t매수\t10\t09:05:00', '\t035720\t지정가\t45,000\t2026/11/24', '0002\t카카오\t매도\t10\t09:20:00', '\t035720\t지정가\t46,500\t2026/11/24'].join('\n'));
+  assert.deepEqual(plainJ(st.execs.map((e) => [e.side, e.code, e.price, e.sec, e.day])), [['B', '035720', 45000, 32700, '20261124'], ['S', '035720', 46500, 33600, '20261124']]);
+  const mk = P(['일자,구분,종목명,내용,수량,단가', '2026-11-23,코스닥,알테오젠,매수,3,"400,000"', '2026-11-23,코스닥,알테오젠,매도,3,"412,000"'].join('\n'));
+  assert.deepEqual(plainJ(mk.execs.map((e) => e.side)), ['B', 'S'], "'구분'이 시장 구분이면 내용으로 찾은 열");
+  const fx = P(['체결일자,종목명,매매구분,체결수량,체결단가,통화', '2026-11-20,TSLA,매수,1,350.5,USD', '2026-11-20,삼성전자,매도,5,"101,000",KRW', '2026-11-21,HD현대중공업,매수,2,"400,000",KRW'].join('\n'));
+  assert.equal(fx.info.skip.foreign, 1, '원화가 아닌 줄 뺌');
+  const v = R.review(fx.execs, R.makeCtx(), 3);
+  assert.equal(v.rounds.length, 0); assert.equal(v.orphans.length, 1, '산 기록 없는 매도'); assert.equal(v.open.length, 1, '보유 중');
+  assert.match(R.renderReview(v, { today: RV_TODAY }), /끝난 회차가 없어요/);
+  const bad = P('가나,다라,마바\n1,234,567\n8,9,10');
+  assert.equal(bad.error, 'head');
+  assert.deepEqual(plainJ(bad.diag), ['가나 | 다라 | 마바', '0 | 000 | 000', '0 | 0 | 00'], '숫자는 0으로 가림');
+  assert.equal(P('일자,종목명,수량,단가\n2026-11-20,삼성전자,1,100').error, 'side');
+  assert.equal(P('일자,종목명,구분,수량,단가\n2026-11-20,삼성전자,입고,0,100').error, 'empty');
+  // 최근 것부터 적힌 파일에서 같은 초에 사고판 것 — 뒤집어야 산 것이 먼저
+  const tie = P(['체결일시,종목명,매매구분,체결수량,체결단가', '2026-11-26 09:30:00,셀트리온,매도,5,"184,000"', '2026-11-26 09:30:00,셀트리온,매수,5,"180,000"',
+    '2026-11-26 09:10:00,카카오,매수,1,"45,000"', '2026-11-25 15:00:00,카카오,매도,2,"44,000"'].join('\n'));
+  const tr = R.buildRounds(tie.execs);
+  assert.equal(tr.rounds.length, 1, '같은 시각이면 파일 순서를 거꾸로(최근 것부터인 파일)'); assert.equal(tr.orphans.length, 1, '앞선 날 판 것만 산 기록 없음');
+  assert.ok(R.ERR_TEXT.head && R.ERR_TEXT.side && R.ERR_TEXT.empty);
+  // 낱개 — 날짜·시각·숫자·구분·종목
+  assert.equal(R.toDay('2026년 11월 7일', RV_TODAY), '20261107'); assert.equal(R.toDay('26.11.07', RV_TODAY), '20261107');
+  assert.equal(R.toDay('12/30', RV_TODAY), '20251230', '연도 없으면 올해 — 오늘보다 뒤면 지난해');
+  assert.equal(R.toDay('11/26', RV_TODAY), '20261126'); assert.equal(R.toDay('46353', RV_TODAY), '20261127', '엑셀 날짜 숫자');
+  assert.equal(R.toSec('090123'), 32483); assert.equal(R.toSec('90123'), 32483); assert.equal(R.toSec('0905'), 32700);
+  assert.equal(R.toSec('오후 12:10'), 43800); assert.equal(R.toSec('오전 12:10'), 600); assert.equal(R.toSec('20261127093012'), 34212); assert.equal(R.toSec('0.5'), 43200);
+  assert.equal(R.toNum('(1,234)'), -1234); assert.equal(R.toNum('△500'), -500); assert.equal(R.toNum('▲3.5%'), 3.5); assert.equal(R.toNum('1,000원'), 1000); assert.ok(Number.isNaN(R.toNum('2026-11-27')));
+  assert.equal(R.toSide('신용매도상환'), 'S'); assert.equal(R.toSide('현금매수'), 'B'); assert.equal(R.toSide('매수/매도'), null); assert.equal(R.toSide('BUY'), 'B');
+  assert.deepEqual(plainJ(R.splitName('KODEX 200', '')), { name: 'KODEX 200', code: '' });
+  assert.deepEqual(plainJ(R.splitName('삼성전자', 'KR7005930003')), { name: '삼성전자', code: '005930' });
+  assert.deepEqual(plainJ(R.splitName('A0001A0 신규', '')), { name: '신규', code: '0001A0' });
+});
+
+await test('매매 돌아보기(회차·묶음·그리기): 이동평균 회차 · 겹친 파일 한 번만 · 그날 시장·산 위치·판 뒤 종가·급등락 기록 · 시각별 · 목표 · 이름 이스케이프', async () => {
+  const R = await reviewCalc();
+  const e = (side, day, sec, name, code, qty, price, fee = 0, tax = 0) => ({ side, day, sec, name, code, qty, price, amt: qty * price, fee, tax, cash: side === 'B' ? qty * price + fee + tax : qty * price - fee - tax });
+  // 겹침 — 같은 파일을 두 번 넣으면 한 번만, 한 파일 안 똑같은 줄(나눠 체결)은 그대로
+  const a = [e('B', '20261126', 100, '가', '000001', 1, 100), e('B', '20261126', 100, '가', '000001', 1, 100), e('S', '20261126', 200, '가', '000001', 2, 100)];
+  assert.equal(R.mergeExecs(a, a).length, 3);
+  assert.equal(R.mergeExecs(a, [a[0], a[0], a[0]]).length, 4);
+  // 물타기·나눠 팔기 — 보유가 0이 될 때까지 한 회차, 판 뒤 다시 사면 새 회차
+  const w = R.buildRounds([e('B', '20261120', 33000, '나', '000002', 10, 1000), e('B', '20261120', 33100, '나', '000002', 10, 900), e('S', '20261120', 33200, '나', '000002', 5, 1000),
+    e('S', '20261121', 33300, '나', '000002', 15, 980), e('B', '20261121', 34000, '나', '000002', 3, 1000)]);
+  assert.equal(w.rounds.length, 1); assert.equal(w.open.length, 1, '다시 산 것은 보유 중');
+  nearly(w.rounds[0].pnl, 5 * 1000 + 15 * 980 - 19000, 1e-6, '이동평균 손익');
+  assert.equal(w.rounds[0].d1, '20261121');
+  const d = (m, day) => Date.UTC(2026, m - 1, day);
+  const ctx = R.makeCtx({
+    list: { kr: [['005930', '삼성전자', 'KOSPI', 1], ['000660', 'SK하이닉스', 'KOSPI', 2]] },
+    idx: { KOSPI: { dates: [d(11, 24), d(11, 25), d(11, 26)], closes: [4000, 4040, 3960] }, KOSDAQ: null },
+    hist: { '005930': { dates: [d(11, 24), d(11, 25), d(11, 26)], closes: [98000, 99000, 104000] } },
+    moves: { '005930': [{ d: '20261126', p: 5.05, r: '[특징주] 삼성전자, <b>HBM</b> 공급 기대' }] },
+  });
+  const execs = [
+    e('B', '20261126', 32465, '삼성전자', '', 10, 100000, 150), e('S', '20261126', 33150, '삼성전자', '', 10, 103000, 150, 2060),
+    e('B', '20261125', 32760, 'SK하이닉스', '000660', 5, 200000, 150), e('S', '20261125', 34800, 'SK하이닉스', '000660', 5, 190000, 140, 1900),
+    e('B', '20261124', 31000, '<img src=x onerror=alert(1)>', '', 1, 1000), e('S', '20261124', 31100, '<img src=x onerror=alert(1)>', '', 1, 1100),
+  ];
+  const v = R.review(execs, ctx, 3);
+  const ss = v.rounds.find((r) => r.code === '005930');
+  assert.equal(ss.mkt, 'KOSPI', '이름으로 코드·시장 찾음');
+  nearly(ss.mktPct, (3960 / 4040 - 1) * 100, 1e-9, '그날 코스피');
+  nearly(ss.prem, (100000 / 99000 - 1) * 100, 1e-9, '산 위치(전날 종가 대비)');
+  nearly(ss.after, (104000 / 103000 - 1) * 100, 1e-9, '판 뒤 그날 종가');
+  assert.equal(ss.move.p, 5.05);
+  const s = v.sum;
+  assert.equal(s.all.n, 3); assert.equal(s.all.win, 2); assert.equal(s.hit, 1, '+3% 넘은 회차'); assert.equal(s.gain, 1); assert.equal(s.loss, 1);
+  assert.equal(R.review(execs, ctx, 2.5).sum.hit, 2, '목표를 낮추면 늘어남');
+  assert.deepEqual(plainJ(s.byTime.map((g) => [g.label, g.n])), [['9시 전 (프리마켓)', 1], ['09:00~09:04', 1], ['09:05~09:14', 1]]);
+  assert.deepEqual(plainJ(s.byMkt.map((g) => g.label)), ['상승 (+0.5~2%)', '하락 (-0.5~2%)']);
+  assert.deepEqual(plainJ(s.byPrem.map((g) => [g.label, g.n])), [['0~3% 위', 1]]);
+  assert.equal(s.holdN, 3); nearly(s.holdLoss, (34800 - 32760) / 60, 1e-9, '손실 회차 보유(분)');
+  assert.equal(s.afterN, 1); assert.equal(s.afterUp, 1);
+  assert.deepEqual(plainJ(s.stocks.map((x) => x.name)), ['삼성전자', '<img src=x onerror=alert(1)>', 'SK하이닉스'], '종목별 손익 큰 순');
+  // 하루 제한폭을 넘는 차이(분할 등)는 산 위치에서 뺌
+  const split = R.review([e('B', '20261126', 32465, '삼성전자', '005930', 1, 20000), e('S', '20261126', 33000, '삼성전자', '005930', 1, 20500)], ctx, 3);
+  assert.equal(split.rounds[0].prem, null);
+  // 다음 날 판 회차 — 산 위치는 산 날의 전날 종가, 판 뒤 그날 종가는 같은 날 판 것만
+  const over = R.review([e('B', '20261125', 32465, '삼성전자', '005930', 1, 99000), e('S', '20261126', 33000, '삼성전자', '005930', 1, 103000)], ctx, 3).rounds[0];
+  nearly(over.prem, (99000 / 98000 - 1) * 100, 1e-9, '산 날(11/25)의 전날(11/24) 종가');
+  assert.equal(over.after, null);
+  const html = R.renderReview(v, { today: RV_TODAY, info: { hasCost: true } });
+  assert.ok(!html.includes('<img src=x'), '종목 이름 이스케이프');
+  assert.ok(!html.includes('<b>HBM</b>'), '급등락 이유 이스케이프');
+  assert.match(html, /<b class="rv-v ">67%<\/b>/, '승률');
+  assert.match(html, /목표 \+3% 이상/);
+  assert.match(html, /수수료·세금 4,550원 뺀 값/);
+  assert.match(html, /코스피 <span class="down-c">-2\.0%<\/span>/);
+  assert.match(html, /그날 \+5\.05% · \[특징주\]/);
+  assert.match(html, /11\/26\(목\)/, '올해면 연도 없이');
+  assert.match(html, /09:01→09:12/);
+  assert.match(html, /이익 회차는 평균 <b>7분<\/b>, 손실 회차는 평균 <b>34분<\/b>/);
+  assert.match(R.renderReview(v, { today: RV_TODAY, info: { hasCost: false } }), /수수료·세금 열이 없어 빼기 전 금액/);
+  // 많으면 '모두 보기' — 회차 30개·종목 10개까지 먼저
+  const many = [];
+  for (let i = 0; i < 35; i++) { const code = String(100000 + (i % 12)); many.push(e('B', '20261120', 33000 + i * 10, `종목${i % 12}`, code, 1, 1000), e('S', '20261120', 33005 + i * 10, `종목${i % 12}`, code, 1, 1010)); }
+  const vm2 = R.review(many, R.makeCtx(), 3);
+  const h2 = R.renderReview(vm2, { today: RV_TODAY });
+  assert.match(h2, /data-more="rounds">모두 보기 \(35회\)/); assert.match(h2, /data-more="stocks">모두 보기 \(12종목\)/);
+  assert.equal((h2.match(/<td class="c-day">/g) || []).length, 30);
+  const h3 = R.renderReview(vm2, { today: RV_TODAY, all: true, allStocks: true });
+  assert.equal((h3.match(/<td class="c-day">/g) || []).length, 35); assert.ok(!h3.includes('data-more'));
+});
+
+await test('매매 돌아보기 화면: 외부 통신 막힘(CSP connect-src self·form-action none)·스크립트는 이 사이트 것만·요소 id 맞음 · 대시보드 바닥글·설명서 링크', async () => {
+  const page = fs.readFileSync(new URL('../docs/review.html', import.meta.url), 'utf8');
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1] || '';
+  assert.match(csp, /connect-src 'self'/); assert.match(csp, /script-src 'self'/); assert.match(csp, /form-action 'none'/); assert.match(csp, /default-src 'self'/);
+  assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"/g)].map((m) => m[1]), ['./theme.js', './review.js'], '스크립트는 이 사이트 파일만');
+  assert.ok(!/<form\b/i.test(page), '폼 없음');
+  assert.match(page, /name="robots" content="noindex, nofollow"/);
+  const js = fs.readFileSync(new URL('../docs/review.js', import.meta.url), 'utf8');
+  const ids = [...new Set([...js.matchAll(/\$\('#([A-Za-z]+)'\)/g)].map((m) => m[1]))];
+  assert.ok(ids.length >= 10, ids.join(','));
+  for (const id of ids) assert.ok(page.includes(`id="${id}"`), `review.html에 #${id}`);
+  assert.ok(!/https?:\/\//.test(js.replace(/^\s*\/\/.*$/gm, '')), '스크립트에 바깥 주소 없음');
+  assert.match(js, /fetch\(v \? `\.\/data\/\$\{name\}\?v=\$\{v\}` : `\.\/data\/\$\{name\}`\)/, '대시보드 데이터만 읽음');
+  assert.match(fs.readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8'), /<a href="\.\/review\.html">내 매매 돌아보기<\/a>/);
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.match(help, /<a href="#s11">매매 돌아보기<\/a>/); assert.match(help, /\{id:"s11", title:"⑪ 내 매매 돌아보기"/);
+});
+
+await test('봇: 코스피·코스닥 하루 종가 1년(indexhist.json — 매매 돌아보기의 그날 시장) · 30분 간격 · 못 받으면 직전 값 · 파일 지문', async () => {
+  const root = workspace();
+  await pipeline(root, CALM);
+  const ix = read(root, 'indexhist.json');
+  assert.ok(ix.KOSPI.closes.length >= 100 && ix.KOSDAQ.closes.length >= 100, '두 지수 모두');
+  assert.equal(ix.KOSPI.dates.length, ix.KOSPI.closes.length);
+  for (const sym of ['%5EKS11', '%5EKQ11']) assert.ok(NET.calls.some((u) => u.includes(`/chart/${sym}?interval=1d&range=1y`)), `${sym} 1년 일봉`);
+  assert.match(read(root, 'manifest.json').files['indexhist.json'], /^[0-9a-f]{10}$/, '화면용 파일 지문');
+  // 간격 밖(10분 뒤, 매번 새로 받기 아님) — 다시 받지 않음
+  await pipeline(root, CALM, NOW_KR + 10 * MIN, { refreshAll: false });
+  assert.ok(!NET.calls.some((u) => u.includes('range=1y')), '30분 간격 안엔 다시 안 받음');
+  // 코스닥만 실패 — 코스피는 새 값, 코스닥은 직전 값
+  const prev = read(root, 'indexhist.json');
+  writeData(root, 'indexhist.json', { ...prev, KOSPI: { dates: prev.KOSPI.dates.slice(0, 50), closes: prev.KOSPI.closes.slice(0, 50) } });
+  await pipeline(root, { ...CALM, yahoo: (m, u) => (/KQ11/.test(decodeURIComponent(m[1])) ? text('err', 500) : json(yahooChart(decodeURIComponent(m[1])))) });
+  const after = read(root, 'indexhist.json');
+  assert.ok(after.KOSPI.closes.length >= 100, '코스피 새로 받음');
+  assert.deepEqual(after.KOSDAQ, prev.KOSDAQ, '코스닥은 직전 값 유지');
+  // 처음부터 둘 다 실패하면 파일을 만들지 않음
+  const r2 = workspace();
+  await pipeline(r2, { ...CALM, yahoo: (m, u) => (/K[SQ]11/.test(decodeURIComponent(m[1])) ? text('err', 500) : json(yahooChart(decodeURIComponent(m[1])))) });
+  assert.ok(!fs.existsSync(file(r2, 'indexhist.json')));
 });
 
 // ---------- 정리 · 결과 ----------

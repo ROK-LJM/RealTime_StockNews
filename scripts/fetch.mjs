@@ -307,6 +307,20 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     else console.warn('  ! 과거시세 전부 비어 있음 — history.json 유지');
   } catch (e) { console.error('  ✗ 과거시세 실패 — history.json 유지:', e.message); }
 
+  // 3-1) 코스피·코스닥 하루 종가 1년(125차 — 매매 돌아보기 화면의 '그날 시장 흐름'). 과거 시세와 같은 간격(30분)·파일이 없으면 바로,
+  //      못 받은 지수는 직전 값을 지키고 내용이 같으면 쓰지 않는다
+  try {
+    const prevIx = readJson('indexhist.json');
+    if (due('history') || !prevIx) {
+      const ix = {};
+      for (const [key, sym] of [['KOSPI', '^KS11'], ['KOSDAQ', '^KQ11']]) {
+        const h = await getHistory({ code: sym, market: 'INDEX' }, '1y');
+        ix[key] = h && h.closes.length >= 20 ? h : prevIx?.[key] || null;
+      }
+      if ((ix.KOSPI || ix.KOSDAQ) && JSON.stringify(ix) !== JSON.stringify(prevIx)) write('indexhist.json', ix);
+    }
+  } catch (e) { console.error('  ✗ 지수 하루 종가 실패 — indexhist.json 유지:', e.message); }
+
   // 4) 종목별 투자자 순매매(수급) — 한국 종목만, 해외 IP에서 막히면 자동 생략
   try {
     await collect('investors', '수급', 'investors.json', (v) => isObj(v) && 'foreign' in v, getStockInvestors, investors);

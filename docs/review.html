@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- 개인 대시보드 — 검색 결과에 나오지 않게(주소를 아는 사람만 봄) -->
+  <meta name="robots" content="noindex, nofollow" />
+  <!-- 거래 파일은 이 브라우저 안에서만 읽는다 — 스크립트는 이 사이트 것만, 통신은 이 사이트(대시보드 공개 데이터)만, 폼 전송 없음. 글꼴만 jsDelivr -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f2f3f5" />
+  <title>매매 돌아보기 — 실시간 주식시장 파악</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon-180.png" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
+  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./review.css" />
+  <script src="./theme.js"></script>
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4.5 11 12 4.5l7.5 6.5"/><path d="M6.5 9.6V19h11V9.6"/><path d="M10.2 19v-4.6h3.6V19"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M9.7 9.6a2.4 2.4 0 0 1 4.7.7c0 1.6-2.4 2-2.4 3.5"/><path d="M12 16.9h.01"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.4 14.6A7.6 7.6 0 0 1 9.4 4.6a7.7 7.7 0 1 0 10 10z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v1.7M12 18.8v1.7M3.5 12h1.7M18.8 12h1.7M6 6l1.2 1.2M16.8 16.8 18 18M6 18l1.2-1.2M16.8 7.2 18 6"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M12 15V5.5"/><path d="m8 9.5 4-4 4 4"/><path d="M5 14.5v4h14v-4"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="topbar-in">
+      <a class="brand" href="./" title="대시보드로">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect class="logo-bg" x=".5" y=".5" width="31" height="31" rx="8"/><path class="logo-up" d="M4.5 20.5 11 8.5l6.5 12z"/><path class="logo-down" d="M14.5 11.5h13L21 23.5z"/></svg>
+        <span>매매 돌아보기</span>
+      </a>
+      <div class="controls">
+        <a class="icon-btn help-link" href="./" title="대시보드로" aria-label="대시보드로"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span class="help-l">대시보드</span></a>
+        <button id="themeBtn" class="icon-btn" type="button" title="어두운 화면으로" aria-label="어두운 화면으로"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg></button>
+        <a class="icon-btn help-link" href="./help.html#s11" title="사용설명서 (새 탭)" aria-label="사용설명서" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg><span class="help-l">설명서</span></a>
+      </div>
+    </div>
+  </header>
+
+  <main class="page rv-page">
+    <!-- 넣기 — 파일 고르기·끌어 놓기·붙여넣기. 읽기·계산·그리기는 review.js(이 브라우저 안에서만) -->
+    <section class="panel rv-in" aria-label="거래 내역 넣기">
+      <div>
+        <h1>내 매매 돌아보기</h1>
+        <p class="rv-lead">증권사에서 내려받은 체결·거래 내역을 이 브라우저 안에서만 읽어 회차별 손익과 산 시각·그날 시장 흐름별 결과를 정리해요. 파일은 어디에도 보내지 않아요.</p>
+      </div>
+      <div id="rvDrop" class="rv-drop">
+        <input id="rvFile" type="file" accept=".xlsx,.xls,.csv,.txt,.tsv,.htm,.html,.xml" multiple hidden />
+        <button id="rvPick" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>파일 고르기</button>
+        <span class="muted">엑셀(.xlsx·.xls)·CSV — 여기로 끌어 놓아도 돼요 · 여러 개를 함께 넣으면 겹친 체결은 한 번만 셉니다</span>
+      </div>
+      <details class="rv-fold">
+        <summary>표를 복사해 붙여넣기</summary>
+        <textarea id="rvText" rows="6" spellcheck="false" placeholder="HTS 체결내역 표를 전체 선택(Ctrl+A)해 복사(Ctrl+C)한 뒤 여기에 붙여넣기(Ctrl+V) — 열 이름 줄도 함께"></textarea>
+        <button id="rvRead" class="btn" type="button">읽기</button>
+      </details>
+      <div class="rv-opts">
+        <label class="rv-tg">목표 수익률 <input id="rvTarget" type="number" min="0.5" max="30" step="0.5" value="3" inputmode="decimal" /> %</label>
+        <label class="rv-keep"><input id="rvKeep" type="checkbox" /> 이 기기에 기억 <span class="muted">(이 브라우저에만)</span></label>
+        <button id="rvClear" class="btn" type="button" hidden>지우기</button>
+      </div>
+      <div id="rvMsg" class="rv-msg" role="status" aria-live="polite"></div>
+      <details class="rv-fold rv-how">
+        <summary>어떤 파일을 넣나요</summary>
+        <ul>
+          <li><b>체결 시각이 있는 체결내역</b>이 가장 좋아요 — 산 시각별 결과까지 나와요. 날짜만 있는 거래내역·매매일지도 읽어요.</li>
+          <li>PC HTS의 체결내역·거래내역 화면에서 기간을 고르고 조회한 뒤, 표의 마우스 오른쪽 메뉴에 엑셀·파일 저장이 있으면 그걸로 저장하세요. 없으면 표를 전체 선택해 복사한 뒤 위 ‘붙여넣기’에 넣으면 돼요.</li>
+          <li>홈페이지 거래내역에서 내려받은 엑셀 파일도 돼요. 휴대폰 앱은 파일 저장이 안 되는 경우가 많아요.</li>
+          <li>못 읽으면 이유와 열 이름 줄(숫자는 0으로 가림)이 나와요 — 그 줄을 전해 주시면 그 꼴에 맞게 고칠 수 있어요.</li>
+          <li>국내(원화) 거래만 셉니다. 파일 기간보다 앞서 산 주식을 판 것과 아직 다 팔지 않은 종목은 회차에서 빠져요.</li>
+        </ul>
+      </details>
+    </section>
+    <!-- 결과 — 요약 · 산 시각별 · 그날 시장 흐름별 · 산 위치별 · 보유 시간·판 뒤 · 종목별 · 회차 목록 -->
+    <div id="rvOut" class="rv-out"></div>
+  </main>
+
+  <footer class="foot">
+    <p>거래 파일은 <b>이 브라우저 안에서만</b> 읽어요 — 이 페이지는 보안 설정으로 이 사이트 밖과 통신할 수 없고, 대시보드의 공개 데이터(지수·종목 하루 종가·급등락 기록)만 읽어 와 비교합니다.</p>
+    <p>‘이 기기에 기억’을 켜면 읽은 체결 기록이 이 브라우저에만 남고, ‘지우기’나 기억 끄기로 바로 지워져요.</p>
+    <p>기록을 정리한 <b>통계</b>일 뿐 투자 조언이 아닙니다.</p>
+  </footer>
+  <script src="./review.js"></script>
+</body>
+</html>
