@@ -47,6 +47,7 @@
     { "code": "123690", "market": "KR", "name": "한국화장품", "ai": false },
     { "code": "150900", "market": "KR", "name": "파수AI" },
     { "code": "042510", "market": "KR", "name": "라온시큐어" },
-    { "code": "108490", "market": "KR", "name": "로보티즈" }
+    { "code": "108490", "market": "KR", "name": "로보티즈" },
+    { "code": "277810", "market": "KR", "name": "레인보우로보틱스" }
   ]
 }
