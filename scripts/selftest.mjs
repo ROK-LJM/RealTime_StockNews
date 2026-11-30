@@ -4213,6 +4213,84 @@ await test("이유(127차): 끝 '…노려라·…눈여겨 봐라·…주목을
   assert.deepEqual(['https://www.2news.co.kr/', 'www.thecommoditiesnews.com', '핀포인트뉴스', '', null].map(sn), ['2news.co.kr', 'thecommoditiesnews.com', '핀포인트뉴스', '', '']);
   assert.ok(appJs.includes('esc(srcName(it.source))') && appJs.includes('esc(srcName(top.source))') && appJs.includes('esc(srcName(r.src))'), '뉴스 목록·지수 근거·큰 소식 출처');
 });
+await test("아침 흐름 칸(128차): 고가 시각·평소 거래량(오늘 지금까지 ÷ 최근 20거래일 하루 평균) · 평소 하루치의 절반 넘게 거래한 종목은 줄을 옅은 노랑(접지 않음·개수·진한 등락 글씨) · 휴대폰은 시가 대비 뺌 · 봇 — 고가 시각 잇기(개장 15분·마감 뒤·개장 전)·거래량 평균(오늘 봉 뺌·10일·지수 안 씀)·정규 회차와 아침 1분 둘 다", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const a = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const b = appJs.slice(appJs.indexOf('// ---------- 데이터 지연 경고'), appJs.indexOf('// ---------- 내 종목 한눈에'));
+  const am = appJs.slice(appJs.indexOf('// ---------- 아침 흐름(122차)'), appJs.indexOf('function renderBoard('));
+  const ctx = { state: { amAll: false, hist: { 440110: { vol20: 1290000 }, '056080': { vol20: 1000000 }, '005930': { vol20: 20000000 } } }, lastTimeOf: () => '' };
+  const f = vm.runInNewContext(`${top}${a}${b}${am}; ({ amHtml })`, ctx);
+  const at = (s) => T(s + '+09:00');
+  const kr = (code, name, extra) => ({ ok: true, code, name, market: 'KR', currency: 'KRW', marketStatus: 'OPEN', asOf: '2026-11-30T09:20:11+09:00', ...extra });
+  const G = (list) => [{ g: { key: 'KR' }, list }];
+  // 실제 11/30 09:20 꼴 — 파두 51%·유진로봇 87%(아래쪽이지만 접지 않음)·삼성전자 20% · 거래량 평균을 모르는 종목은 —
+  const L = [
+    kr('440110', '파두', { changePct: 12.09, price: 32450, open: 29600, high: 32800, volume: 658000, hiAt: at('2026-11-30T09:20:00') }),
+    ...['A1', 'A2', 'A3', 'A4', 'A5'].map((c, i) => kr(c, '가' + i, { changePct: 7 - i, price: 1000, open: 990, high: 1000, volume: 10 })),
+    kr('005930', '삼성전자', { changePct: 1.5, price: 182000, open: 180000, high: 183000, volume: 4000000, hiAt: at('2026-11-30T09:03:00') }),
+    kr('056080', '유진로봇', { changePct: 1.1, price: 10140, open: 10620, high: 10940, volume: 870000, hiAt: at('2026-11-30T09:01:00') }),
+  ];
+  const pc = f.amHtml(G(L), at('2026-11-30T09:21:00'), false);
+  assert.ok(pc.includes('<th>지금</th><th>시가 대비</th><th>고가 대비</th><th>고가 시각</th><th>평소 거래량</th>') && pc.includes('<col class="c-nm"><col><col><col><col><col>'), pc.slice(0, 700));
+  assert.ok(pc.includes('<tr data-code="440110" class="hot"><td class="nm">파두</td><td class="pc up-c">+12.09%</td><td class="up-c">+9.6%</td><td class="dim">-1.1%</td><td class="dim">09:20</td><td class="vr"><b>51%</b></td></tr>'), '거래가 몰린 종목: ' + pc);
+  assert.ok(pc.includes('<td class="nm">삼성전자</td><td class="pc up-c">+1.50%</td><td class="up-c">+1.1%</td><td class="dim">-0.5%</td><td class="dim">09:03</td><td class="vr">20%</td></tr>'), '삼성전자 20%');
+  assert.ok(pc.includes('<td class="nm">가0</td><td class="pc up-c">+7.00%</td><td class="up-c">+1.0%</td><td class="dim">고가</td><td class="dim">—</td><td class="vr"><span class="dim">—</span></td>'), '고가 시각·평균을 모르면 —');
+  assert.ok(pc.includes('<span class="am-key"><i class="am-swatch"></i>거래가 몰린 종목 2개</span> — 거래량이 벌써 평소 하루치의 절반을 넘음(오르내림 예측 아님)'), '개수·기준');
+  // 휴대폰 — 시가 대비 뺌 · 5줄 · 아래쪽의 거래가 몰린 종목(유진로봇)은 접지 않음
+  const mo = f.amHtml(G(L), at('2026-11-30T09:21:00'), true);
+  assert.ok(mo.includes('<th>지금</th><th>고가 대비</th><th>고가 시각</th><th>평소 거래량</th>') && mo.includes('<col style="width:26%">') && !mo.includes('시가 대비</th>'), mo.slice(0, 700));
+  assert.ok(mo.includes('<tr data-code="056080" class="hot"><td class="nm">유진로봇</td><td class="pc up-c">+1.10%</td><td class="dim">-7.3%</td><td class="dim">09:01</td><td class="vr"><b>87%</b></td></tr>'), mo);
+  assert.equal((mo.match(/class="more"/g) || []).length, 2, '가4·삼성전자만 접음');
+  assert.match(mo, /data-am="all">2종목 더 보기/);
+  // 거래가 몰린 종목이 없으면 '없음' · 9시 전(프리마켓) 표는 그대로
+  ctx.state.hist = {};
+  const none = f.amHtml(G(L), at('2026-11-30T09:21:00'), false);
+  assert.ok(none.includes('거래가 몰린 종목 없음') && !none.includes('class="hot"'), '없음');
+  const pre = f.amHtml(G([kr('278470', '에이피알', { marketStatus: 'PREOPEN', changePct: 0, price: 298500, over: { tradingSessionType: 'PRE_MARKET', overMarketStatus: 'OPEN', overPrice: '328,500', fluctuationsRatio: '10.05', accumulatedTradingVolumeRaw: '86000', localTradedAt: '2026-11-30T08:31:02+09:00' } })]), at('2026-11-30T08:32:00'), false);
+  assert.ok(pre.includes('<th>프리 등락</th><th class="c-px">프리 가격</th><th>거래량</th>') && !pre.includes('am-note') && !pre.includes('고가 시각'), '프리마켓 표는 그대로');
+  // 색 — 밝은·어두운 화면 둘 다 · 노랑 위 등락 글씨는 진한 빨강·파랑
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8');
+  assert.equal((css.match(/--hot-bg:/g) || []).length, 3, '밝은 · 어두운(고른 것) · 어두운(기기 설정)');
+  assert.ok(css.includes('.am-t tr.hot td { background: var(--hot-bg); }') && css.includes('.am-t tr.hot .up-c { color: var(--up-deep); }') && css.includes('.am-t tr.hot .down-c { color: var(--down-deep); }'));
+  // 봇 — 평소 거래량: 오늘 봉 빼고 최근 20거래일 평균 · 10일 넘을 때만 · 지수는 안 씀
+  const D = Array.from({ length: 25 }, (_, i) => T('2026-11-01T00:00:00Z') + i * 864e5);
+  const V = D.map((_, i) => (i + 1) * 1000);
+  assert.equal(src.vol20Of(D, V, 'KR', T('2026-11-25T12:00:00+09:00')), 14500, '오늘(11/25) 봉 빼고 11/5~11/24');
+  assert.equal(src.vol20Of(D, V, 'KR', T('2026-11-26T12:00:00+09:00')), 15500, '다음 날엔 11/25도');
+  assert.equal(src.vol20Of(D, V.map((v, i) => (i < 16 ? null : v)), 'KR', T('2026-11-26T12:00:00+09:00')), null, '거래량 있는 날 9일 — 없음');
+  const chart = () => ({ chart: { result: [{ meta: {}, timestamp: D.map((d) => d / 1000), indicators: { quote: [{ close: D.map((_, i) => 100 + i), volume: V }] } }] } });
+  NET.routes = [{ re: /query1\.finance\.yahoo\.com\/v8\/finance\/chart\//, fn: () => json(chart()) }];
+  const hUs = await src.getHistory({ code: 'AAPL', market: 'US' }), hIx = await src.getHistory({ code: '^KS11', market: 'INDEX' }, '1y');
+  NET.routes = [];
+  assert.ok(hUs && hUs.vol20 > 0 && hUs.closes.length === 25, '종목은 vol20: ' + JSON.stringify(hUs && hUs.vol20));
+  assert.ok(hIx && !('vol20' in hIx), '지수는 안 씀');
+  // 봇 — 고가 시각
+  const q = (high, status, asOf, extra) => ({ ok: true, code: '440110', market: 'KR', high, marketStatus: status, asOf, ...extra });
+  const P = (x) => ({ quotes: [x] });
+  const one = (prev, cur, now) => src.carryHiAt(prev, [cur], at(now))[0].hiAt;
+  assert.equal(one(P(q(34500, 'PREOPEN', '2026-11-28T15:30:00+09:00')), q(29800, 'OPEN', '2026-11-30T09:00:30+09:00'), '2026-11-30T09:01:10'), at('2026-11-30T09:00:30'), '개장 직후 첫 장중 값 — 그 체결 시각');
+  const H0 = { hiAt: at('2026-11-30T09:00:30') };
+  assert.equal(one(P(q(29800, 'OPEN', '2026-11-30T09:00:30+09:00', H0)), q(29800, 'OPEN', '2026-11-30T09:02:05+09:00'), '2026-11-30T09:02:10'), H0.hiAt, '고가 그대로 — 잇기');
+  assert.equal(one(P(q(29800, 'OPEN', '2026-11-30T09:00:30+09:00', H0)), q(30400, 'OPEN', '2026-11-30T09:03:02+09:00'), '2026-11-30T09:03:10'), at('2026-11-30T09:03:02'), '고가 바뀜 — 이번 체결 시각');
+  assert.equal(one({ quotes: [] }, q(30400, 'OPEN', '2026-11-30T10:20:00+09:00'), '2026-11-30T10:20:10'), undefined, '개장 15분 뒤 처음 본 종목은 모름');
+  assert.equal(one(P(q(30400, 'OPEN', '2026-11-30T10:20:00+09:00')), q(30400, 'OPEN', '2026-11-30T10:25:00+09:00'), '2026-11-30T10:25:10'), undefined, '배포 직후(직전에 시각 없음) — 고가가 그대로인 동안 모름');
+  assert.equal(one({ quotes: [] }, q(30400, 'OPEN', '2026-11-19T10:05:00+09:00'), '2026-11-19T10:05:10'), at('2026-11-19T10:05:00'), '늦게 여는 날(수능일 10시)도 개장 15분 안');
+  const H1 = { hiAt: at('2026-11-30T13:05:00') };
+  assert.equal(one(P(q(34500, 'OPEN', '2026-11-30T15:19:00+09:00', H1)), q(34500, 'CLOSE', '2026-11-30T15:30:00+09:00'), '2026-11-30T15:40:00'), H1.hiAt, '마감 뒤 같은 날·같은 고가 — 잇기');
+  assert.equal(one(P(q(34500, 'OPEN', '2026-11-30T15:19:00+09:00', H1)), q(35000, 'CLOSE', '2026-11-30T15:30:00+09:00'), '2026-11-30T15:40:00'), undefined, '마감 뒤 고가가 달라짐 — 새로 잡지 않음');
+  assert.equal(one(P(q(34500, 'CLOSE', '2026-11-30T15:30:00+09:00', H1)), q(34500, 'PREOPEN', '2026-11-30T15:30:00+09:00'), '2026-12-01T08:10:00'), undefined, '개장 전 — 버림');
+  assert.equal(one({ quotes: [] }, q(1, 'PREOPEN', '2026-12-01T08:00:00+09:00', { hiAt: 7 }), '2026-12-01T08:00:10'), undefined, '지난 값은 지움');
+  const us = { ok: true, code: 'AAPL', market: 'US', high: 1, marketStatus: 'OPEN', hiAt: 5 };
+  assert.equal(src.carryHiAt({ quotes: [] }, [us], at('2026-11-30T23:00:00'))[0].hiAt, 5, '해외 종목은 그대로');
+  // 정규 회차는 정규장 뒤 종가 지키기 다음 쓰기 직전에, 아침 1분은 합친 다음에
+  const fsrc = fs.readFileSync(new URL('./fetch.mjs', import.meta.url), 'utf8'), bsrc = fs.readFileSync(new URL('./burst.mjs', import.meta.url), 'utf8');
+  const i1 = fsrc.indexOf('carryHiAt(prevQuotesFile, quotes, now);'), w1 = fsrc.indexOf("write('quotes.json'");
+  assert.ok(i1 > fsrc.lastIndexOf("q.marketStatus = 'CLOSE';") && i1 < w1 && w1 - i1 < 400, '정규 회차');
+  const i2 = bsrc.indexOf('carryHiAt(prevQuotes, file.quotes, clock());');
+  assert.ok(i2 > bsrc.indexOf('const { file, n } = mergeKrQuotes(prevQuotes, fresh);') && i2 < bsrc.indexOf("writeJsonAtomic(path.join(dataDir, 'quotes.json'), file);"), '아침 1분');
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');

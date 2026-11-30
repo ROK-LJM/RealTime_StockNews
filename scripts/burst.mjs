@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getKrQuotesLive, getKrIndices, computeMood } from './sources.mjs';
+import { getKrQuotesLive, getKrIndices, computeMood, carryHiAt } from './sources.mjs';
 import { writeJsonAtomic, manifestOf } from './util.mjs';
 import { krHours } from './aibudget.mjs';
 
@@ -92,6 +92,7 @@ export async function burstOnce({ root = ROOT, dataDir = path.join(root, 'docs',
   const [fresh, krIdx] = await Promise.all([getKrQuotesLive(items), getKrIndices(false).catch(() => [])]);
   const { file, n } = mergeKrQuotes(prevQuotes, fresh);
   if (!n) return '시세 받기 실패';
+  carryHiAt(prevQuotes, file.quotes, clock()); // 고가 시각(128차 — 화면 아침 흐름) · 정규 회차와 같은 규칙
   // 아직 첫 체결 전(9시 전 · 수능일·새해 첫날처럼 늦게 여는 날 · 9시 몇 초 안)이면 넥스트레이드 프리마켓 값이 바뀐 종목이 있을 때만 시세를 쓴다(121차 —
   // 지수는 정규 회차가: 35차 예상 지수). 바뀐 게 없으면 쓰지 않는다 — 값이 그대로라 커밋만 늘어난다. 다음 눈금에 다시
   if (fresh.every((q) => !q || !q.ok || q.marketStatus === 'PREOPEN')) {

@@ -1161,10 +1161,15 @@ const amWindow = (ms) => { const c = marketClock('Asia/Seoul', ms), late = krHou
 const amNum = (v) => Number(String(v ?? '').replace(/,/g, ''));
 const amP1 = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
 const amVol = (v) => (v >= 1e4 ? `${(v / 1e4).toFixed(v >= 1e5 ? 0 : 1)}만주` : `${v.toLocaleString('ko-KR')}주`);
+// 128차(11/30 사용자 요청 — 시안 A '칸 더하기' + 강조 시안 2 '색'): 첫 체결 뒤 표에 '고가 시각'(봇 quotes.json hiAt — 오늘 고가를 처음 찍은 때)과
+// '평소 거래량'(오늘 지금까지 거래량 ÷ 최근 20거래일 하루 평균 — 봇 history.json vol20)을 더하고, 평소 하루치의 절반 넘게 거래한 종목은 줄을 옅은 노랑으로 칠해
+// 아래쪽이어도 접지 않는다(거래가 몰렸다는 사실 — 오르내림 예측 아님). 휴대폰은 칸이 좁아 '시가 대비'를 뺀다
+const AM_HOT = 50;
+const amVr = (q) => { const v = state.hist && state.hist[q.code] && state.hist[q.code].vol20; return v > 0 && q.volume > 0 ? (q.volume / v) * 100 : NaN; };
 function amRows(list, ms) {
   const kr = (list || []).filter((q) => q && q.ok && marketOf(q) === 'KR');
   const open = kr.filter((q) => q.marketStatus === 'OPEN' && q.open > 0 && q.high > 0 && Number.isFinite(q.price) && Number.isFinite(q.changePct))
-    .map((q) => ({ q, pct: q.changePct, fromOpen: (q.price / q.open - 1) * 100, fromHigh: (q.price / q.high - 1) * 100, at: Date.parse(q.asOf) }))
+    .map((q) => ({ q, pct: q.changePct, fromOpen: (q.price / q.open - 1) * 100, fromHigh: (q.price / q.high - 1) * 100, at: Date.parse(q.asOf), hiAt: Number(q.hiAt), vr: amVr(q) }))
     .sort((a, b) => b.pct - a.pct);
   if (open.length) return { phase: 'open', rows: open, total: kr.length };
   const today = marketClock('Asia/Seoul', ms).day;
@@ -1183,15 +1188,21 @@ function amHtml(groups, ms = Date.now(), narrow = isNarrow()) {
   const last = Math.max(...r.rows.map((x) => x.at).filter(Number.isFinite));
   const t = Number.isFinite(last) ? hmKst(new Date(last).toISOString()) : '';
   const pre = r.phase === 'pre';
-  const row = (x, i, cells) => `<tr data-code="${esc(x.q.code)}"${i >= show && !all ? ' class="more"' : ''}><td class="nm">${esc(x.q.name)}</td>${cells}</tr>`;
-  const head = pre ? '<th>프리 등락</th><th class="c-px">프리 가격</th><th>거래량</th>' : '<th>지금</th><th>시가 대비</th><th>고가 대비</th>';
+  const hot = (x) => !pre && x.vr >= AM_HOT; // 거래가 몰린 종목(128차) — 옅은 노랑, 접지 않음
+  const hide = (x, i) => i >= show && !all && !hot(x);
+  const row = (x, i, cells) => `<tr data-code="${esc(x.q.code)}"${hide(x, i) ? ' class="more"' : hot(x) ? ' class="hot"' : ''}><td class="nm">${esc(x.q.name)}</td>${cells}</tr>`;
+  const head = pre ? '<th>프리 등락</th><th class="c-px">프리 가격</th><th>거래량</th>' : `<th>지금</th>${narrow ? '' : '<th>시가 대비</th>'}<th>고가 대비</th><th>고가 시각</th><th>평소 거래량</th>`;
+  const vr = (x) => (!Number.isFinite(x.vr) ? '<span class="dim">—</span>' : hot(x) ? `<b>${Math.round(x.vr)}%</b>` : `${Math.round(x.vr)}%`);
   const body = r.rows.map((x, i) => row(x, i, pre
     ? `<td class="pc ${dirClass(x.pct)}-c">${fmtPct(x.pct)}</td><td class="dim c-px">${Math.round(x.price).toLocaleString('ko-KR')}원</td><td class="dim">${amVol(x.vol)}</td>`
-    : `<td class="pc ${dirClass(x.pct)}-c">${fmtPct(x.pct)}</td><td class="${dirClass(x.fromOpen)}-c">${amP1(x.fromOpen)}</td><td class="dim">${x.fromHigh > -0.05 ? '고가' : amP1(x.fromHigh)}</td>`)).join('');
-  const more = r.rows.length > show && !all ? `<button type="button" class="why-more" data-am="all">${r.rows.length - show}종목 더 보기<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>` : '';
+    : `<td class="pc ${dirClass(x.pct)}-c">${fmtPct(x.pct)}</td>${narrow ? '' : `<td class="${dirClass(x.fromOpen)}-c">${amP1(x.fromOpen)}</td>`}<td class="dim">${x.fromHigh > -0.05 ? '고가' : amP1(x.fromHigh)}</td><td class="dim">${x.hiAt > 0 ? esc(hmKst(new Date(x.hiAt).toISOString())) : '—'}</td><td class="vr">${vr(x)}</td>`)).join('');
+  const hidden = r.rows.filter(hide).length, nHot = r.rows.filter(hot).length;
+  const more = hidden ? `<button type="button" class="why-more" data-am="all">${hidden}종목 더 보기<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>` : '';
   const note = pre ? `넥스트레이드 프리마켓 · 1분마다 · 체결 ${r.rows.length}/${r.total}종목` : `1분마다 · ${Math.floor(krHours(ms)[0] / 60) + 1}시까지만`;
+  const cols = pre ? '<col class="c-nm"><col><col><col>' : narrow ? '<col style="width:26%"><col style="width:21%"><col style="width:17%"><col style="width:16%"><col style="width:20%">' : '<col class="c-nm"><col><col><col><col><col>';
+  const foot = pre ? '' : `<p class="am-note"><span class="am-key"><i class="am-swatch"></i>거래가 몰린 종목 ${nHot ? `${nHot}개` : '없음'}</span> — 거래량이 벌써 평소 하루치의 절반을 넘음(오르내림 예측 아님)<br>고가 시각 — 오늘 고가를 처음 찍은 때 · 평소 거래량 — 오늘 지금까지 ÷ 최근 20거래일 하루 평균</p>`;
   return `<div class="am"><div class="am-head">아침 흐름 <span class="muted">${t ? `${esc(t)} · ` : ''}${note}</span></div>
-    <table class="am-t"><colgroup><col class="c-nm"><col><col><col></colgroup><thead><tr><th>종목</th>${head}</tr></thead><tbody>${body}</tbody></table>${more}</div>`;
+    <table class="am-t"><colgroup>${cols}</colgroup><thead><tr><th>종목</th>${head}</tr></thead><tbody>${body}</tbody></table>${more}${foot}</div>`;
 }
 function renderBoard(groups, closed, measures) {
   const el = $('#board');

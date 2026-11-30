@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const PAGES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const S = 'scripts/sources.mjs', F = 'scripts/fetch.mjs', B = 'scripts/aibudget.mjs', W = 'scripts/watchlist-apply.mjs', U = 'scripts/util.mjs';
-const D = 'scripts/dart.mjs', C = 'scripts/calendar.mjs', A = 'docs/app.js', CJ = 'docs/calendar.js', BU = 'scripts/burst.mjs', Y = '.github/workflows/update.yml', AL = 'scripts/alerts.mjs', AT = '.github/workflows/alert-test.yml', RV = 'docs/review.js', RH = 'docs/review.html';
+const D = 'scripts/dart.mjs', C = 'scripts/calendar.mjs', A = 'docs/app.js', CJ = 'docs/calendar.js', BU = 'scripts/burst.mjs', Y = '.github/workflows/update.yml', AL = 'scripts/alerts.mjs', AT = '.github/workflows/alert-test.yml', RV = 'docs/review.js', RH = 'docs/review.html', CS = 'docs/style.css';
 const R = String.raw;
 
 // [이름, 파일, 찾을 글(그 파일에 정확히 한 번), 바꿀 글]
@@ -349,6 +349,30 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 128차 — 아침 흐름 칸(고가 시각·평소 거래량)·거래가 몰린 종목 노랑 · 봇 vol20·hiAt ----------
+  ["[128 평소 거래량] 오늘 봉도 셈", S, "if (ymdIn(dates[i], tz) !== today && Number.isFinite(v) && v > 0) list.push(v);", "if (Number.isFinite(v) && v > 0) list.push(v);"],
+  ["[128 평소 거래량] 10일 기준 없음", S, "return list.length >= 10 ?", "return list.length >= 1 ?"],
+  ["[128 평소 거래량] 20일 아님", S, "i >= 0 && list.length < 20; i--", "i >= 0 && list.length < 25; i--"],
+  ["[128 평소 거래량] 지수에도", S, "if (market !== 'INDEX') { const v", "if (true) { const v"],
+  ["[128 평소 거래량] 받은 거래량 안 씀", S, "vs.push(vols[i]);", "vs.push(null);"],
+  ["[128 고가 시각] 고가 그대로여도 새 시각", S, "if (same && p.high === q.high) { if (Number.isFinite(p.hiAt)) q.hiAt = p.hiAt; continue; }", ""],
+  ["[128 고가 시각] 바뀌어도 새로 안 잡음", S, "if (same) { q.hiAt = obs; continue; }", "if (same) continue;"],
+  ["[128 고가 시각] 개장 15분 무시", S, "if (min - krHours(obs)[0] <= 15) q.hiAt = obs;", "q.hiAt = obs;"],
+  ["[128 고가 시각] 늦게 여는 날 9시 기준", S, "min - krHours(obs)[0] <= 15", "min - 540 <= 15"],
+  ["[128 고가 시각] 같은 날 직전 값 안 봄", S, "&& ymdIn(pt, 'Asia/Seoul') === day;", "&& false;"],
+  ["[128 고가 시각] 개장 전도 이음", S, " || (q.marketStatus !== 'OPEN' && q.marketStatus !== 'CLOSE')) continue;", ") continue;"],
+  ["[128 고가 시각] 지난 값 안 지움", S, "    delete q.hiAt;\r\n", ""],
+  ["[128 고가 시각] 정규 회차에서 안 부름", F, "      carryHiAt(prevQuotesFile, quotes, now); // 고가 시각(128차", "      // 고가 시각(128차"],
+  ["[128 고가 시각] 아침 1분에서 안 부름", BU, "  carryHiAt(prevQuotes, file.quotes, clock()); // 고가 시각", "  // 고가 시각"],
+  ["[128 아침 칸] 평소 거래량 계산 틀림", A, "(q.volume / v) * 100", "(q.volume / v)"],
+  ["[128 아침 칸] 강조 기준 없음", A, "const hot = (x) => !pre && x.vr >= AM_HOT;", "const hot = (x) => !pre && x.vr >= 0;"],
+  ["[128 아침 칸] 강조 줄 접음", A, "const hide = (x, i) => i >= show && !all && !hot(x);", "const hide = (x, i) => i >= show && !all;"],
+  ["[128 아침 칸] 휴대폰도 시가 대비", A, "<th>지금</th>${narrow ? '' : '<th>시가 대비</th>'}", "<th>지금</th><th>시가 대비</th>"],
+  ["[128 아침 칸] 강조 개수 안 셈", A, "${nHot ? `${nHot}개` : '없음'}", "${'없음'}"],
+  ["[128 아침 칸] 고가 시각 안 보임", A, "${x.hiAt > 0 ? esc(hmKst(new Date(x.hiAt).toISOString())) : '—'}", "—"],
+  ["[128 아침 칸] 노랑 줄 없음", CS, ".am-t tr.hot td { background: var(--hot-bg); }", ".am-t tr.hot td { }"],
+  ["[128 아침 칸] 어두운 화면 노랑 없음", CS, " --live-rgb: 47, 209, 112; --hot-bg: rgba(255, 214, 10, .11);", " --live-rgb: 47, 209, 112;"],
+  ["[128 아침 칸] 노랑 위 등락 글씨 그대로", CS, ".am-t tr.hot .up-c { color: var(--up-deep); }", ""],
   // ---------- 127차 — 이유 고르기(추천 꼭지·모음·이평선 시세·축구 예측) · AI '재료 없이 동조' · 출처 주소 ----------
   ["[127 추천 꼭지] 안 봄(봇)", S, "|(?:노려라|눈여겨\\s?(?:봐라|보라)|주목을)\\s*$/; // 끝", "/; // 끝"],
   ["[127 추천 꼭지] 안 봄(화면)", A, "|(?:노려라|눈여겨\\s?(?:봐라|보라)|주목을)\\s*$/; // 끝", "/; // 끝"],

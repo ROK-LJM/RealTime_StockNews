@@ -18,6 +18,7 @@
   --down: #1f66e5; --down-rgb: 31, 102, 229; --down-deep: #1550b8;
   --up-h3: #e3263d; --up-h4: #b3122a; --down-h3: #1f66e5; --down-h4: #1550b8;  /* 타일 진한 두 단계 — 흰 글자 4.5:1 이상 */
   --warn: #995500; --warn-rgb: 222, 135, 0;  /* 주황 글씨 — 옅은 주황 바탕 위에서도 4.5:1 */
+  --hot-bg: #fff6cc;  /* 아침 흐름 '거래가 몰린 종목'(128차) — 형광펜처럼 옅은 노랑(빨강·파랑·주황 경고와 겹치지 않게) */
   --live: #14a44d; --live-rgb: 20, 164, 77;
   --ok: #0f8a3e;
   --bad: #d1342a;
@@ -46,6 +47,7 @@
   --down: #4a90ff; --down-rgb: 74, 144, 255; --down-deep: #6aa4ff;
   --up-h3: rgba(255, 75, 95, .55); --up-h4: #d62d42; --down-h3: rgba(74, 144, 255, .55); --down-h4: #2f6fe0;
   --warn: #f2a93b; --warn-rgb: 242, 169, 59;
+  --hot-bg: rgba(255, 214, 10, .11);
   --live: #2fd170; --live-rgb: 47, 209, 112;
   --ok: #3ddc84;
   --bad: #ff6a5f;
@@ -63,7 +65,7 @@
     --up: #ff4b5f; --up-rgb: 255, 75, 95; --up-deep: #ff6878;
     --down: #4a90ff; --down-rgb: 74, 144, 255; --down-deep: #6aa4ff;
     --up-h3: rgba(255, 75, 95, .55); --up-h4: #d62d42; --down-h3: rgba(74, 144, 255, .55); --down-h4: #2f6fe0;
-    --warn: #f2a93b; --warn-rgb: 242, 169, 59; --live: #2fd170; --live-rgb: 47, 209, 112;
+    --warn: #f2a93b; --warn-rgb: 242, 169, 59; --live: #2fd170; --live-rgb: 47, 209, 112; --hot-bg: rgba(255, 214, 10, .11);
     --ok: #3ddc84; --bad: #ff6a5f; --ink: #edeff2; --on-ink: #111215; --logo-line: #363940; --toast-ok: #0f8a3e; --toast-bad: #d1342a;
   }
 }
@@ -302,9 +304,20 @@ input::placeholder { color: var(--muted); }
 .am-t tbody tr:hover td { background: var(--surface-2); }
 .am-t tbody tr:last-child td { border-bottom: 0; }
 .am-t tr.more { display: none; }
+/* 128차 — 고가 시각·평소 거래량 칸 · 거래가 몰린 종목(평소 하루치의 절반 넘게 거래)은 줄을 옅은 노랑으로 — 그 줄의 등락 글씨는 진한 빨강·파랑(노랑 위 4.5:1) */
+.am-t td.vr { color: var(--text-2); }
+.am-t td.vr b { color: var(--text); font-weight: 700; }
+.am-t tr.hot td { background: var(--hot-bg); }
+.am-t tr.hot td:first-child { padding-left: 8px; }
+.am-t tr.hot .up-c { color: var(--up-deep); }
+.am-t tr.hot .down-c { color: var(--down-deep); }
+.am-note { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.am-key { color: var(--text-2); font-weight: 600; }
+.am-swatch { display: inline-block; width: 14px; height: 10px; margin-right: 4px; border: 1px solid var(--line-2); background: var(--hot-bg); vertical-align: -1px; }
 @media (max-width: 720px) {
-  .am-t { font-size: 13px; }
-  .am-t th, .am-t td { padding-left: 4px; padding-right: 4px; }
+  .am-t { font-size: 12.5px; }
+  .am-t th { font-size: 11.5px; }
+  .am-t th, .am-t td { padding-left: 3px; padding-right: 3px; }
   .am-t col.c-nm { width: 30%; }
   .am-t .c-px { display: none; }
 }

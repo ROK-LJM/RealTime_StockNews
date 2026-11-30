@@ -194,13 +194,46 @@ export async function getHistory(item, range = '6mo') {
     const j = await http(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=${range}`, { as: 'json' });
     const r = j?.chart?.result?.[0];
     const ts = r?.timestamp || [];
-    const closes = r?.indicators?.quote?.[0]?.close || [];
-    const out = { dates: [], closes: [] };
+    const closes = r?.indicators?.quote?.[0]?.close || [], vols = r?.indicators?.quote?.[0]?.volume || [];
+    const out = { dates: [], closes: [] }, vs = [];
     for (let i = 0; i < ts.length; i++) {
-      if (closes[i] != null) { out.dates.push(ts[i] * 1000); out.closes.push(Math.round(closes[i] * 100) / 100); }
+      if (closes[i] != null) { out.dates.push(ts[i] * 1000); out.closes.push(Math.round(closes[i] * 100) / 100); vs.push(vols[i]); }
     }
+    // 평소 거래량(128차 — 화면 아침 흐름 '평소 거래량'): 같은 응답의 일봉 거래량으로 최근 20거래일 하루 평균(받는 횟수는 그대로) · 지수는 안 씀
+    if (market !== 'INDEX') { const v = vol20Of(out.dates, vs, market); if (v) out.vol20 = v; }
     return out.closes.length >= 2 ? out : null;
   } catch { return null; }
+}
+
+// 최근 20거래일 하루 평균 거래량 — 오늘(그 시장 날짜) 봉은 장중엔 덜 찬 값이라 빼고, 거래량이 있는 날이 10일 넘을 때만(새로 상장 등 자료가 모자라면 없음)
+export function vol20Of(dates, vols, market, now = Date.now()) {
+  const tz = market === 'KR' ? 'Asia/Seoul' : 'America/New_York', today = ymdIn(now, tz), list = [];
+  for (let i = (dates || []).length - 1; i >= 0 && list.length < 20; i--) {
+    const v = Number(vols && vols[i]);
+    if (ymdIn(dates[i], tz) !== today && Number.isFinite(v) && v > 0) list.push(v);
+  }
+  return list.length >= 10 ? Math.round(list.reduce((s, v) => s + v, 0) / list.length) : null;
+}
+
+// 고가 시각(128차 — 화면 아침 흐름 '고가 시각'): 국내 종목이 오늘 고가를 처음 찍은 때 — 봇이 고가가 바뀐 것을 본 회차의 체결 시각(아침 1분·평소 5분 간격).
+// 장중에 고가가 그대로면 직전 값을 잇고, 바뀌었으면 이번 체결 시각. 오늘 첫 장중 값이면 개장 15분 안일 때만 그 시각(그 뒤 처음 본 종목·배포 직후는 언제 찍었는지 몰라 비움).
+// 마감 뒤엔 같은 날·같은 고가일 때만 잇고, 개장 전·지난날 값은 버린다. quotes를 고쳐서 돌려준다(fetch.mjs 정규 회차·burst.mjs 아침 1분이 쓰기 직전에 부름)
+export function carryHiAt(prev, quotes, now = Date.now()) {
+  const before = new Map((prev?.quotes || []).filter((q) => q && q.market === 'KR').map((q) => [q.code, q]));
+  for (const q of quotes || []) {
+    if (!q || q.market !== 'KR') continue;
+    delete q.hiAt;
+    if (!q.ok || !(q.high > 0) || (q.marketStatus !== 'OPEN' && q.marketStatus !== 'CLOSE')) continue;
+    const t = Date.parse(q.asOf), obs = Number.isFinite(t) && t <= now ? t : now, day = ymdIn(obs, 'Asia/Seoul');
+    const p = before.get(q.code), pt = p ? Date.parse(p.asOf) : NaN;
+    const same = !!p && p.high > 0 && (p.marketStatus === 'OPEN' || p.marketStatus === 'CLOSE') && Number.isFinite(pt) && ymdIn(pt, 'Asia/Seoul') === day;
+    if (same && p.high === q.high) { if (Number.isFinite(p.hiAt)) q.hiAt = p.hiAt; continue; }
+    if (q.marketStatus !== 'OPEN') continue;
+    if (same) { q.hiAt = obs; continue; }
+    const k = new Date(obs + 9 * 3600e3), min = k.getUTCHours() * 60 + k.getUTCMinutes();
+    if (min - krHours(obs)[0] <= 15) q.hiAt = obs;
+  }
+  return quotes;
 }
 
 // ---------- 지수 + 분위기 ----------
