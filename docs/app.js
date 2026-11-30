@@ -69,6 +69,8 @@ function newsTime(it) {
   const d = new Date(ms), hm = d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
   return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
+// 출처 이름 — 구글 뉴스가 이름 대신 주소를 줄 때('https://www.2news.co.kr/'·'www.thecommoditiesnews.com')는 주소 앞뒤를 떼어 '2news.co.kr'처럼(127차)
+const srcName = (s) => String(s ?? '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '');
 function cssId(code) { return String(code).replace(/[^a-zA-Z0-9]/g, '_'); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 // 외부(뉴스 RSS·AI 응답) 링크는 http/https만 허용 — javascript: 같은 실행 스킴이 섞여 들어와도 클릭으로 실행되지 않게.
@@ -391,7 +393,7 @@ function renderBriefs(briefs) {
       const heads = (b.reason && b.reason.headlines) || [];
       const top = heads[0];
       const reasonHtml = top
-        ? `${extLink(top.link, top.title)} <span class="brief-src">${esc(top.source || '')}</span>`
+        ? `${extLink(top.link, top.title)} <span class="brief-src">${esc(srcName(top.source))}</span>`
         : '<span class="muted">관련 뉴스를 찾지 못했습니다.</span>';
       const more = heads.slice(1, 3).map((h) => extLink(h.link, h.title)).join('<span class="dot">·</span>');
       reasonBlock = `<div class="brief-reason">${reasonHtml}</div>${more ? `<div class="brief-more">${more}</div>` : ''}`;
@@ -645,6 +647,7 @@ const PRICE_ONLY = [
   /^[^\s,…·]+(?:\s[^\s,…·]+)?\s[\d만,.]+원선\s*(?:이탈|회복|돌파|붕괴)…\s*[\d.]+%\s*(?:내려|올라)\s*장중\s*(?:저가|고가)\s*마감권$/, // '삼성SDI 40만원선 이탈…7.12% 내려 장중 저가 마감권'(99차 — 잡포스트)
   /^[^\s,…·]+(?:\s[^\s,…·]+)?,?\s(?:고가|저가)\s*[\d만,.]+원\s*·\s*(?:고가|저가)\s*[\d만,.]+원\s*오가$/, // '효성중공업, 고가 1,908,000원·저가 1,790,000원 오가'(99차 — 잡포스트)
   /^(?![^,…]*[가-힣]에\s)(?:[^,…]+,\s*|[^\s,…·]+(?:\s[^\s,…·]+)?\s)장중\s*(?:고가|저가)\s*[\d만,.]+원(?:…[^…]*(?:주시|주목|관망))?$/, // '3분기 실적 낸 SK텔레콤, 장중 고가 7만6800원'·'LG전자 장중 저가 16만800원…냉각 사업 확장 주시'(99차 — 잡포스트 · 앞에 '…에 ' 원인이 붙거나 뒤가 지켜봄 말이 아니면 아님)
+  /^[^:]{2,60}\sShares\s+(?:Rise|Rises|Rose|Fall|Falls|Fell|Rebound|Rebounds|Rebounded|Drop|Drops|Dropped|Gain|Gains|Gained|Climb|Climbs|Climbed|Slip|Slips|Slipped|Jump|Jumps|Jumped|Dip|Dips|Dipped|Edge\s(?:Up|Higher|Down|Lower))\s+[\d.]+%,?\s+(?:but\s+)?(?:(?:Remain|Stay|Hold|Trade)s?\s+)?(?:Below|Above|Near)\s+(?:Key|All\sKey|Every\sKey|Major)\s+(?:Moving\s+)?Averages?$/i, // 'TSMC Shares Rebound 3.91% but Remain Below Key Averages'·'Super Micro Computer Shares Rise 2.99% Below Key Moving Averages'(127차 — 이평선 위치만 붙인 자동 시세 기사)
 ];
 // 제목 끝에 붙는 매체의 꼭지 이름(' : 기업주식정보'·' : 경제')은 떼고 판단한다
 const coreTitle = (t) => String(t ?? '').trim().replace(/\s:\s\S{1,10}$/, '');
@@ -674,13 +677,14 @@ const LISTING_RE = /(ELW|ETN|ETF|리츠|스팩)[^…]{0,30}상장|신규\s*상�
 // 미국 13F 보유 변동 공시('… $AMZN Shares Sold by … LLC')도 이유 아님(48차 — 봇은 받을 때도 뺀다)
 // 인버스 상품 기사('SOL SK하이닉스 인버스2X 지난주 수익률 1위')·관람 행사('근로자 난타 관람')·수상 홍보('… 대표 글로벌품질경영인대상 수상')도 이유 아님(52차)
 // 스포츠 기사(103차 — scripts/sources.mjs SPORTS_RE와 같은 글 · 봇은 받을 때도 뺀다)
-const SPORTS_RE = /(?<!지)배구|V-?리그|KOVO|K리그|범실|블로킹|서브\s?리시브|승점|\d연승|\d연패|홈\s?개막전|홈경기|원정경기|\[(?:IS\s[^\]]*|게임노트)\]|\d\s?(?:대|-|:)\s?\d\s*(?:완승|완패|완파|승리|패배|격파|일축|역전)|라이온즈|트윈스|이글스|베어스|타이거즈|자이언츠|랜더스|히어로즈|다이노스/;
+const SPORTS_RE = /(?<!지)배구|V-?리그|KOVO|K리그|범실|블로킹|서브\s?리시브|승점|\d연승|\d연패|홈\s?개막전|홈경기|원정경기|\[(?:IS\s[^\]]*|게임노트)\]|\d\s?(?:대|-|:)\s?\d\s*(?:완승|완패|완파|승리|패배|격파|일축|역전)|라이온즈|트윈스|이글스|베어스|타이거즈|자이언츠|랜더스|히어로즈|다이노스|스코어\s?예측|승리\s?확률/;
 // 스포츠 기사(SPORTS_RE)·'우승'·[사진]·[포토] 사진 기사도 이유 아님(103차 — '삼성 우승 기념? …주가 급락에 개미들 풍자'·'[사진]현대건설 조던, '대각선 공격'')
 const CSR_RE = new RegExp(/인버스|관람|수상(?!한)|김장|동반성장|추모|우수상|프로젝트상|경진|기부|후원|봉사|성금|장학금|헌혈|연탄|사회공헌|이웃\s*사랑|나눔\s*(?:행사|활동|캠페인)|공채|(?:신입|경력|하반기|상반기)\s?(?:사원\s?)?채용|채용\s?(?:공고|설명회|박람회)|인턴\s?(?:모집|채용)|화합\s?(?:행사|목적)|축구\s?교실|공연\s?관람|직업\s?훈련|산학\s?협력|인재\s?양성|브랜드\s?평판|^(?=.*\$[A-Z]{1,5}\b).*\b(?:Stock|Shares?|Stake|Position|Holdings?)\b/.source + String.raw`|우승|\[(?:사진|포토)\]|` + SPORTS_RE.source);
 const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
 // '…2.80% 조정'·'조정세'·'조정 국면'도 내림 말('목표가 상향 조정'처럼 방향이 붙은 조정은 아님)
 const DOWN_RE = /하락|(?<!(?:원화|달러|엔화|유로)\s?)약세|급락|↓|내림|내려|내린|내렸|떨어|폭락|하한가|신저가|주춤|추락|증발|반토막|휘청|무너|붕괴|곤두박질|주저앉|미끄러|뒷걸음|고꾸라|털썩|빠졌|밀려(?!들)|밀린|[\d.]+%\s*조정|조정\s*(?:국면|장세|세|받)/;
-const roundupTitle = (t) => ((t.match(/[,，]/g) || []).length >= 3 && /등\s*$/.test(t)) || /^\[오늘의\s?[^\]]*\]/.test(t) || (t.match(/·/g) || []).length >= 3; // 'A·B·C·D 강세'도 나열(41차)
+// 'ㆍ'·'・'도 가운뎃점으로 세고, 꼭지 뒤에 이름만 늘어놓은 모음('[유통가 오늘] 코웨이ㆍ이랜드이츠ㆍLG생활건강')도 나열(127차 — 11/30 LG생활건강 -5.94%의 이유가 이 제목이었다)
+const roundupTitle = (t) => ((t.match(/[,，]/g) || []).length >= 3 && /등\s*$/.test(t)) || /^\[오늘의\s?[^\]]*\]/.test(t) || (t.match(/[·ㆍ・]/g) || []).length >= 3 || /^\[[^\]]+\]\s*[^\s·ㆍ・,]+(?:\s?[·ㆍ・,]\s?[^\s·ㆍ・,]+){2,}\s*$/.test(t); // 'A·B·C·D 강세'도 나열(41차)
 const titleDir = (t) => (UP_RE.test(t) ? 1 : 0) - (DOWN_RE.test(t) ? 1 : 0); // 1 오름 말만 · -1 내림 말만 · 0 둘 다·없음
 // 그 종목의 방향 — 한 제목에 여러 종목이면('[특징주] 삼성전자 '상승' SK하이닉스 1%대 '하락'') 종목 이름 바로 뒤 10자 안의
 // 오름·내림 말로, 없으면 제목 전체로 판단
@@ -711,7 +715,7 @@ const REPORT_RE = /^\[리포트\s?브리핑\]|목표가\s*[\d,]+\s*원/;
 // 가운데서 묻고 사실을 잇는 제목('…부활하나...3분기 흑자전환')은 그대로, 증권사 출처 표기 '…-하나'(하나증권)와 '…늘어나'처럼 '-어나·-아나'로 끝나는 말은 물음이 아님
 // '[종목분석] …' 칼럼도 같은 등급(103차 — 11/23 YG PLUS -4.43%의 이유가 '[종목분석] YG PLUS : 문은 열리기 시작했고, 지나갈 이름은 비어 있다')
 // '…저평가론 고개' 같은 의견 글도(107차 — 11/25 효성중공업 -8.68%의 이유가 11/24 '목표가 낮춰도 주가는 한참 아래…효성중공업·HD현대일렉 저평가론 고개')
-const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분석|횡보|무슨\s?일|주가\s?전망|봤더니|[‘'"]이것[’'"]|[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|\?\s*$|^\[[^\]]*[①-⑳][^\]]*\]|\[[^\]]*(?:이\s?종목|[eE]종목|추천|전망|리포트|고수|탐구|풍향계|돋보기|줌인|종목\s?분석|종목\s?진단)[^\]]*\]|\b[Ss]tock\s+[Ff]orecasts?\b|\b[Pp]rice\s+[Pp]redictions?\b|\b[Pp]rice\s+[Ff]orecasts?\b|\b[Tt]rending\s+[Ss]tock\b|\[(?:장중)?수급포착\]|\[MK시그널\]|\[공매도[^\]]*\]|^\[(?:거래소|유가증권|코스피|코스닥)\s?(?:외국인|기관|개인)[^\]]*\]|\d{1,2}월\s*(?:\d\s*주차|첫째\s?주|둘째\s?주|셋째\s?주|넷째\s?주|다섯째\s?주)|최근\s*\d+\s*거래일|\d+\s*거래일\s*연속|[‘'"]이\s?(?:주식|종목)[’'"]|대응\s?전략|^[\d.]+%\s*(?:상승|하락)한\s[^,]+,\s|(?:점검|짚은|짚어본|살펴본)한?\s[^,]+,\s*[\d.]+%\s*(?:상승|하락)$|\s[\d.]+%\s*(?:상승|하락)…\s*[^…]+(?:변수|관건|주목)$|에\s*시선(?:…|$)|\(Rating\s(?:Upgrade|Downgrade)\)|^[^:]{2,50}:\s.+\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN):[A-Z.]+\)$|^[^:]{2,40}:\s*(?:Strong\s)?(?:Buy|Sell|Hold)\b|\bLooks?\s(?:Fully|Fairly|Over|Under)\s?(?:Priced|Valued)\b|\b(?:May\sBe|Looks)\s(?:Undervalued|Overvalued)\b|^Prediction:|\s-\s*Here'?s\sWhy$|저평가론|고평가론|\[산업\s?오늘\]|(?<![-–]\s?)(?![어아])[가-힣]나\s*$/;
+const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분석|횡보|무슨\s?일|주가\s?전망|봤더니|[‘'"]이것[’'"]|[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|\?\s*$|^\[[^\]]*[①-⑳][^\]]*\]|\[[^\]]*(?:이\s?종목|[eE]종목|추천|전망|리포트|고수|탐구|풍향계|돋보기|줌인|종목\s?분석|종목\s?진단)[^\]]*\]|\b[Ss]tock\s+[Ff]orecasts?\b|\b[Pp]rice\s+[Pp]redictions?\b|\b[Pp]rice\s+[Ff]orecasts?\b|\b[Tt]rending\s+[Ss]tock\b|\[(?:장중)?수급포착\]|\[MK시그널\]|\[공매도[^\]]*\]|^\[(?:거래소|유가증권|코스피|코스닥)\s?(?:외국인|기관|개인)[^\]]*\]|\d{1,2}월\s*(?:\d\s*주차|첫째\s?주|둘째\s?주|셋째\s?주|넷째\s?주|다섯째\s?주)|최근\s*\d+\s*거래일|\d+\s*거래일\s*연속|[‘'"]이\s?(?:주식|종목)[’'"]|대응\s?전략|^[\d.]+%\s*(?:상승|하락)한\s[^,]+,\s|(?:점검|짚은|짚어본|살펴본)한?\s[^,]+,\s*[\d.]+%\s*(?:상승|하락)$|\s[\d.]+%\s*(?:상승|하락)…\s*[^…]+(?:변수|관건|주목)$|에\s*시선(?:…|$)|\(Rating\s(?:Upgrade|Downgrade)\)|^[^:]{2,50}:\s.+\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN):[A-Z.]+\)$|^[^:]{2,40}:\s*(?:Strong\s)?(?:Buy|Sell|Hold)\b|\bLooks?\s(?:Fully|Fairly|Over|Under)\s?(?:Priced|Valued)\b|\b(?:May\sBe|Looks)\s(?:Undervalued|Overvalued)\b|^Prediction:|\s-\s*Here'?s\sWhy$|저평가론|고평가론|\[산업\s?오늘\]|(?<![-–]\s?)(?![어아])[가-힣]나\s*$|(?:노려라|눈여겨\s?(?:봐라|보라)|주목을)\s*$/; // 끝 '…노려라·…눈여겨 봐라·…주목을' 종목 추천 꼭지(127차 — 11/30 대덕전자 +9.74%의 이유가 11/29 '…삼성전기·대덕전자 눈여겨 봐라')
 const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c); };
 // '소식에도'·'불구'처럼 거스르는 말이 있으면 호재·악재 낱말로 방향을 짐작하지 않는다
 const CONTRA_RE = /에도[\s,.…'"‘’“”]|에도$|불구|무색/;
@@ -794,7 +798,13 @@ function aiFresh(q, a) {
 // '시장 따라'·시장보다 덜 움직인 종목(31차)은 같은 방향을 말하는 기사가 아니면(나열·리포트·전망 글·방향 모를 기사) 시장 흐름이 더 나은 설명.
 // 지수와 같은 방향으로 더 크게 움직인 종목도 기사가 나열·리포트·전망 글·물음 제목뿐이면 시장 흐름과 그보다 더 움직인 폭으로(99차 — 11/20 코스피 -5.37%에
 // 한화솔루션 -6.59%의 이유가 '지금이 한화솔루션(KRX:009830)을 살펴볼 적기일까요?', LS ELECTRIC -9.35%의 이유가 '…LS ELECTRIC '잭팟' 터지나'였다)
+// AI가 '뚜렷한 재료 없이 시장 흐름에 동조'라고 했는데 지수와 같은 방향으로 3%p 넘게 더 움직였으면 그 말이 맞지 않아 시장 흐름과 더 움직인 폭으로(127차 —
+// 11/30 샌즈랩 +10.21%(코스닥 +3.89%)의 이유가 '코스닥 강세 속 샌즈랩, 뚜렷한 재료 없이 시장 흐름에 동조하며 상승'이었다) · 시장보다 덜 움직였거나 원인을 말한 진단은 그대로
+const AI_NOCAUSE_RE = /(?:뚜렷한|특별한|별다른|개별)\s*(?:개별\s*)?(?:재료|호재|악재|이유|모멘텀|소식)\s*(?:없이|없는|부재)/;
+const AI_FOLLOW_RE = /동조|동반|편승|흐름에\s*(?:따라|맞춰)/;
+const aiNoCause = (q, w, vs) => !!(w && /^AI/.test(w.src) && vs && vs.same && Math.sign(vs.diff) === Math.sign(q.changePct || 0) && Math.abs(vs.diff) >= 3 && AI_NOCAUSE_RE.test(w.text) && AI_FOLLOW_RE.test(w.text));
 function preferMarket(q, w, vs) {
+  if (aiNoCause(q, w, vs)) return true;
   if (!(vs && w && w.src === '뉴스')) return false;
   if (vs.follows || vs.within) return weakTitle(w.text) || !w.item || newsDir(w.item, reasonNames(q)) !== Math.sign(q.changePct || 0);
   return !!vs.same && weakTitle(w.text);
@@ -1018,7 +1028,7 @@ function whyCell(q, vs) {
   if (w) return `${tag}<span class="src" title="${esc(w.label)}${w.day ? ` — ${esc(w.day)} 기사` : ''}">${w.src}</span>${w.day ? `<span class="muted">${esc(w.day)}</span> ` : ''}${esc(w.text)}`;
   if (vs && (vs.follows || vs.within)) return `${tag}<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)} 흐름 — 종목만의 이유 기사 없음</span>`;
   const off = q.ai === false;
-  if (vs && vs.same) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}보다 ${Math.abs(vs.diff).toFixed(2)}%p 더 ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(${off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
+  if (vs && vs.same) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}보다 ${Math.abs(vs.diff).toFixed(2)}%p 더 ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(${aiNoCause(q, w0, vs) ? 'AI도 뚜렷한 재료 못 찾음' : off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
   return `<span class="muted">아직 이유 정보가 없어요(${off ? '뉴스·공시 대기 · AI 꺼 둠' : '뉴스·공시·AI 대기'})</span>`;
 }
 // 애프터·프리마켓 줄의 이유 칸(85차) — '애프터'·'프리' 표시 + 이유(AI 애프터마켓 진단 → 마감 뒤 같은 방향 기사, extReason) · 없으면 '아직 이유 정보가 없어요'(AI를 꺼 둔 종목은 'AI 꺼 둠' — 99차)
@@ -1115,13 +1125,14 @@ function regularMove(title, reg, ext) {
   return near(reg) && !near(ext);
 }
 // 시간외 움직임의 이유 — AI 애프터마켓 진단 → 정규장 마감 뒤 기사 중 시간외 방향과 같은 방향 기사(시세 안내·원인 아닌 기사·정규장 움직임 기사(115차) 빼고, pickReasonNews) → 없음. 미국 종목만
+// 주가 예측·기술적 해설·나열·물음 같은 약한 제목도 시간외 이유로는 쓰지 않는다(127차 — 11/30 TSMC 프리 +3.53%의 이유가 'TSMC (TSM) Stock Price Prediction: Rebound meets resistance …'였다)
 function extReason(q) {
   const a = extWhyOf(q);
   if (a) return { src: 'AI', label: 'AI 애프터마켓 진단(정규장 마감 뒤 기사로)', text: toneTail(a.text, extOf(q).changePct), at: a.at }; // 끝말은 지금 시간외 등락에(89차)
   const x = marketOf(q) === 'US' ? extOf(q) : null, qt = Date.parse(q && q.asOf), s = Math.sign((x && x.changePct) || 0);
   if (!x || !s || !Number.isFinite(qt)) return null;
   const names = reasonNames(q);
-  const after = (state.news[q.code]?.items || []).filter((it) => it && it.title && Number.isFinite(it.pubMs) && it.pubMs >= qt && newsDir(it, names) === s && !regularMove(it.title, q.changePct, x.changePct));
+  const after = (state.news[q.code]?.items || []).filter((it) => it && it.title && Number.isFinite(it.pubMs) && it.pubMs >= qt && newsDir(it, names) === s && !regularMove(it.title, q.changePct, x.changePct) && !weakTitle(it.title));
   const n = pickReasonNews(after, x.changePct, '', (ms) => marketYmd(ms, 'US'), names);
   return n ? { src: '뉴스', label: '정규장 마감 뒤 기사', text: n.title, item: n } : null;
 }
@@ -1136,7 +1147,7 @@ function themesHtml(th) {
       <div class="th-title">${esc(x.title)}</div>
       ${x.summary ? `<div class="th-sum">${esc(x.summary)}</div>` : ''}
       ${Array.isArray(x.codes) && x.codes.length ? `<div class="th-codes"><span class="muted">관련</span> ${x.codes.map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(nameOf(c))}</button>`).join('<span class="muted"> · </span>')}</div>` : ''}
-      ${Array.isArray(x.refs) && x.refs.length ? `<ul class="th-refs">${x.refs.map((r) => `<li>${extLink(r.link, r.t)} <span class="muted">${esc(r.src || '')}${r.ms ? `${r.src ? ' · ' : ''}${esc(newsTime({ pubMs: r.ms }))}` : ''}</span></li>`).join('')}</ul>` : ''}
+      ${Array.isArray(x.refs) && x.refs.length ? `<ul class="th-refs">${x.refs.map((r) => `<li>${extLink(r.link, r.t)} <span class="muted">${esc(srcName(r.src))}${r.ms ? `${r.src ? ' · ' : ''}${esc(newsTime({ pubMs: r.ms }))}` : ''}</span></li>`).join('')}</ul>` : ''}
     </div>`).join('');
   return `<div class="themes"><div class="why-head">큰 소식 <span class="muted">여러 종목에 걸친 이슈 · AI가 기사 제목으로 묶음 · ${esc(fmtAiTime(th.at))}</span></div>${rows}</div>`;
 }
@@ -1505,7 +1516,7 @@ function renderNews(q, data) {
     return `<div class="news-item">
       <span class="tag ${esc(s.tone)}">${esc(s.label)}</span>
       <span>${extLink(it.link, it.title)}
-        <span class="news-time">${esc(it.source || '')} ${esc(newsTime(it))}</span>${kw}</span></div>`;
+        <span class="news-time">${esc(srcName(it.source))} ${esc(newsTime(it))}</span>${kw}</span></div>`;
   }).join('');
   el.innerHTML = `<div class="news-head">${head}${sumHtml}</div>${rows}`;
 }

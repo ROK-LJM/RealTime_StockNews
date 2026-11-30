@@ -2030,7 +2030,7 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   assert.equal(pick([despite], -3.2, ['SK하이닉스']), despite.title, "'실적에도' — 호재 태그여도 내린 날 이유로 남김");
   // 리포트 요약 — 심텍 -5.32%
   const rep = it("[리포트 브리핑]심텍, '순항 중인 성과 속 제한적인 외부 영향' 목표가 180,000원 - 교보증권", 14);
-  const pcb = it('AI 시대 핵심 부품 PCB… 대덕전자·심텍·이수페타시스 노려라', 10);
+  const pcb = it('반도체 기판 투자 다시 살아나나… 태성·심텍·티엘비도 러브콜 봇물', 10); // 예전 표본 '…대덕전자·심텍·이수페타시스 노려라'는 127차부터 추천 꼭지라 맨 뒤
   assert.equal(pick([rep], -5.32, ['심텍']), null, '내린 날: 나쁜 말 없는 리포트 요약은 이유 아님');
   assert.equal(pick([rep, pcb], -5.32, ['심텍']), pcb.title);
   assert.equal(pick([rep, pcb], 5.32, ['심텍']), pcb.title, '오른 날에도 리포트 요약은 맨 뒤');
@@ -4137,6 +4137,11 @@ await test('시간외 줄 이유(115차, 화면): 정규장 등락 숫자를 전
   assert.equal(f.extReason(NV), null, '정규장 -5.86%를 전한 기사 — 애프터 -2.07%의 이유 아님');
   ctx.state.news.NVDA.items.push(n('Nvidia, Chip Stocks Fall As Data Center Spending Fears Return', 60));
   assert.equal(f.extReason(NV).text, 'Nvidia, Chip Stocks Fall As Data Center Spending Fears Return', '숫자 없는 마감 뒤 기사는 그대로');
+  // 주가 예측·기술적 해설 같은 약한 제목은 시간외 이유로 안 씀(127차 — 11/30 TSMC 프리 +3.53%의 이유가 'TSMC (TSM) Stock Price Prediction: …'였다)
+  ctx.state.news.NVDA = { items: [n('Nvidia (NVDA) Stock Price Prediction: Selling Pressure Builds Below Resistance', 50)] };
+  assert.equal(f.extReason(NV), null, '주가 예측 글뿐이면 이유 없음');
+  ctx.state.news.NVDA.items.push(n('Nvidia, Chip Stocks Fall As Data Center Spending Fears Return', 60));
+  assert.equal(f.extReason(NV).text, 'Nvidia, Chip Stocks Fall As Data Center Spending Fears Return', '보통 기사가 있으면 그것');
   // 판별 — 정규장 숫자와 같고 시간외 숫자와 다를 때만 · 'N%대'는 정수 부분 · 시간외를 말하는 기사는 그대로
   const R = (t, reg = -5.86, ext = -2.07) => f.regularMove(t, reg, ext);
   assert.equal(R('Nvidia Stock (NVDA) Falls 5.9% as Chip Stocks Slide (Nov 24)'), true);
@@ -4151,6 +4156,62 @@ await test('시간외 줄 이유(115차, 화면): 정규장 등락 숫자를 전
   assert.equal(R('TSMC Stock Falls 1.9% on Export Worries', -1.6, -4.02), false, '0.3%p 차이 — 정규장 숫자 아님');
   assert.equal(R('Nvidia Stock (NVDA) Falls 5.9% (Nov 24)', -5.86, NaN), false, '시간외 등락이 없으면 그대로');
   assert.equal(R('Nvidia rises on AI demand'), false, '숫자 없음');
+});
+await test("이유(127차): 끝 '…노려라·…눈여겨 봐라·…주목을' 종목 추천 꼭지·'ㆍ' 나열·꼭지 뒤 이름만 늘어놓은 모음은 맨 뒤 · 이평선 위치만 붙인 영어 자동 시세 기사 · 축구 승부 예측 기사 · AI '뚜렷한 재료 없이 … 동조'인데 지수보다 3%p 넘게 더 움직였으면 시장 흐름과 폭으로 · 출처 주소는 이름처럼", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const fmt = appJs.slice(appJs.indexOf('function fmtPct('), appJs.indexOf('function dirClass('));
+  const escFn = appJs.slice(appJs.indexOf('function esc('), appJs.indexOf('\n', appJs.indexOf('function esc(')));
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const ctx = { state: { analysis: {}, news: {}, disc: {} }, kstYmd };
+  const f = vm.runInNewContext(fmt + '\n' + escFn + '\n' + block + '\n' + why + '; ({ whyCell, vsMarket, weakTitle, priceOnly, pickReasonNews })', ctx);
+  // 실제 10/20~11/30 제목 — 추천 꼭지·모음은 맨 뒤(약한 제목) · 사실을 전하는 꼭지·따옴표 속 추천·'주목해야 할'은 그대로
+  for (const [t, w] of [
+    ['AI 데이터센터 전력망 투자 확대…LS ELECTRIC·HD현대일렉트릭 노려라', true], ['AI 데이터센터 투자 확대에 이수페타시스 수주 급증…삼성전기·대덕전자 눈여겨 봐라', true],
+    ['AI 반도체 투자축 넓어지나…한미반도체·이수페타시스 눈여겨봐라', true], ['앤트로픽 지분에 데이터센터까지…SK텔레콤 숨은 기업가치 주목을', true],
+    ['[유통가 오늘] 코웨이ㆍ이랜드이츠ㆍLG생활건강', true], ['[전일 주요공시] SK하이닉스ㆍLG화학ㆍ현대건설ㆍ삼성전기 등', true],
+    ['美반도체 급락에 삼전닉스 휘청… 증권가 “지금 더 담아라”', false], ['LG전자, 3Q 컨센 하회했지만 AI 냉각 사업 성장성 주목해야 할 때', false],
+    ['[1126시황레이더] 삼성전기, AI 서버용 MLCC·FC-BGA 판가 인상 기대감 등에 강세', false], ['남부발전ㆍ두산에너빌리티, 발전기 고장 AI로 막는다', false],
+    ['[핫타임] 효성중공업, SK에코플랜트와 AIDC 전력 협력…주가 9%대 강세', false]]) {
+    assert.equal(src.weakTitle(t), w, '봇: ' + t); assert.equal(f.weakTitle(t), w, '화면: ' + t);
+  }
+  // 이평선 위치만 붙인 영어 자동 시세 기사 — 원인이 이어지면 아님
+  for (const [t, p] of [['TSMC Shares Rebound 3.91% but Remain Below Key Averages', true], ['Super Micro Computer Shares Rise 2.99% Below Key Moving Averages', true],
+    ['TSM retreats over 4% as stock trades below key moving averages and chip export restrictions weigh', false], ['Nvidia Shares Rise 2.1% Above Key Averages as Blackwell Orders Jump', false]]) {
+    assert.equal(src.priceOnly(t), p, '봇: ' + t); assert.equal(f.priceOnly(t), p, '화면: ' + t);
+  }
+  // 축구 승부 예측 기사('파두츠'가 '파두'로 잡혔다) — 받을 때 뺀다 · 경제 '경기 예측'은 아님
+  assert.equal(src.SPORTS_RE.test('파두츠 대 BSC 영 보이스 경기 예측·스코어 예측·승리 확률 | 스위스 슈퍼리그'), true);
+  assert.equal(src.SPORTS_RE.test('한은, 내년 경기 예측 하향…반도체 수출은 견조'), false);
+  assert.equal(appJs.match(/const SPORTS_RE = (\/.+\/);/)[1], String(src.SPORTS_RE), '화면 = 봇 SPORTS_RE');
+  // 실제 11/30 LS ELECTRIC +8.13% — 이유가 11/29 '…노려라'였다 → 추천 꼭지·나열보다 오늘 기사
+  const at = (s) => T(s + '+09:00');
+  const items = [
+    { title: '전력망 현대화 투자 본격화에 스마트그리드·전력기기주 동반 강세…CS·일진전기·LS ELECTRIC 노려라', pubMs: at('2026-11-30T13:19:00'), sentiment: { tone: 'pos' } },
+    { title: 'LS ELECTRIC 아모텍 기세등등…초전도체 관련주에 수급 집중', pubMs: at('2026-11-30T11:02:00'), sentiment: { tone: 'neutral' } },
+    { title: 'AI 데이터센터 전력망 투자 확대…LS ELECTRIC·HD현대일렉트릭 노려라', pubMs: at('2026-11-29T17:55:00'), sentiment: { tone: 'pos' } },
+  ];
+  for (const g of [src.pickReasonNews, f.pickReasonNews]) assert.equal(g(items, 8.13, '20261130', kstYmd, ['LS ELECTRIC']).title, 'LS ELECTRIC 아모텍 기세등등…초전도체 관련주에 수급 집중');
+  // AI '뚜렷한 재료 없이 … 동조' — 지수와 같은 방향으로 3%p 넘게 더 움직였으면 시장 흐름과 폭으로(11/30 샌즈랩 +10.21%, 코스닥 +3.89%)
+  const idx = [{ symbol: '^KQ11', changePct: 3.89 }, { symbol: '^KS11', changePct: 6.21 }];
+  const cell = (pct, h, exch = 'KOSDAQ') => {
+    ctx.state.analysis.S = { headline: h, at: Date.now() }; ctx.state.news.S = { items: [] };
+    const x = { code: 'S', name: '샌즈랩', market: 'KR', exch, ok: true, changePct: pct, asOf: new Date().toISOString() };
+    return f.whyCell(x, f.vsMarket(x, idx));
+  };
+  const NC = '코스닥 강세 속 샌즈랩, 뚜렷한 재료 없이 시장 흐름에 동조하며 상승';
+  assert.ok(cell(10.21, NC).includes('코스닥 +3.89%보다 6.32%p 더 상승 — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)') && !cell(10.21, NC).includes(NC), cell(10.21, NC));
+  assert.ok(cell(6.5, NC).includes(NC), '3%p 안쪽이면 AI 진단 그대로: ' + cell(6.5, NC));
+  assert.ok(cell(2.5, '코스피 급등에 동조했으나 뚜렷한 재료 없이 상승폭 제한', 'KOSPI').includes('뚜렷한 재료 없이 상승폭 제한'), '시장보다 덜 움직였으면 그대로');
+  assert.ok(cell(10.21, '딥페이크 탐지 수요 확대 기대감에 급등').includes('딥페이크 탐지 수요 확대 기대감에 급등'), '원인을 말한 진단은 그대로');
+  assert.ok(cell(10.21, '반도체 업황 기대감에 코스닥 강세와 동반 급등').includes('반도체 업황 기대감에 코스닥 강세와 동반 급등'), "'재료 없이'가 아니면 그대로");
+  assert.ok(cell(10.21, '뚜렷한 재료 없이 급등').includes('뚜렷한 재료 없이 급등'), "'동조'를 말하지 않으면 그대로");
+  // 출처 — 구글 뉴스가 주소를 줄 때는 이름처럼
+  const sn = vm.runInNewContext(appJs.match(/const srcName = .+;/)[0] + '; srcName', {});
+  assert.deepEqual(['https://www.2news.co.kr/', 'www.thecommoditiesnews.com', '핀포인트뉴스', '', null].map(sn), ['2news.co.kr', 'thecommoditiesnews.com', '핀포인트뉴스', '', '']);
+  assert.ok(appJs.includes('esc(srcName(it.source))') && appJs.includes('esc(srcName(top.source))') && appJs.includes('esc(srcName(r.src))'), '뉴스 목록·지수 근거·큰 소식 출처');
 });
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
