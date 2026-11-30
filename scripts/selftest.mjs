@@ -4214,8 +4214,10 @@ await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여�
   fs.writeFileSync(path.join(root, 'config', 'alerts.json'), JSON.stringify({ pct: 5, fromOpen: 2, pre: 2 }));
   NET.routes = [{ re: /api\.telegram\.org/, fn: () => json({ ok: true, result: {} }) }];
   assert.equal(await al.runAlerts({ root, now, env: ENV }), '보냄 2', '등락 5%면 시가 대비 2개만');
-  // 저장소의 기준 파일은 기본값과 같다 · 워크플로 — 정규 회차 뒤·아침 눈금마다 부르고, 보낸 기록도 커밋 · Secret은 이 두 단계에만 · 기록 폴더
-  assert.deepEqual(al.alertRules(JSON.parse(fs.readFileSync(new URL('../config/alerts.json', import.meta.url), 'utf8'))), al.ALERT_DEFAULTS);
+  // 저장소의 기준 파일 값은 모두 그대로 쓰인다(이상한 값이라 기본으로 바뀌는 것 없음 — 126차 사용자 요청으로 등락 5%, 기본 3%는 파일이 없거나 깨졌을 때만)
+  // 워크플로 — 정규 회차 뒤·아침 눈금마다 부르고, 보낸 기록도 커밋 · Secret은 이 두 단계에만 · 기록 폴더
+  const repoCfg = JSON.parse(fs.readFileSync(new URL('../config/alerts.json', import.meta.url), 'utf8'));
+  assert.deepEqual(al.alertRules(repoCfg), { pct: repoCfg.pct, fromOpen: repoCfg.fromOpen, pre: repoCfg.pre }, '저장소 기준 파일 값이 모두 쓰임');
   const yml = fs.readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8');
   assert.equal((yml.match(/node scripts\/alerts\.mjs/g) || []).length, 2, '정규 회차 뒤·아침 눈금마다');
   assert.equal((yml.match(/git add docs\/data state/g) || []).length, 2, '보낸 기록도 커밋');
