@@ -4291,6 +4291,22 @@ await test("아침 흐름 칸(128차): 고가 시각·평소 거래량(오늘 �
   const i2 = bsrc.indexOf('carryHiAt(prevQuotes, file.quotes, clock());');
   assert.ok(i2 > bsrc.indexOf('const { file, n } = mergeKrQuotes(prevQuotes, fresh);') && i2 < bsrc.indexOf("writeJsonAtomic(path.join(dataDir, 'quotes.json'), file);"), '아침 1분');
 });
+await test("뉴스 관련도(129차): 한글 낱말 사이의 띄어쓰기는 다른 말('한국 화장품'은 한국화장품 아님 · '뷰티 스킨케어'는 뷰티스킨 아님 · '한미 반도체'는 한미반도체 아님) · 'SK 하이닉스'·'LG 에너지솔루션'·'LS ELECTRIC'·'삼전·닉스'는 그대로", async () => {
+  const kr = (code, name) => ({ code, name, market: 'KR' });
+  // 실제 11/24~11/30 제목 — 띄어쓴 일반 낱말(빠짐) · 붙여 쓴 회사 이름(그대로)
+  for (const [t, it, w] of [
+    ['한국 화장품 산업이 호황을 누리고 있으며, 해외 투자자들이 막대한 자금을 쏟아붓고 있습니다.', kr('123690', '한국화장품'), false],
+    ['美 블랙프라이데이 휩쓰는 K뷰티… 아마존 인기 제품 절반이 한국 화장품', kr('123690', '한국화장품'), false],
+    ['한국화장품, 3분기 영업이익 흑자 전환', kr('123690', '한국화장품'), true],
+    ['2026 여성 뷰티 스킨케어 필수 아이템 추천 가이드', kr('406820', '뷰티스킨'), false],
+    ['[주간경제일정] FOMC 금리 결정·한미 반도체 실적·빅테크 어닝 주목', kr('042700', '한미반도체'), false],
+    ['한미반도체, 7공장 투자금액 445억원으로 확대', kr('042700', '한미반도체'), true],
+    ['SK 하이닉스, HBM4 양산 앞당겨', kr('000660', 'SK하이닉스'), true],
+    ['삼전·닉스 폭락…7개월 전으로 돌아간 주가', kr('000660', 'SK하이닉스'), true],
+    ['LS ELECTRIC 13만원 진입…3분기 영업이익 2335억원', kr('010120', 'LS ELECTRIC'), true],
+    ['LG 에너지솔루션, ESS 수주', kr('373220', 'LG에너지솔루션'), true],
+  ]) assert.equal(src.isRelevantNews(t, it), w, t);
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');

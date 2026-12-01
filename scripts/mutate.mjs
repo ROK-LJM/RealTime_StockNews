@@ -349,6 +349,11 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 129차 — 뉴스 관련도: 한글 낱말 사이 띄어쓰기는 다른 말 ----------
+  ["[129 관련도] 한글 사이 띄어쓰기도 봐줌", S, "/[가-힣]/.test(a[i - 1]) && /[가-힣]/.test(c) ? KEY_SEP_KO : KEY_SEP", "false ? KEY_SEP_KO : KEY_SEP"],
+  ["[129 관련도] 한글 사이 가운뎃점도 막음", S, "KEY_SEP_KO = String.raw`[·.,'\"’‘“”()[\\]\\-–—]*`", "KEY_SEP_KO = String.raw``"],
+  ["[129 관련도] 엄격 판정 안 씀", S, "t.includes(k) && keyIn(raw, k)", "t.includes(k)"],
+  ["[129 관련도] 영문 사이 띄어쓰기 막음", S, ": KEY_SEP) + c.replace", ": '') + c.replace"],
   // ---------- 128차 — 아침 흐름 칸(고가 시각·평소 거래량)·거래가 몰린 종목 노랑 · 봇 vol20·hiAt ----------
   ["[128 평소 거래량] 오늘 봉도 셈", S, "if (ymdIn(dates[i], tz) !== today && Number.isFinite(v) && v > 0) list.push(v);", "if (Number.isFinite(v) && v > 0) list.push(v);"],
   ["[128 평소 거래량] 10일 기준 없음", S, "return list.length >= 10 ?", "return list.length >= 1 ?"],

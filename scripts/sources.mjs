@@ -582,10 +582,22 @@ function onlyAffiliate(raw, item) {
   }
   return found; // 찾은 이름이 모두 다른 회사 이름의 앞부분(이름을 못 찾았으면 아래 일반 판정 그대로)
 }
+// 열쇠말이 제목에 있나 — 글자 사이 띄어쓰기·문장부호는 봐주되('LS ELECTRIC'·'SK 하이닉스') 한글과 한글 사이엔 띄어쓰기가 없어야 한다('삼전·닉스'의 가운뎃점은 됨)
+// (129차 — 한글 낱말 사이의 띄어쓰기는 다른 말: '한국 화장품 산업이 호황…'이 한국화장품, '여성 뷰티 스킨케어 …'가 뷰티스킨, '한미 반도체 실적'이 한미반도체 기사로 잡혔다)
+const KEY_SEP = String.raw`[\s·.,'"’‘“”()[\]\-–—]*`, KEY_SEP_KO = String.raw`[·.,'"’‘“”()[\]\-–—]*`;
+const keyReCache = new Map();
+function keyIn(raw, k) {
+  let re = keyReCache.get(k);
+  if (!re) {
+    re = new RegExp([...k].map((c, i, a) => (!i ? '' : /[가-힣]/.test(a[i - 1]) && /[가-힣]/.test(c) ? KEY_SEP_KO : KEY_SEP) + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(''));
+    keyReCache.set(k, re);
+  }
+  return re.test(raw);
+}
 // 관련 기사인가 — 열쇠말이 제목에 있거나, 미국 종목이면 티커가 대문자 단어로 있으면('PLUG'는 되고 'plug-in'은 안 됨)
 export function isRelevantNews(title, item, keys = newsKeys(item)) {
-  const t = normTitle(title);
-  if (keys.some((k) => t.includes(k))) return !onlyAffiliate(String(title ?? ''), item);
+  const t = normTitle(title), raw = String(title ?? '').toLowerCase();
+  if (keys.some((k) => t.includes(k) && keyIn(raw, k))) return !onlyAffiliate(String(title ?? ''), item);
   const code = String(item?.code ?? '').trim();
   return item?.market !== 'KR' && /^[A-Z][A-Z.\-]{0,9}$/.test(code)
     && new RegExp(`(^|[^A-Za-z])${code.replace(/[.\-]/g, '\\$&')}([^A-Za-z]|$)`).test(String(title ?? ''));
