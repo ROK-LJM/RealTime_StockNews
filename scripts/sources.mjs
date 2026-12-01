@@ -566,7 +566,7 @@ export function newsKeys(item) {
 }
 // 이름 바로 뒤에 계열사·다른 회사 이름이 이어지면('현대차' → '현대차증권, LS일렉트릭…', '현대건설' → '현대건설기계') 그 회사 기사
 // (실측 2026-10-22: 현대차 이유로 '현대차증권' 기사가 잡힘, '…-현대차證'처럼 한자로 줄여 쓰기도 함). '현대차그룹'처럼 그 회사 묶음은 관련 기사로 둔다.
-const AFFILIATE_SUFFIX = /^(?:증권|證|투자증권|캐피탈|카드|생명|화재|손해보험|손보|자산운용|기계|엔지니어링|중공업|모비스|글로비스|제철|로템|위아|오토에버|바이오로직스|바이오에피스|리츠|인베스트먼트|파트너스|홀딩스|지주)/; // 홀딩스·지주는 따로 상장된 지주회사(59차 — 심텍 ↔ 심텍홀딩스)
+const AFFILIATE_SUFFIX = /^(?:증권|證|투자증권|캐피탈|카드|생명|화재|손해보험|손보|자산운용|기계|엔지니어링|중공업|모비스|글로비스|제철|로템|위아|오토에버|바이오로직스|바이오에피스|리츠|인베스트먼트|파트너스|홀딩스|지주|제조)/; // 홀딩스·지주는 따로 상장된 지주회사(59차 — 심텍 ↔ 심텍홀딩스) · 제조(130차 — 한국화장품 ↔ 따로 상장된 한국화장품제조, 10/20~11/30 제목 4건)
 function onlyAffiliate(raw, item) {
   if (item?.market !== 'KR') return false;
   const code = String(item.code ?? '').trim();
@@ -746,12 +746,14 @@ const moveWhy = (t, names) => (names || []).some((n) => { const i = tickerAt(t, 
 // '불기둥'·'상한가'·'하한가'(103차 — 11/25 한화에어로스페이스 +2.55%의 이유가 11/24 '…효성중공업까지 '불기둥'…도 급등')
 // 거래일 전에 그날 시세를 전한 기사(아래 PAST_MOVE_RE)는 AI 입력(종합분석·한 줄 진단)에서도 뺀다(104차 — 11/25 두산에너빌리티 -5.13%에 AI 간단 '원전주 동반 상승 속에서
 // 급락': 입력이 11/24 '…원자력발전주 동반 강세…'·'…6.49% 상승'·'…'불기둥'…원전주 견인'뿐이었다). day는 그 시장의 거래일(yyyymmdd) · 시세 말이 없는 지난 기사는 그대로
+// '[ET특징주]'·'[美특징주]'처럼 앞에 글자가 붙은 특징주와 '한화솔루션 2만1600원…3분기 영업흑자 전환'처럼 이름·그날 가격으로 시작하는 자동 기사(잡포스트)도 그날 거래를 전한 말
+// (130차 — 12/1 효성중공업 +2.43%의 이유가 11/30 '[ET특징주]효성중공업, … 협업 소식에 상승세', 한화솔루션 +3.46%가 11/30 '한화솔루션 2만1600원…3분기 영업흑자 전환'이었다)
 const pastMove = (it, tz, day) => Number.isFinite(it.pubMs) && ymdIn(it.pubMs, tz) < day && PAST_MOVE_RE.test(it.title);
-export const PAST_MOVE_RE = /\[특징주\]|\[마감분석\]|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|보합)|\d+(?:\.\d+)?%\s?대?\s?(?:상승|하락|급등|급락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%/i;
+export const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|보합)|\d+(?:\.\d+)?%\s?대?\s?(?:상승|하락|급등|급락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%/i;
 export function pickReasonNews(items, pct, day, ymd, names = []) {
   const s = Math.sign(Number(pct) || 0);
   const dir = (it) => newsDir(it, names);
-  const tier = (it) => (/\[특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
+  const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
   return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s)
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s))) // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)

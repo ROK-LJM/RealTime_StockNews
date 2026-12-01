@@ -4307,6 +4307,34 @@ await test("뉴스 관련도(129차): 한글 낱말 사이의 띄어쓰기는 �
     ['LG 에너지솔루션, ESS 수주', kr('373220', 'LG에너지솔루션'), true],
   ]) assert.equal(src.isRelevantNews(t, it), w, t);
 });
+await test("이유(130차): 지난 거래일의 '[ET특징주]'·'[美특징주]'와 '이름 가격원…' 자동 기사는 오늘 이유 아님(그날 거래를 전한 말 — AI 입력에서도) · 오늘 '[ET특징주]'는 [특징주]처럼 맨 앞 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(block + '; ({ pickReasonNews })', {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const at = (s) => T(s + '+09:00');
+  const it = (title, s, tone = 'pos') => ({ title, pubMs: at(s), sentiment: { tone } });
+  // 실제 12/1 — 효성중공업 +2.43%의 이유가 11/30 '[ET특징주]…상승세', 한화솔루션 +3.46%가 11/30 '한화솔루션 2만1600원…3분기 영업흑자 전환'
+  for (const g of [src.pickReasonNews, f.pickReasonNews]) {
+    assert.equal(g([it('[ET특징주]효성중공업, SK에코플랜트와 AIDC 협업 소식에 상승세', '2026-11-30T13:33:00')], 2.43, '20261201', kst, ['효성중공업']), null, '지난 [ET특징주]');
+    assert.equal(g([it('한화솔루션 2만1600원…3분기 영업흑자 전환', '2026-11-30T14:19:00')], 3.46, '20261201', kst, ['한화솔루션']), null, '지난 이름 가격원… 자동 기사');
+    assert.equal(g([it('LS ELECTRIC 13만원 진입…3분기 영업이익 2335억원', '2026-11-30T14:18:00')], 4.79, '20261201', kst, ['LS ELECTRIC']), null, '영문 이름·진입');
+    // 오늘 것은 그대로 · 오늘 [ET특징주]는 같은 방향 기사보다 먼저
+    assert.equal(g([it('한화솔루션 2만2450원…태양광 모듈 판가 상승', '2026-12-01T10:05:00')], 3.46, '20261201', kst, ['한화솔루션']).title, '한화솔루션 2만2450원…태양광 모듈 판가 상승', '오늘 것은 그대로');
+    const today = [it('효성중공업, 美 변압기 수주 확대 기대에 강세', '2026-12-01T10:20:00'), it('[ET특징주]효성중공업, 데이터센터 전력 수요에 상승세', '2026-12-01T09:40:00')];
+    assert.equal(g(today, 2.43, '20261201', kst, ['효성중공업']).title, '[ET특징주]효성중공업, 데이터센터 전력 수요에 상승세', '오늘 [ET특징주] 먼저');
+    // 지난 거래일 사실 기사(그날 시세 말 없음)는 방향이 같으면 그대로(97차)
+    assert.equal(g([it('한미반도체, HBM 하이브리드 본더 전용공장 투자 446억원으로 확대', '2026-11-30T13:09:00')], 2.08, '20261201', kst, ['한미반도체']).title, '한미반도체, HBM 하이브리드 본더 전용공장 투자 446억원으로 확대');
+  }
+  assert.equal(src.PAST_MOVE_RE.test('[美특징주] 테슬라, 합병 기대에 5% 급등'), true, '[美특징주]');
+  assert.equal(src.PAST_MOVE_RE.test('[오늘의 특징주] 삼성전기·안랩·삼성전자'), false, '모음은 따로(약한 제목)');
+  assert.equal(appJs.match(/const PAST_MOVE_RE = (\/.+\/i);/)[1], String(src.PAST_MOVE_RE), '화면 = 봇');
+  // 따로 상장된 '한국화장품제조' 기사는 한국화장품 기사 아님(제대로 된 언급이 함께 있으면 그대로)
+  const KC = { code: '123690', name: '한국화장품', market: 'KR' };
+  assert.equal(src.isRelevantNews('[특징주] 한국화장품제조, 연말 성수기·한중 FTA 수혜 기대감에 12%대 급등', KC), false);
+  assert.equal(src.isRelevantNews('한국화장품, 3분기 흑자 전환…한국화장품제조도 강세', KC), true);
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');
