@@ -4335,6 +4335,19 @@ await test("이유(130차): 지난 거래일의 '[ET특징주]'·'[美특징주]
   assert.equal(src.isRelevantNews('[특징주] 한국화장품제조, 연말 성수기·한중 FTA 수혜 기대감에 12%대 급등', KC), false);
   assert.equal(src.isRelevantNews('한국화장품, 3분기 흑자 전환…한국화장품제조도 강세', KC), true);
 });
+await test("시세 안내(131차): 날짜('11월'·'30일'·'12월1일')도 시세 말과 함께면 시세 안내('한화솔루션 11월 30일 2만1700원 마감'·'… 30일 1만4000원에 장 마쳐') · 날짜와 마감만·일정·소식 제목은 아님 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(block + '; ({ priceOnly })', {});
+  // 실제 12/1 화면(한화솔루션 +3.46%의 이유)·뉴스와 10/20~11/30 제목
+  for (const [t, p] of [
+    ['한화솔루션 11월 30일 2만1700원 마감', true], ['한국화장품제조 30일 1만4000원에 장 마쳐', true], ['대덕전자, 26일 오전 장중 4.11% 하락', true],
+    ['[특징주] 한미반도체 22일 20만원선 밑돌아', true], ['파두 12월1일 3만원 돌파', true],
+    ['삼성전기, 12월 2일 자사주 전량 소각 예정', false], ['SK텔레콤, 12월 1일 5G 단독모드 상용화', false], ['삼성전자 12월 3일 실적 발표', false],
+    ['삼성전자 12월 3일 마감', false], ['현대차 장 초반 급등', false],
+  ]) { assert.equal(src.priceOnly(t), p, '봇: ' + t); assert.equal(f.priceOnly(t), p, '화면: ' + t); }
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');
