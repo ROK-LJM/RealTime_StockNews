@@ -4348,6 +4348,44 @@ await test("시세 안내(131차): 날짜('11월'·'30일'·'12월1일')도 시�
     ['삼성전자 12월 3일 마감', false], ['현대차 장 초반 급등', false],
   ]) { assert.equal(src.priceOnly(t), p, '봇: ' + t); assert.equal(f.priceOnly(t), p, '화면: ' + t); }
 });
+await test("시세 안내·이유(132차): '상승해·마감하며·거래 종료·장중 한때·전 거래일·1천 원·[종목 브리핑]'처럼 시세 말뿐인 제목은 시세 안내(원인·사업 말이 섞이면 아님) · 개별 주식선물 꼭지는 맨 뒤 · 날짜만 붙은 자동 분석 쪽은 뺌 · 자기주식 결과보고서는 정정 공시처럼 맞는 뉴스가 없을 때만 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const today = kstYmd(Date.now());
+  const ctx = { state: { analysis: {}, news: {}, disc: {} }, kstYmd };
+  const f = vm.runInNewContext(`${block}\n${why}; ({ priceOnly, weakTitle, whyOf })`, ctx);
+  // 실제 12/1 화면(삼성전기 +2.84%의 이유)·11/30 급등락 기록(심텍·한화오션의 이유)·10/20~12/1 제목
+  for (const [t, p] of [
+    ['삼성전기, 94만 1천 원 마감…전 거래일 대비 2.84% 상승', true], ['심텍, 4.3% 상승해 11만1500원 마감', true], ['[종목 브리핑] 한화오션 3.92% 상승해 4만6400원 마감', true],
+    ['두산에너빌리티 3.63% 상승 마감하며 48500원 기록', true], ['안랩 3.65% 상승 마감, 18만 4,500원에 거래 종료', true], ['[종목 브리핑] LS ELECTRIC, 13만1600원 마감…8.13% 상승', true],
+    ['LG에너지솔루션 31만500원…장중 한때 31만5500원', true], ['파두, 장중 3만4500원…오전 11시 57분 13.47% 상승', true], ['[급등주] 한화오션, +10.80% 상승', true],
+    ['삼성전자, 장중 20만원 선 아래로', true], ['안랩 주가 17% 급등…52주 신고가 경신', true], ['현대차 8%대 강세, 26만 8천 원대 거래 중', true],
+    ['로보티즈, 31만6000원 출발 뒤 장중 29만9000원까지 하락', true], ['HD건설기계 장중 7만8000원…전일 종가보다 14.6% 하락', true],
+    ['[종목 브리핑] 파수AI, 12월 1일 투자자 대상 3분기 IR 개최', false], ['두산에너빌리티, 고양창릉복합발전소 5400억원에 수주', false],
+    ['[특징주]HD현대일렉트릭, 외국인 순매수에 4.81% 반등 마감', false], ['한화에어로스페이스 67만8000원…3분기 영업익 4520억원', false],
+    ['삼성전자 3분기 실적 발표 전 2% 상승', false], ['LG에너지솔루션 공매도 52% 급증…주가 7.89% 상승', false], ['한화오션, 자기주식 56만975주 취득 완료…239억9998만원 규모', false],
+  ]) { assert.equal(src.priceOnly(t), p, '봇: ' + t); assert.equal(f.priceOnly(t), p, '화면: ' + t); }
+  // 개별 주식선물 꼭지는 원인이 아니라 맨 뒤(실제 12/1 효성중공업 +4.75%의 이유)
+  for (const [t, w] of [
+    ["[코스피 지수선물 옵션] 삼성전자·SK하이닉스 선물 동반 상승…효성중공업·HD현대일렉트릭도 '날개'", true], ['[온체인 주식선물] 현대차, 정규장 종가보다 0.81% 웃돈', true],
+    ['미국 조선업 재건 수혜 정조준… 삼성중공업·한화오션 주가 날개다', false], ['코스피200 선물 만기 앞두고 변동성 확대', false],
+  ]) { assert.equal(src.weakTitle(t), w, '봇: ' + t); assert.equal(f.weakTitle(t), w, '화면: ' + t); }
+  // 날짜만 붙은 자동 분석 쪽(주달)은 받을 때 뺀다(10/29 유진로봇 -2.65%의 이유였다)
+  for (const t of ['유진로봇 투자분석 2026. 10. 28', 'LS ELECTRIC 투자분석 2026. 10. 30']) assert.equal(src.SPAM_RE.test(t), true, t);
+  for (const t of ['[투자분석] 삼성전자, 내년 실적 전망 상향', '삼성전자 투자분석 보고서 발간']) assert.equal(src.SPAM_RE.test(t), false, t);
+  // 자기주식 취득·처분 결과보고서는 정정 공시처럼 — 같은 방향 뉴스가 있으면 뉴스, 없으면 결과보고서(실제 12/1 한화오션 +3.88%)
+  assert.equal(appJs.match(/const MINOR_DISC_RE = (\/.+\/);/)[1], String(dartm.MINOR_DISC_RE), '화면 = 봇');
+  for (const [t, m] of [['자기주식취득결과보고서', true], ['자기주식처분결과보고서', true], ['주요사항보고서(자기주식취득결정)', false], ['임원ㆍ주요주주특정증권등소유상황보고서', false]]) assert.equal(dartm.MINOR_DISC_RE.test(t), m, t);
+  const q = { code: 'A', name: '가나', market: 'KR', ok: true, changePct: 3.88, asOf: new Date().toISOString() };
+  ctx.state.disc.A = { items: [{ key: true, date: today, tag: '자사주', title: '자기주식취득결과보고서' }] };
+  ctx.state.news.A = { items: [{ title: '미국 조선업 재건 수혜 정조준… 가나 주가 날개다', pubMs: Date.now() - 600e3, sentiment: { label: '호재', tone: 'pos' } }] };
+  assert.equal(f.whyOf(q).text, '미국 조선업 재건 수혜 정조준… 가나 주가 날개다', '결과보고서보다 같은 방향 뉴스');
+  ctx.state.news.A = { items: [] };
+  assert.equal(f.whyOf(q).text, '[자사주] 자기주식취득결과보고서', '맞는 뉴스가 없으면 결과보고서');
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');
