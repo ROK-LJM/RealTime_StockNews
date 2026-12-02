@@ -4468,6 +4468,24 @@ await test("이유 방향(135차): '반등 열쇠·조건·가능성·기대·�
     assert.equal(g([it("두산에너빌리티 주가, 장중 4만빌리티 무너졌다…반등 여부 '촉각'", 10)], 3, '20261202', kst, ['두산에너빌리티']), null, who + ': 내림 기사는 오른 날 이유 아님');
   }
 });
+await test("이유 고르기(136차): 물음표 없이 '…이유는·까닭은·배경은·비결은·원인은'으로 끝나는 제목도 '…이유는?'처럼 맨 뒤 — 시장보다 더 움직였으면 시장 흐름 · 원인이 뒤에 오는 제목은 그대로 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ weakTitle, pickReasonNews })`, {});
+  // 실제 12/2 LS ELECTRIC +8.49%·11/3 SK텔레콤 -2.11%의 이유였던 제목과 10/20~12/1 제목
+  for (const [t, w] of [
+    ['트럼프 가족 AI 데이터센터 투자 확대…LS ELECTRIC·HD현대일렉트릭 주목 받은 이유는', true], ['"고객 손실부터 떠안았다"…SK텔레콤이 신뢰 회복한 비결은', true],
+    ['SK하이닉스, 자사주 일일 매수 주문량 2배 대폭 늘린 까닭은', true], ['삼성전자·SK하이닉스 프리마켓 주가 2%대 강세 배경은', true],
+    ['“어닝쇼크 맞은 한화에어로스페이스…‘내년 실적엔 문제 없다’ 자신하는 이유”', true], ['방산 선도주 한화에어로스페이스 12% 폭락한 이유', true],
+    ['삼성전자, 3분기 호실적 이유는 HBM 판매 확대', false], ['SK하이닉스, 美 빅테크 수주에 급등…배경엔 HBM4 공급 계약', false], ['LG전자, 이유 있는 반등…가전 흑자 지켜', false],
+  ]) { assert.equal(src.weakTitle(t), w, '봇: ' + t); assert.equal(f.weakTitle(t), w, '화면: ' + t); }
+  // 같은 방향 기사 중에선 원인을 말하는 기사가 먼저
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title, h, tone = 'pos') => ({ title, pubMs: T(`2026-12-02T${String(h).padStart(2, '0')}:00:00+09:00`), sentiment: { label: '호재', tone } });
+  const tease = it('트럼프 가족 AI 데이터센터 투자 확대…LS ELECTRIC·HD현대일렉트릭 주목 받은 이유는', 11), cause = it('LS ELECTRIC, 북미 변압기 수주 확대에 강세', 9);
+  for (const g of [src.pickReasonNews, f.pickReasonNews]) assert.equal(g([tease, cause], 8.49, '20261202', kst, ['LS ELECTRIC'])?.title, cause.title);
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');
