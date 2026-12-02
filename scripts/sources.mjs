@@ -534,10 +534,17 @@ export const SPORTS_RE = /(?<!지)배구|V-?리그|KOVO|K리그|범실|블로킹
 export const INSIDER_RE = /\((?:[A-Z]+:\s?)?[A-Z]{1,5}(?:\.[A-Z]{1,2})?\)\s+(?:Stock:\s+)?(?:(?:[a-z]+\s+)?(?:EVP|SVP|VP|CEO|CFO|COO|CTO|CSO|CAO|CLO|CMO|director|executive|officer|insider|president|chair\w*|chief|(?:general\s+)?counsel)\b.{0,50}?\b(?:sells?|sold|buys?|bought|holds?|converts?|acquires?|exercises?|gifts?|gave\s+away|delivers?|withh[oe]lds?|propos(?:es|ed)?\s+(?:to\s+sell|selling))\b(?:.{0,40}?\b(?:shares?|stock\s+awards?|common\s+stock)\b|\s+\d{1,3}(?:,\d{3})+)|withh[oe]lds?\b)|\bshares?\s+were\s+withheld\b|\btax\s+withholding\b|^At\s+\$[\d.,]+\s+(?:apiece|a\s+share|per\s+share|each),.{0,60}\b(?:sold|bought|sells|buys)\s+[\d,]+\s+shares\b|\b(?:sell|selling|sells|sale\s+of)\s+[\d,]+\s+(?:[A-Z][\w.&-]*\s+){0,4}(?:\([A-Z]{1,5}\)\s+)?shares\s+(?:under|pursuant\s+to)\s+(?:a\s+)?(?:pre-?arranged\s+)?(?:trading\s+plan|rule\s+10b5-1)|\b(?:director|officer|insider|CEO|CFO|COO|CTO|CSO|CAO|CLO|CMO|EVP|SVP|VP|president|chair\w*|general\s+counsel)\b[^$]{0,60}\b(?:buys|sells|bought|sold)\s+\$\d{1,3}(?:,\d{3})+(?:\.\d+)?\s+(?:in|of|worth\s+of)\s+(?:[A-Z]{1,5}\s+)?(?:shares|stock)\b|^Insider\s+trades?:|\bwithh[oe]ld\b.{0,30}?\bfor\s+taxes\b|^Form\s+(?:144|4)\b|^Employee\s+(?:stock\s+)?plan\s+(?:buys|bought|purchases?)\b|\bstock\s+awards?\s+(?:gave|converted\s+into)\b|\b[\d,]+-unit\s+stock\s+award\b|\b(?:he|she)\s+later\s+(?:sold|bought)\s+[\d,]+\s+shares\b/i;
 // 뉴스에서 흔히 쓰는 다른 이름(종목코드·티커별). 없는 종목은 이름·영문명·티커로만 판단.
 const NEWS_ALIAS = {
-  '000660': ['하이닉스', '삼전닉스'], '010120': ['LS일렉트릭'], '329180': ['현대중공업'], '005380': ['현대자동차'],
+  '000660': ['하이닉스', '삼전닉스'], '010120': ['LS일렉트릭'], '329180': ['현대중공업', 'HD현대중'], '005380': ['현대자동차'],
   '373220': ['LG엔솔', '엘지에너지솔루션'], '028050': ['삼성이앤에이', '삼성엔지니어링'], '012450': ['한화에어로'],
-  '079550': ['LIG D&A', 'LIG디펜스', 'LIG넥스원'], '005930': ['삼전'],
+  '079550': ['LIG D&A', 'LIG디펜스', 'LIG넥스원'], '005930': ['삼전'], '267260': ['HD현대일렉'], '298040': ['효성重'], '034020': ['두산에너빌'], // 줄임 이름(133차 — '…효성중공업·HD현대일렉 저평가론 고개'·'효성重·HD건설기계, 결국 파업'·'HD현대중은 합의했는데…')
   SPCX: ['SpaceX'], TSM: ['TSMC', 'Taiwan Semi'], SMCI: ['Supermicro'], GOOGL: ['Google', 'Alphabet'], GOOG: ['Google', 'Alphabet'], META: ['Meta'],
+};
+// 열쇠말로 찾으면 다른 말에 섞이는 줄임 이름(133차) — 'SKT'는 앞뒤가 영문·숫자가 아닐 때만('desktop' 아님), '삼성'은 계열사 이름이 이어지지 않고
+// 하이닉스와 함께일 때만 삼성전자('삼성·SK하이닉스 HBM 공급권 재격돌'·'삼성·하이닉스 주가 급락' — 10/20~12/1 제목 36건이 SK하이닉스 뉴스에만 걸려 12/1 큰 소식
+// '삼성전자·SK하이닉스 HBM 공급권 경쟁'의 관련이 SK하이닉스뿐이었다 · 'SKT, 효성중공업과 GW급 AIDC 구축' 같은 22건은 효성중공업 뉴스에만 걸렸다)
+const ALIAS_RE = {
+  '017670': /(?<![A-Za-z0-9])SKT(?![A-Za-z0-9])/,
+  '005930': /^(?=.*하이닉스).*삼성(?!전자|전기|SDI|물산|바이오|중공업|重|E&A|이앤에이|엔지니어링|생명|화재|증권|카드|SDS|에스디에스|에피스|웰스토리|자산운용|벤처|디스플레이|그룹|家)/,
 };
 const normTitle = (s) => String(s ?? '').toLowerCase().replace(/[\s·.,'"’‘“”()[\]\-–—]/g, '');
 // 우선주(코드 끝자리 5·7·9 + 이름 끝 '우', '2우B' 등)는 보통주 이름으로 — 'LG전자우' → 'LG전자'
@@ -600,6 +607,7 @@ export function isRelevantNews(title, item, keys = newsKeys(item)) {
   const t = normTitle(title), raw = String(title ?? '').toLowerCase();
   if (keys.some((k) => t.includes(k) && keyIn(raw, k))) return !onlyAffiliate(String(title ?? ''), item);
   const code = String(item?.code ?? '').trim();
+  if (item?.market === 'KR' && ALIAS_RE[code] && ALIAS_RE[code].test(String(title ?? ''))) return true; // 줄임 이름(133차)
   return item?.market !== 'KR' && /^[A-Z][A-Z.\-]{0,9}$/.test(code)
     && new RegExp(`(^|[^A-Za-z])${code.replace(/[.\-]/g, '\\$&')}([^A-Za-z]|$)`).test(String(title ?? ''));
 }

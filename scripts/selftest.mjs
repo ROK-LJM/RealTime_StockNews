@@ -4386,6 +4386,28 @@ await test("시세 안내·이유(132차): '상승해·마감하며·거래 종�
   ctx.state.news.A = { items: [] };
   assert.equal(f.whyOf(q).text, '[자사주] 자기주식취득결과보고서', '맞는 뉴스가 없으면 결과보고서');
 });
+await test("관련 기사(133차): 줄임 이름 — 'SKT'(SK텔레콤, 앞뒤가 영문·숫자면 아님)·하이닉스와 함께인 '삼성'(삼성전자, 계열사 이름이 이어지면 아님)·'HD현대일렉'·'효성重'·'두산에너빌'·'HD현대중' · 큰 소식 관련 종목에도", async () => {
+  const K = (code, name) => ({ code, name, market: 'KR' });
+  const SKT = K('017670', 'SK텔레콤'), SS = K('005930', '삼성전자');
+  // 10/20~12/1 제목(SKT 22건은 효성중공업 뉴스에만, '삼성·SK하이닉스' 36건은 SK하이닉스 뉴스에만 걸렸다)
+  for (const [t, it, r] of [
+    ['SKT, 효성중공업과 GW급 AIDC 구축', SKT, true], ['효성중공업, SKT와 AI 데이터센터 협력', SKT, true], ['SKT·효성중공업 맞손… GW급 AI 데이터센터 구축 전략적 파트너십 체결', SKT, true],
+    ['Microsoft adds Copilot to desktop apps', SKT, false], ['SKTX 상장 추진', SKT, false],
+    ['아마존 AI칩 외판에 HBM 새 판…삼성·SK하이닉스 공급권 재격돌', SS, true], ['삼성·하이닉스 주가 급락…증권가 장밋빛 전망 왜?', SS, true],
+    ['삼성 vs SK하이닉스: 어떤 AI 메모리 주식이 더 나은가?', SS, true], ['미국, 중국 AI 칩 접근 제한 강화로 삼성 및 SK하이닉스 주가 하락', SS, true],
+    ['삼성전기·SK하이닉스, 유리기판 협력', SS, false], ['삼성SDI·SK하이닉스 사외이사 교체', SS, false], ['삼성 갤럭시 신제품 공개', SS, false], ['삼성그룹·SK하이닉스 총수 회동', SS, false],
+    ['목표가 낮춰도 주가는 한참 아래…효성중공업·HD현대일렉 저평가론 고개', K('267260', 'HD현대일렉트릭'), true],
+    ['효성重·HD건설기계, 결국 파업…포스코도 동투 가나', K('298040', '효성중공업'), true],
+    ['HD현대중은 합의했는데…한화오션, 29차례 교섭에도 제자리', K('329180', 'HD현대중공업'), true],
+    ['[오늘의 증권가 콜] 삼성SDI, 삼성전자, 현대차, 두산에너빌, 한화솔루션 등', K('034020', '두산에너빌리티'), true],
+    ['SKT, 효성중공업과 GW급 AIDC 구축', SS, false], ['삼성·SK하이닉스 공급권 재격돌', K('009150', '삼성전기'), false],
+  ]) assert.equal(src.isRelevantNews(t, it), r, `${it.name}: ${t}`);
+  // 큰 소식 관련 종목에도(실제 12/1 16:00 '삼성전자·SK하이닉스 HBM 공급권 경쟁'의 관련이 SK하이닉스뿐이었다)
+  assert.equal(src.themeMentions('아마존 AI칩 외판에 HBM 새 판…삼성·SK하이닉스 공급권 재격돌', SS), true);
+  assert.equal(src.themeMentions('SKT·효성중공업, 초대형 AI 데이터센터 전력망 구축 협력', SKT), true);
+  const heads = src.themeHeads([{ ...SS }, K('000660', 'SK하이닉스')], { '000660': { items: [{ title: '아마존 AI칩 외판에 HBM 새 판…삼성·SK하이닉스 공급권 재격돌', pubMs: Date.now() - 3600e3 }] } }, Date.now());
+  assert.deepEqual(heads[0].codes, ['000660', '005930'], '기사가 SK하이닉스 뉴스에만 있어도 삼성전자도 관련');
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');
