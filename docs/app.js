@@ -745,13 +745,14 @@ const moveWhy = (t, names) => (names || []).some((n) => { const i = tickerAt(t, 
 // 그날 거래를 전한 말: [특징주]·[마감분석]·장중·장 초반·애프터마켓·프리마켓·시간외·'주가 약세'·'…% 하락'·'2.18%↓'·'7만7600원 약세'·'500원 내린'(11/19 기사들)
 // '[ET특징주]'·'[美특징주]'처럼 앞에 글자가 붙은 특징주와 '한화솔루션 2만1600원…3분기 영업흑자 전환'처럼 이름·그날 가격으로 시작하는 자동 기사(잡포스트)도 그날 거래를 전한 말(130차, 봇과 같음)
 const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|보합)|\d+(?:\.\d+)?%\s?대?\s?(?:상승|하락|급등|급락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%/i;
-function pickReasonNews(items, pct, day, ymd, names = []) {
+function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const s = Math.sign(Number(pct) || 0);
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
   return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s)
-      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s))) // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
+      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)) // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
+      && !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day)) // 거래일이 지난 뒤엔 그 뒤에 나온 기사도 그날 이유 아님(134차, 봇과 같음 — 개장 전 '왜 움직였나'는 지난 거래일 것)
     .map((it, i) => [tier(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2] || null;
 }
 // O1 시장 대비 — 종목마다 같은 시장 지수와 비교(국내 상장 시장별 코스피·코스닥, 미국 나스닥 상장은 나스닥 · 그 밖은 S&P 500).
@@ -1009,7 +1010,7 @@ function whyOf(q) {
   const d = keyDiscToday(q.code, Math.sign(q.changePct || 0)), disc = d && { src: '공시', label: '오늘 주요 공시', text: `[${d.tag || '공시'}] ${d.title}` };
   if (d && !MINOR_DISC_RE.test(d.title)) return disc;
   const m = marketOf(q), at = +new Date(q.asOf), day = Number.isFinite(at) ? marketYmd(at, m) : '';
-  const n = pickReasonNews(state.news[q.code]?.items, q.changePct, day, (ms) => marketYmd(ms, m), reasonNames(q));
+  const n = pickReasonNews(state.news[q.code]?.items, q.changePct, day, (ms) => marketYmd(ms, m), reasonNames(q), Date.now());
   // 그 종목 거래일 기사가 아니면 기사 날짜를 함께 — 어제 '4.90% 하락' 기사가 오늘 -9.86%의 이유처럼 보이지 않게(30차)
   const nd = n && Number.isFinite(n.pubMs) && day ? marketYmd(n.pubMs, m) : '';
   if (n) return { src: '뉴스', label: '최근 뉴스', text: n.title, item: n, ...(nd && nd !== day ? { day: `${+nd.slice(4, 6)}/${+nd.slice(6, 8)}` } : {}) };

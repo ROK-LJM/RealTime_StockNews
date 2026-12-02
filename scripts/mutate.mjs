@@ -349,6 +349,17 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 134차 — 거래일이 지난 뒤(개장 전·주말)엔 그날 뒤에 나온 기사를 그날 이유로 안 씀 ----------
+  ["[134 다음 날 기사] 막지 않음(봇)", S, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", ")"],
+  ["[134 다음 날 기사] 막지 않음(화면)", A, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", ")"],
+  ["[134 다음 날 기사] 날짜 없을 때도 막음(봇)", S, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", "&& !(now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))"],
+  ["[134 다음 날 기사] 날짜 없을 때도 막음(화면)", A, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", "&& !(now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))"],
+  ["[134 다음 날 기사] now 없어도 막음(봇)", S, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", "&& !(day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))"],
+  ["[134 다음 날 기사] now 없어도 막음(화면)", A, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", "&& !(day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))"],
+  ["[134 다음 날 기사] 그날 기사도 막음(봇)", S, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) >= day))"],
+  ["[134 다음 날 기사] 그날 기사도 막음(화면)", A, "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day))", "&& !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) >= day))"],
+  ["[134 다음 날 기사] 봇 기록에 now 안 넘김", F, "q.changePct, day, (ms) => ymdIn(ms, tz), names, now); // now", "q.changePct, day, (ms) => ymdIn(ms, tz), names); // now"],
+  ["[134 다음 날 기사] 화면에 now 안 넘김", A, "reasonNames(q), Date.now());", "reasonNames(q));"],
   // ---------- 133차 — 줄임 이름(SKT·하이닉스와 함께인 삼성·HD현대일렉·효성重·두산에너빌·HD현대중) ----------
   ["[133 줄임 이름] 별칭 규칙 안 씀", S, "  if (item?.market === 'KR' && ALIAS_RE[code] && ALIAS_RE[code].test(String(title ?? ''))) return true; // 줄임 이름(133차)", ""],
   ["[133 줄임 이름] SKT 없음", S, "  '017670': /(?<![A-Za-z0-9])SKT(?![A-Za-z0-9])/,", ""],
@@ -839,8 +850,8 @@ const MUTANTS = [
   ["[분위기] 급락 경계", S, "p <= -2 ? '급락'", "p < -2 ? '급락'"],
   ["[분위기] 보합 경계", S, "p >= 0.3 ? '강세' : p <= -0.3 ? '약세'", "p > 0.3 ? '강세' : p < -0.3 ? '약세'"],
   // ---------- 97차 — 지난 거래일 시세 기사 ----------
-  ["[이유] 지난 거래일 시세 기사도(봇)", S, "      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)))", "      )"],
-  ["[이유] 지난 거래일 시세 기사도(화면)", A, "      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)))", "      )"],
+  ["[이유] 지난 거래일 시세 기사도(봇)", S, "      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)) // 지난", "      // 지난"],
+  ["[이유] 지난 거래일 시세 기사도(화면)", A, "      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)) // 지난", "      // 지난"],
   ["[이유] 지난 [특징주] 놓침(봇)", S, "PAST_MOVE_RE = /\\[(?:ET|美|미국\\s?)?특징주\\]|\\[마감분석\\]|", "PAST_MOVE_RE = /\\[마감분석\\]|"],
   ["[이유] 지난 [마감분석] 놓침(봇)", S, "특징주\\]|\\[마감분석\\]|^", "특징주\\]|^"],
   ["[이유] 지난 장 초반 놓침(봇)", S, R`|장중|장\s?초반|애프터마켓|`, R`|장중|애프터마켓|`],

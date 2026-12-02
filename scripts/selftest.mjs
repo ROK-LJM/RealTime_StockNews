@@ -4408,6 +4408,43 @@ await test("관련 기사(133차): 줄임 이름 — 'SKT'(SK텔레콤, 앞뒤�
   const heads = src.themeHeads([{ ...SS }, K('000660', 'SK하이닉스')], { '000660': { items: [{ title: '아마존 AI칩 외판에 HBM 새 판…삼성·SK하이닉스 공급권 재격돌', pubMs: Date.now() - 3600e3 }] } }, Date.now());
   assert.deepEqual(heads[0].codes, ['000660', '005930'], '기사가 SK하이닉스 뉴스에만 있어도 삼성전자도 관련');
 });
+await test("이유(134차): 그 거래일이 지난 뒤(다음 날 개장 전·주말)엔 그날 뒤에 나온 기사를 그날 이유로 안 씀 — 급등락 기록·개장 전 '왜 움직였나' · 그날 장 마감 뒤 기사는 그대로 · now 없이 부르면(지난 기록 다시 보기·애프터마켓 이유) 그대로 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title, iso, tone = 'pos') => ({ title, pubMs: T(iso), sentiment: { label: tone === 'pos' ? '호재' : '중립', tone } });
+  // 실제 11/30 대덕전자 +9.74%: 12/1 07:28 기사가 그날 이유로 남았다
+  const next = it('AI 서버가 키운 부품 수요… 삼성전기·심텍·대덕전자에 기회', '2026-12-01T07:28:00+09:00');
+  const same = it('대덕전자, AI 기판 수요 급증에 9%대 급등', '2026-11-30T14:10:00+09:00');
+  const evening = it('대덕전자, 코스피200 편입 확정 소식에 강세 마감', '2026-11-30T18:30:00+09:00');
+  const pre = T('2026-12-01T08:00:00+09:00'), sat = T('2026-11-29T12:00:00+09:00');
+  for (const [g, who] of [[src.pickReasonNews, '봇'], [f.pickReasonNews, '화면']]) {
+    assert.equal(g([next, same], 9.74, '20261130', kst, ['대덕전자'], pre)?.title, same.title, who + ': 다음 날 개장 전 — 그날 기사');
+    assert.equal(g([next], 9.74, '20261130', kst, ['대덕전자'], pre), null, who + ': 다음 날 기사뿐이면 없음');
+    assert.equal(g([next, evening], 9.74, '20261130', kst, ['대덕전자'], pre)?.title, evening.title, who + ': 그날 장 마감 뒤 기사는 그대로');
+    assert.equal(g([next], 9.74, '20261201', kst, ['대덕전자'], pre)?.title, next.title, who + ': 그 날이 거래일이면 그대로');
+    assert.equal(g([next], 9.74, '20261130', kst, ['대덕전자'])?.title, next.title, who + ': now 없이(지난 기록 다시 보기)');
+    assert.equal(g([next], 9.74, '', kst, ['대덕전자'], pre)?.title, next.title, who + ': 날짜 없이(애프터마켓 이유)');
+    // 주말: 금요일(11/27) 기록에 토요일 기사는 아님(실제 한화솔루션 +8.32%)
+    assert.equal(g([it('탠덤셀에 2.1조원 쏟는다…한화솔루션, 기술 투자와 재무 부담 사이', '2026-11-29T10:46:00+09:00', 'neutral')], 8.32, '20261127', kst, ['한화솔루션'], sat), null, who + ': 주말');
+  }
+  // 화면 '왜 움직였나': 시세가 지난 거래일(이틀 전) 것이면 오늘 나온 기사는 그날 이유가 아님(개장 전 화면)
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const ctx = { state: { analysis: {}, news: {}, disc: {} }, kstYmd: kst };
+  const w = vm.runInNewContext(`${block}\n${why}; ({ whyOf })`, ctx);
+  ctx.state.news.A = { items: [{ title: '가나, 대규모 수주 소식에 급등', pubMs: Date.now(), sentiment: { label: '호재', tone: 'pos' } }] };
+  assert.equal(w.whyOf({ code: 'A', name: '가나', market: 'KR', ok: true, changePct: 5, asOf: new Date(Date.now() - 2 * 864e5).toISOString() }), null, '화면 — 지난 거래일 움직임에 오늘 기사 아님');
+  assert.equal(w.whyOf({ code: 'A', name: '가나', market: 'KR', ok: true, changePct: 5, asOf: new Date().toISOString() })?.text, '가나, 대규모 수주 소식에 급등', '화면 — 오늘 움직임엔 오늘 기사');
+  // 봇 급등락 기록: 시세는 10/15 것, 지금은 다음 날 개장 전 — 그 뒤에 나온 기사는 10/15 이유가 아니다(같은 기사도 10/15 장중이면 이유)
+  const news = (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)}, 대규모 수주 소식에 급등 - 테스트일보</title><link>https://news.example.com/n</link><pubDate>${new Date(Date.now() - 600e3).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
+  const r1 = workspace(), r2 = workspace();
+  await pipeline(r1, { gemini: () => text('upstream error', 500), krAt: NOW_KR, news });
+  assert.equal(read(r1, 'moves.json')['005930'][0].s, 'news', '그날 장중엔 기사');
+  await pipeline(r2, { gemini: () => text('upstream error', 500), krAt: NOW_KR, news }, T('2026-10-16T07:30:00+09:00'));
+  assert.notEqual(read(r2, 'moves.json')['005930'][0].s, 'news', '다음 날 개장 전 — 그 뒤 기사는 그날 이유 아님');
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');

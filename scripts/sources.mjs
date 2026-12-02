@@ -764,13 +764,17 @@ const moveWhy = (t, names) => (names || []).some((n) => { const i = tickerAt(t, 
 // (130차 — 12/1 효성중공업 +2.43%의 이유가 11/30 '[ET특징주]효성중공업, … 협업 소식에 상승세', 한화솔루션 +3.46%가 11/30 '한화솔루션 2만1600원…3분기 영업흑자 전환'이었다)
 const pastMove = (it, tz, day) => Number.isFinite(it.pubMs) && ymdIn(it.pubMs, tz) < day && PAST_MOVE_RE.test(it.title);
 export const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|보합)|\d+(?:\.\d+)?%\s?대?\s?(?:상승|하락|급등|급락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%/i;
-export function pickReasonNews(items, pct, day, ymd, names = []) {
+// 134차 — 그 거래일이 지난 뒤(개장 전·주말)엔 그날 뒤에 나온 기사를 그날 이유로 쓰지 않는다: 개장 전·주말엔 시세가 지난 거래일 것이라 급등락 기록의 그날 이유가 다음 날 기사로
+// 바뀌었다(11/30 대덕전자 +9.74%의 이유가 12/1 07:28 'AI 서버가 키운 부품 수요… 삼성전기·심텍·대덕전자에 기회', 11/27(금) 한화솔루션 +8.32%가 11/29(토) '탠덤셀에 2.1조원 쏟는다…'
+// — 급등락 기록의 국내 뉴스 이유 64건 중 11건). now(지금 시각)를 넘길 때만 본다 — 그날 장 마감 뒤 기사는 그대로, 지난 기록 다시 보기·애프터마켓 이유는 now 없이
+export function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const s = Math.sign(Number(pct) || 0);
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
   return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s)
-      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s))) // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
+      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)) // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
+      && !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day)) // 거래일이 지난 뒤엔 그 뒤에 나온 기사도 그날 이유 아님(134차)
     .map((it, i) => [tier(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2] || null;
 }
 

@@ -566,7 +566,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const discs = (disclosures[it.code]?.items || []).filter((x) => x && x.key && x.title && x.date <= day && x.date >= discFrom && discDir(x.title) !== -Math.sign(q.changePct));
           const d = discs.find((x) => !MINOR_DISC_RE.test(x.title)), dMinor = d ? null : discs[0] || null;
           const n = pickReasonNews((news[it.code]?.items || []).filter((x) => x && Number.isFinite(x.pubMs) && ymdIn(x.pubMs, tz) >= dayStart(1)),
-            q.changePct, day, (ms) => ymdIn(ms, tz), names);
+            q.changePct, day, (ms) => ymdIn(ms, tz), names, now); // now — 개장 전·주말엔 그날 뒤 기사를 그날 이유로 안 씀(134차)
           // 시장 흐름(32차, 화면 '왜 움직였나'와 같은 기준) — 지수가 1% 넘게 움직인 날 같은 방향으로 지수보다 1%p 넘게 더 움직이지 않았으면
           // 그날 방향을 말하는 기사가 아닌 한(방향 모를 기사·나열·전망 글) '코스피 -6.02% 흐름'을 이유로(정정·자회사 공시보다 앞).
           // 같은 방향으로 더 움직였으면(mkB) 기사가 나열·리포트·전망 글·물음 제목뿐이거나 없을 때 '코스피 -5.37%보다 7.84%p 더 하락'(99차, 화면과 같은 기준)
