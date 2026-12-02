@@ -4445,6 +4445,29 @@ await test("이유(134차): 그 거래일이 지난 뒤(다음 날 개장 전·�
   await pipeline(r2, { gemini: () => text('upstream error', 500), krAt: NOW_KR, news }, T('2026-10-16T07:30:00+09:00'));
   assert.notEqual(read(r2, 'moves.json')['005930'][0].s, 'news', '다음 날 개장 전 — 그 뒤 기사는 그날 이유 아님');
 });
+await test("이유 방향(135차): '반등 열쇠·조건·가능성·기대·여부·시도·신호·불씨'처럼 전망으로 쓴 반등은 오름 말이 아님 — 오른 날의 이유로 앞세우지 않음 · 실제 반등('저가 매수세에 반등'·'반등에 성공'·'반등세')은 그대로 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const at = (h) => T(`2026-12-02T${String(h).padStart(2, '0')}:00:00+09:00`);
+  const it = (title, h, tone = 'neutral') => ({ title, pubMs: at(h), sentiment: { label: { pos: '호재', neg: '악재', neutral: '중립' }[tone], tone } });
+  for (const [g, who] of [[src.pickReasonNews, '봇'], [f.pickReasonNews, '화면']]) {
+    // 실제 12/2 LG생활건강 +2.49%: 부진 분석 글(악재)이 '반등' 때문에 같은 방향 이유가 됐다
+    const lg = it('“음료·치약 팔아 번 돈, 화장품 부진으로 녹아내렸다…LG생활건강, 반등 열쇠는 ‘북미·수익성’ 검증”', 10, 'neg');
+    assert.equal(g([lg], 2.49, '20261202', kst, ['LG생활건강']), null, who + ': 오른 날의 부진 분석 글은 이유 아님');
+    // 전망 글(방향 모름)보다 실제로 오른 기사 먼저
+    const spec = it('현대차, 전기차 세액공제 추진에 내수 반등 기대-다올證', 11), real = it('현대차, 美 관세 인하 소식에 4% 상승', 9);
+    assert.equal(g([spec, real], 4, '20261202', kst, ['현대차'])?.title, real.title, who + ': 전망 글보다 오른 기사');
+    for (const t of ['삼성전자, 저가 매수세 유입에 반등', 'SK하이닉스, 사흘 만에 반등에 성공', '파두, 대규모 수주에 반등세']) {
+      assert.equal(g([it(t, 10)], 3, '20261202', kst, ['삼성전자', 'SK하이닉스', '파두'])?.title, t, who + ': 실제 반등 — ' + t);
+      assert.equal(g([it(t, 10)], -3, '20261202', kst, ['삼성전자', 'SK하이닉스', '파두']), null, who + ': 내린 날엔 아님 — ' + t);
+    }
+    // 내림 말과 함께인 전망 반등은 내림('…4만빌리티 무너졌다…반등 여부 촉각')
+    assert.equal(g([it("두산에너빌리티 주가, 장중 4만빌리티 무너졌다…반등 여부 '촉각'", 10)], 3, '20261202', kst, ['두산에너빌리티']), null, who + ': 내림 기사는 오른 날 이유 아님');
+  }
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');
