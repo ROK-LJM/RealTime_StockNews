@@ -4510,6 +4510,28 @@ await test("이유 고르기(136차): 물음표 없이 '…이유는·까닭은�
   const tease = it('트럼프 가족 AI 데이터센터 투자 확대…LS ELECTRIC·HD현대일렉트릭 주목 받은 이유는', 11), cause = it('LS ELECTRIC, 북미 변압기 수주 확대에 강세', 9);
   for (const g of [src.pickReasonNews, f.pickReasonNews]) assert.equal(g([tease, cause], 8.49, '20261202', kst, ['LS ELECTRIC'])?.title, cause.title);
 });
+await test("이유(138차): 지난 날의 약한 글(나열·전망·물음·칼럼·추천 꼭지·매매 정리)은 오늘 이유 아님 · 장 마감 뒤 나온 증권사 리포트 요약은 그대로 · 오늘 나온 약한 글은 그대로(맨 뒤) · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title, iso, tone = 'pos') => ({ title, pubMs: T(iso), sentiment: { label: tone === 'pos' ? '호재' : '중립', tone } });
+  for (const [g, who] of [[src.pickReasonNews, '봇'], [f.pickReasonNews, '화면']]) {
+    // 실제 급등락 기록의 이유였던 지난 날 약한 글
+    for (const [t, iso, pct, day, name] of [
+      ['AI 데이터센터 투자 확대에 이수페타시스 수주 급증…삼성전기·대덕전자 눈여겨 봐라', '2026-11-29T10:00:00+09:00', 9.74, '20261130', '대덕전자'],
+      ["[코스피 지수선물 옵션] 삼성전자·SK하이닉스 선물 동반 상승…효성중공업·HD현대일렉트릭도 '날개'", '2026-12-01T16:51:00+09:00', 7.91, '20261202', '효성중공업'],
+      ['한화에어로스페이스 주가 전망: ₩729,500 지지선이 무너지지 않는 한 횡보세 예상', '2026-11-03T09:00:00+09:00', 2.5, '20261104', '한화에어로스페이스'],
+    ]) assert.equal(g([it(t, iso)], pct, day, kst, [name]), null, `${who}: ${t}`);
+    // 장 마감 뒤 나온 리포트 요약은 다음 날 이유로 그대로(실제 12/1 19:43 → 12/2 LS ELECTRIC +7%)
+    const rep = it("[리포트 브리핑]LS ELECTRIC, 'AI 논쟁에 따른 조정, 부득이한 측면 있으나 과도' 목표가 215,000원 - LS증권", '2026-12-01T19:43:00+09:00', 'neutral');
+    assert.equal(g([rep], 7.15, '20261202', kst, ['LS ELECTRIC'])?.title, rep.title, who + ': 리포트 요약은 그대로');
+    // 오늘 나온 약한 글은 그대로(맨 뒤) — 다른 게 없으면 그것
+    const today = it('AI 데이터센터 전력망 투자 확대…LS ELECTRIC·HD현대일렉트릭 노려라', '2026-12-02T08:00:00+09:00');
+    assert.equal(g([today], 7.15, '20261202', kst, ['LS ELECTRIC'])?.title, today.title, who + ': 오늘 약한 글은 그대로');
+  }
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');

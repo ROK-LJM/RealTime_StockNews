@@ -777,7 +777,11 @@ export function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
   return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s)
-      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)) // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
+      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
+        // 지난 날의 약한 글(나열·전망·물음·칼럼·추천 꼭지·매매 정리)도 오늘 이유 아님(138차 — 11/30 대덕전자 +9.74%가 11/29 '…삼성전기·대덕전자 눈여겨 봐라', 12/2 효성중공업이
+        // 12/1 '[코스피 지수선물 옵션] …', 10/29 대덕전자 -3.91%가 10/28 '[거래소 외국인] 삼성전자 사고 대덕전자 팔았다' — 급등락 기록 뉴스 이유 617건 중 30건). 장 마감 뒤 나온
+        // 증권사 리포트 요약('[리포트 브리핑]… 목표가 215,000원' — 12/1 19:43, 12/2 LS ELECTRIC +7%)은 다음 날을 움직이니 그대로
+        || (weakTitle(it.title) && !REPORT_RE.test(it.title))))
       && !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day)) // 거래일이 지난 뒤엔 그 뒤에 나온 기사도 그날 이유 아님(134차)
     .map((it, i) => [tier(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2] || null;
 }

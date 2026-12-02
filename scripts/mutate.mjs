@@ -349,6 +349,11 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 138차 — 지난 날의 약한 글(나열·전망·물음·칼럼·추천 꼭지·매매 정리)은 오늘 이유 아님 · 리포트 요약은 그대로 ----------
+  ["[138 지난 약한 글] 막지 않음(봇)", S, "|| (weakTitle(it.title) && !REPORT_RE.test(it.title))))", "))"],
+  ["[138 지난 약한 글] 막지 않음(화면)", A, "|| (weakTitle(it.title) && !REPORT_RE.test(it.title))))", "))"],
+  ["[138 지난 약한 글] 리포트도 막음(봇)", S, "(weakTitle(it.title) && !REPORT_RE.test(it.title))", "(weakTitle(it.title))"],
+  ["[138 지난 약한 글] 리포트도 막음(화면)", A, "(weakTitle(it.title) && !REPORT_RE.test(it.title))", "(weakTitle(it.title))"],
   // ---------- 137차 — 지수 AI 판단: 보합 안에서도 판단 때와 방향이 뒤집혀 0.5%p 넘게 움직이면 90분 안이어도 다시 ----------
   ["[137 지수 뒤집힘] 안 봄", S, "now - aiAt < INDEX_AI_MIN_INTERVAL_MS && !flipped;", "now - aiAt < INDEX_AI_MIN_INTERVAL_MS;"],
   ["[137 지수 뒤집힘] 작은 흔들림도 다시", S, "Math.abs(changePct - aiPct) >= 0.5;", "Math.abs(changePct - aiPct) >= 0;"],
@@ -865,8 +870,8 @@ const MUTANTS = [
   ["[분위기] 급락 경계", S, "p <= -2 ? '급락'", "p < -2 ? '급락'"],
   ["[분위기] 보합 경계", S, "p >= 0.3 ? '강세' : p <= -0.3 ? '약세'", "p > 0.3 ? '강세' : p < -0.3 ? '약세'"],
   // ---------- 97차 — 지난 거래일 시세 기사 ----------
-  ["[이유] 지난 거래일 시세 기사도(봇)", S, "      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)) // 지난", "      // 지난"],
-  ["[이유] 지난 거래일 시세 기사도(화면)", A, "      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s)) // 지난", "      // 지난"],
+  ["[이유] 지난 거래일 시세 기사도(봇)", S, "&& ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s //", "&& false && (PAST_MOVE_RE.test(it.title) || dir(it) !== s //"],
+  ["[이유] 지난 거래일 시세 기사도(화면)", A, "&& ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s //", "&& false && (PAST_MOVE_RE.test(it.title) || dir(it) !== s //"],
   ["[이유] 지난 [특징주] 놓침(봇)", S, "PAST_MOVE_RE = /\\[(?:ET|美|미국\\s?)?특징주\\]|\\[마감분석\\]|", "PAST_MOVE_RE = /\\[마감분석\\]|"],
   ["[이유] 지난 [마감분석] 놓침(봇)", S, "특징주\\]|\\[마감분석\\]|^", "특징주\\]|^"],
   ["[이유] 지난 장 초반 놓침(봇)", S, R`|장중|장\s?초반|애프터마켓|`, R`|장중|애프터마켓|`],
@@ -875,8 +880,8 @@ const MUTANTS = [
   ["[이유] 지난 화살표 놓침(봇)", S, R`|오름|내림|↑|↓)|\d[\d,]*원`, R`|오름|내림)|\d[\d,]*원`],
   ["[이유] 지난 원 시세 놓침(봇)", S, R`|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|`, R`|`],
   ["[이유] 지난 '장중' 놓침(봇)", S, "\\s*…|장중|장\\s?초반|", "\\s*…|장\\s?초반|"],
-  ["[이유] 방향 모르는 지난 기사도(봇)", S, "(PAST_MOVE_RE.test(it.title) || dir(it) !== s)", "PAST_MOVE_RE.test(it.title)"],
-  ["[이유] 방향 모르는 지난 기사도(화면)", A, "(PAST_MOVE_RE.test(it.title) || dir(it) !== s)", "PAST_MOVE_RE.test(it.title)"],
+  ["[이유] 방향 모르는 지난 기사도(봇)", S, "(PAST_MOVE_RE.test(it.title) || dir(it) !== s //", "(PAST_MOVE_RE.test(it.title) //"],
+  ["[이유] 방향 모르는 지난 기사도(화면)", A, "(PAST_MOVE_RE.test(it.title) || dir(it) !== s //", "(PAST_MOVE_RE.test(it.title) //"],
   ["[이유] 그날 시세 기사도 뺌(봇)", S, "ymd(it.pubMs) < day && (PAST_MOVE_RE", "ymd(it.pubMs) <= day && (PAST_MOVE_RE"],
   ["[이유] 지난 시세 기사 영어 놓침(봇)", S, R`|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%/i;`, '/i;'],
   ["[이유] 지난 시세 기사 '%대' 놓침(봇)", S, R`|\d+(?:\.\d+)?%\s?대?\s?(?:상승`, R`|\d+(?:\.\d+)?%\s?(?:상승`],
