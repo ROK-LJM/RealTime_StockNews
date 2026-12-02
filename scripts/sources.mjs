@@ -1439,14 +1439,18 @@ export async function getIndexReason(name, changePct, prev = null, now = Date.no
   // 판단 근거 검색어(aiQuery, 68차) — 장중엔 지금 검색어와 다른 기사로 만든 판단을 90분 안이어도 다시 한다(67차 직전 13:45 '증시 마감' 기사로 만든
   // '…코스피가 하락 마감했습니다'가 재사용으로 남던 것). aiQuery가 없던 예전 판단은 보합이면 모름(장중이면 다시), 급등락은 검색어가 늘 같아 그대로
   const basisQ = prev && (prev.aiQuery ?? (prev.dir === 'flat' ? null : prev.query));
+  // aiPct = 판단할 때의 등락(137차 — 예전 판단엔 없어 aiSig의 1% 구간으로 어림)
   const keep = prev && prev.dir === dir && prev.ai && !(open && basisQ !== q)
-    ? { ai: prev.ai, aiAt: prev.aiAt ?? null, aiSig: prev.aiSig ?? prev.sig ?? null, aiQuery: basisQ }
-    : { ai: null, aiAt: null, aiSig: null, aiQuery: null };
+    ? { ai: prev.ai, aiAt: prev.aiAt ?? null, aiSig: prev.aiSig ?? prev.sig ?? null, aiQuery: basisQ, aiPct: Number.isFinite(prev.aiPct) ? prev.aiPct : Number(sigMove(prev.aiSig ?? prev.sig) || NaN) }
+    : { ai: null, aiAt: null, aiSig: null, aiQuery: null, aiPct: null };
   try {
     const items = await googleNews(q, true, 2);
     const sig = `${Math.round(changePct ?? 0)}|${items.slice(0, 4).map((i) => i.title).join('|')}`;
-    let { ai, aiAt, aiSig, aiQuery } = keep;
-    const recent = ai && aiAt != null && now - aiAt >= 0 && now - aiAt < INDEX_AI_MIN_INTERVAL_MS;
+    let { ai, aiAt, aiSig, aiQuery, aiPct } = keep;
+    // 137차 — 보합(±1%) 안에서도 판단 때와 방향이 뒤집혀 0.5%p 넘게 움직였으면 90분 안이어도 다시(12/2 13:45 코스닥 +0.75%에 만든 '…코스닥 지수가 0.75% 상승세'가
+    // 오전 상승분을 다 내준 15:10 -0.19%에도 남았다 — 등락 1% 구간이 달라져도 90분 안이면 다시 쓰던 탓) · ±0.2%처럼 0 언저리의 작은 흔들림은 그대로
+    const flipped = Number.isFinite(aiPct) && Math.sign(changePct) !== Math.sign(aiPct) && Math.abs(changePct - aiPct) >= 0.5;
+    const recent = ai && aiAt != null && now - aiAt >= 0 && now - aiAt < INDEX_AI_MIN_INTERVAL_MS && !flipped;
     const settled = !open && sigMove(aiSig) === sigMove(sig); // 장 밖(휴장 포함) + 등락 그대로 → 뉴스만 바뀜
     // 장이 끝나면 다른 검색어(보합의 '장중')로 만든 판단을 마감 기사로 한 번 다시(73차) — 오늘 날짜에 제목에 '마감'이 든 기사가 나온 뒤에만(마감 직후엔
     // 어제 마감 기사뿐일 수 있다). 11/13 코스피 -0.98%: 15:25 '장중' 기사로 만든 '…코스피가 하락세로 돌아섰습니다'가 등락 구간이 그대로라 마감 뒤·주말 내내 남았다.
@@ -1455,8 +1459,8 @@ export async function getIndexReason(name, changePct, prev = null, now = Date.no
     const closeRedo = aiQuery !== q && items.some((i) => Number.isFinite(i.pubMs) && ymdIn(i.pubMs, 'Asia/Seoul') === kstDay && /마감/.test(i.title));
     if (!ai || closeRedo || (aiSig !== sig && !recent && !settled)) {
       const fresh = await aiCoreNews(name, changePct, items, now, open);
-      if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; }
+      if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; aiPct = changePct; }
     }
-    return { dir, query: q, headlines: items.slice(0, 4), ai, aiAt, aiSig, aiQuery };
+    return { dir, query: q, headlines: items.slice(0, 4), ai, aiAt, aiSig, aiQuery, aiPct: Number.isFinite(aiPct) ? aiPct : null };
   } catch { return { dir, query: q, headlines: [], ...keep }; }
 }

@@ -586,6 +586,30 @@ await test('지수 브리핑: 90분 안엔 헤드라인이 바뀌어도 재사�
   await pipeline(root, { newsTag: 'd', idxPct: -0.5, gemini: () => json({ error: { code: 500 } }, 500) }, NOW_KR + 220 * MIN);
   assert.equal(brief().ai, null, '방향이 바뀌었는데 실패하면 이전(다른 방향) 판단은 버림');
 });
+await test('지수 브리핑(137차): 보합(±1%) 안에서 판단 때와 방향이 뒤집혀 0.5%p 넘게 움직이면 90분 안이어도 다시 · 같은 방향·0 언저리 작은 흔들림은 재사용 · 판단 당시 등락(aiPct) 남김 · 예전 판단은 1% 구간으로 어림', async () => {
+  const root = workspace();
+  const brief = () => read(root, 'market.json').briefs[0].reason;
+  // 실제 12/2 코스닥: 13:45 +0.75%에 '…0.75% 상승세' → 15:10 -0.19%에도 그대로였다
+  await pipeline(root, { newsTag: 'a', idxPct: 0.75 });
+  assert.equal(briefCalls(), 2);
+  assert.equal(brief().aiPct, 0.75, '판단 당시 등락');
+  await pipeline(root, { newsTag: 'b', idxPct: 0.4 }, NOW_KR + 20 * MIN);
+  assert.equal(briefCalls(), 0, '같은 방향 — 재사용');
+  await pipeline(root, { newsTag: 'b', idxPct: -0.19 }, NOW_KR + 40 * MIN);
+  assert.equal(briefCalls(), 2, '+0.75% → -0.19% 뒤집힘 — 90분 안이어도 다시');
+  assert.equal(brief().aiPct, -0.19);
+  assert.equal(brief().aiAt, NOW_KR + 40 * MIN);
+  await pipeline(root, { newsTag: 'c', idxPct: 0.05 }, NOW_KR + 60 * MIN);
+  assert.equal(briefCalls(), 0, '-0.19% → +0.05%(0.24%p) — 작은 흔들림은 재사용');
+  // aiPct가 없던 예전 판단(+0.75%의 1% 구간 '1')도 -0.19%면 다시
+  const r2 = workspace();
+  await pipeline(r2, { newsTag: 'a', idxPct: 0.75 });
+  const m = read(r2, 'market.json');
+  for (const b of m.briefs) delete b.reason.aiPct;
+  writeData(r2, 'market.json', m);
+  await pipeline(r2, { newsTag: 'b', idxPct: -0.19 }, NOW_KR + 40 * MIN);
+  assert.equal(briefCalls(), 2, '예전 판단도 1% 구간으로 어림해 다시');
+});
 await test('장 밖 재사용: 마감한 시장의 지수·종목은 뉴스만 바뀌면 다시 분석 안 함 · 한도는 장중인 시장에', async () => {
   const root = workspace();
   const US_OPEN = T('2026-10-15T15:00:00Z');   // 금 00:00 KST · 목 11:00 EDT — 국내 마감 후, 미국 장중(새 한도일)

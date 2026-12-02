@@ -27,9 +27,9 @@ const MUTANTS = [
   ['geminiJSON 배분 대기 제거', S, "if (aiGate(ahead) === 'wait') { ai.skipped++; return null; }", ''],
   ['모델 균등 배분 제거', S, 'pickModel({ used: budget ? budget.used : {}, out: outNow() }, GEMINI_MODELS)', 'pickModel({ used: {}, out: outNow() }, GEMINI_MODELS)'],
   ['브리핑 방향 확인 제거', S, 'const keep = prev && prev.dir === dir && prev.ai', 'const keep = prev && prev.ai'],
-  ['브리핑 90분 재사용 제거', S, 'const recent = ai && aiAt != null && now - aiAt >= 0 && now - aiAt < INDEX_AI_MIN_INTERVAL_MS;', 'const recent = false;'],
-  ['브리핑 실패 시 이전 판단 버림', S, 'if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; }', '{ ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; }'],
-  ['브리핑 판단 당시 입력 대신 직전 회차 입력 비교', S, 'if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; }', 'if (fresh) { ai = fresh; aiAt = now; aiQuery = q; } aiSig = sig;'],
+  ["브리핑 90분 재사용 제거", S, "const recent = ai && aiAt != null && now - aiAt >= 0 && now - aiAt < INDEX_AI_MIN_INTERVAL_MS && !flipped;", "const recent = false;"],
+  ["브리핑 실패 시 이전 판단 버림", S, "if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; aiPct = changePct; }", "{ ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; aiPct = changePct; }"],
+  ["브리핑 판단 당시 입력 대신 직전 회차 입력 비교", S, "if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; aiPct = changePct; }", "if (fresh) { ai = fresh; aiAt = now; aiQuery = q; aiPct = changePct; } aiSig = sig;"],
   ['종목 루프 배분 확인 제거', F, "if (calls >= AI_CALLS_PER_RUN || gate !== 'go') {", 'if (calls >= AI_CALLS_PER_RUN) {'],
   ['분석 시각 기록 제거', F, 'analysis[it.code] = { ...a, sig, at: now, pv: ANALYSIS_PV };', 'analysis[it.code] = { ...a, sig, pv: ANALYSIS_PV };'],
   ['전부 제외 상태 판정 제거', F, 'else if (models.length && models.every((m) => budget.out[m])) {', 'else if (false) {'],
@@ -349,6 +349,11 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 137차 — 지수 AI 판단: 보합 안에서도 판단 때와 방향이 뒤집혀 0.5%p 넘게 움직이면 90분 안이어도 다시 ----------
+  ["[137 지수 뒤집힘] 안 봄", S, "now - aiAt < INDEX_AI_MIN_INTERVAL_MS && !flipped;", "now - aiAt < INDEX_AI_MIN_INTERVAL_MS;"],
+  ["[137 지수 뒤집힘] 작은 흔들림도 다시", S, "Math.abs(changePct - aiPct) >= 0.5;", "Math.abs(changePct - aiPct) >= 0;"],
+  ["[137 지수 뒤집힘] 판단 등락 안 남김", S, "aiQuery = q; aiPct = changePct; }", "aiQuery = q; }"],
+  ["[137 지수 뒤집힘] 예전 판단 어림 안 함", S, "Number(sigMove(prev.aiSig ?? prev.sig) || NaN)", "NaN"],
   // ---------- 136차 — 물음표 없이 '…이유는·까닭은·배경은·비결은'으로 끝나는 제목도 맨 뒤 ----------
   ["[136 이유는 제목] 맨 뒤 아님(봇)", S, "|(?:이유|까닭|배경|비결|원인)(?:는|은)?\\s*['\"’”]?\\s*$/;", "/;"],
   ["[136 이유는 제목] 맨 뒤 아님(화면)", A, "|(?:이유|까닭|배경|비결|원인)(?:는|은)?\\s*['\"’”]?\\s*$/;", "/;"],
@@ -1158,7 +1163,7 @@ const MUTANTS = [
   ["[지수 이유] 장중인데 지난 꼴 말", S, "${open ? ' 장중' : ''}) ${name}이(가) ${open ? `지금", "${open ? ' 장중' : ''}) ${name}이(가) ${false ? `지금"],
   // ---------- 68차 — 지수 판단 근거 검색어 ----------
   ["[지수 이유] 다른 검색어 판단도 장중 재사용", S, " && !(open && basisQ !== q)", ""],
-  ["[지수 이유] 판단 검색어 안 남김", S, "aiSig = sig; aiQuery = q; }", "aiSig = sig; }"],
+  ["[지수 이유] 판단 검색어 안 남김", S, "aiSig = sig; aiQuery = q; aiPct", "aiSig = sig; aiPct"],
   ["[지수 이유] 예전 보합 판단도 그대로", S, "(prev.dir === 'flat' ? null : prev.query)", "prev.query"],
   // ---------- 69차 — 지시문 판 ----------
   ["[AI 판] 판 안 봄", F, " && p.pv === ANALYSIS_PV && (", " && ("],
