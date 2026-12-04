@@ -6,7 +6,7 @@
     { "code": "440110", "market": "KR", "name": "파두" },
     { "code": "034020", "market": "KR", "name": "두산에너빌리티" },
     { "code": "009150", "market": "KR", "name": "삼성전기", "ai": false },
-    { "code": "010120", "market": "KR", "name": "LS ELECTRIC", "ai": false },
+    { "code": "010120", "market": "KR", "name": "LS ELECTRIC" },
     { "code": "329180", "market": "KR", "name": "HD현대중공업" },
     { "code": "042660", "market": "KR", "name": "한화오션", "ai": false },
     { "code": "017670", "market": "KR", "name": "SK텔레콤" },
