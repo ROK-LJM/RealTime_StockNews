@@ -369,16 +369,26 @@ function coreMag(text, idx, aiAt, now = Date.now()) {
 }
 // 분석 뒤 새 기사(150차) — AI 핵심을 만든 뒤(aiAt)에 나온 오늘(한국 날짜) 기사 최신 2건을 AI 핵심 바로 아래에(근거 뉴스와 같은 기사·지금 방향과 반대 말만 있는 제목은 뺌).
 // 12/4 '코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환'(12:50)이 12:55부터 기사 목록에 있었는데, AI 핵심이 있으면 목록을 안 보여 줘 13:54 다시 분석할 때까지 안 보였다
-function newerHeads(reason, pct, now = Date.now()) {
+// 151차 — 그 안의 순서: 지금 방향으로 움직였다며 원인을 담은 제목 먼저, 물음·전망 제목(ASK_RE)은 맨 뒤, 같은 등급은 새것부터.
+// 12/4 장 마감 뒤 두 지수 모두 맨 위가 네이버 프리미엄콘텐츠 '갑작스런 국내증시, 미국증시 급락 : 다시 하락장이 시작되는 걸까? 향후 전망'이었다.
+// 원인 꼴은 봇 causeWords와 같다(따옴표 말 뒤 '에·發·여파·쇼크·우려…'·'…發'·' …소식에'·'…우려에'·'…여파·쇼크·충격·공포·탓') — 흔한 말('외국인 매도 우려에')도 거르지 않고
+// (AI를 다시 부르는 봇과 달리 순서만 정함), 지금 방향의 오름·내림 말이 함께일 때만('[비트코인 폭락] AI發 암호 위협에 ‘양자컴·보안株’ 강세'는 아님)
+const CAUSE_HINT_RE = /['‘"“][^'’"”]{2,30}['’"”]\s*(?:에|發|여파|쇼크|충격|우려|공포|소식|탓)|發|\s소식에|우려(?:감)?(?:에|로|속|\s(?:확산|고조|부각|재부각))|(?:여파|쇼크|충격|공포|탓)(?:에|에도|로|으로|속)?(?![가-힣A-Za-z0-9])/;
+// 물음·전망 제목 — 종목 뉴스의 weakTitle(SPEC_RE)에서 물음·전망 꼴만('…걸까?'·'…빠지나'·'…이유는'·'향후 전망'·'[증시 전망]'·'무슨 일'·'봤더니'). 지수 기사엔
+// 'N거래일 연속 상승'·'···'(가운뎃점 말줄임)이 흔한 사실이라 weakTitle을 그대로 쓰면 '코스피, 외국인 매수에 5거래일 연속 상승…5300선 마감'까지 뒤로 갔다(12/1~12/4 되짚기 453번 중 87번)
+const ASK_RE = /[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|[?？]\s*$|(?<![-–]\s?)(?![어아])[가-힣]나\s*$|(?:이유|까닭|배경|비결|원인)(?:는|은)?\s*['"’”]?\s*$|(?:향후|주가|증시|시장)\s?전망|\[[^\]]*전망[^\]]*\]|무슨\s?일|봤더니/;
+const headRank = (t, pct) => (pct && CAUSE_HINT_RE.test(t) && titleDir(t) === Math.sign(pct) ? 0 : ASK_RE.test(t) ? 2 : 1);
+function newerHeads(reason, pct, now = Date.now(), closedKR = '') {
   const at = Number(reason && reason.aiAt);
-  if (!reason || !reason.ai || !Number.isFinite(at) || at <= 0) return [];
-  const day = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
+  const day = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10), wd = new Date(now + 9 * 3600e3).getUTCDay();
+  // 151차 — 국내 휴장일(주말·봇이 확인한 휴장일 closedKR)엔 안 보임: 11/28(토) 금요일 판단 아래 주말 기사('일론 머스크, 어린이들에게 스페이스X 주식 선물한다고?')가 붙었다
+  if (!reason || !reason.ai || !Number.isFinite(at) || at <= 0 || wd === 0 || wd === 6 || day(now) === closedKR) return [];
   const known = new Set((Array.isArray(reason.ai.items) ? reason.ai.items : []).map((x) => x && x.title));
   return (Array.isArray(reason.headlines) ? reason.headlines : [])
     .filter((h) => h && h.title && Number.isFinite(h.pubMs) && h.pubMs > at && day(h.pubMs) === day(now) && !known.has(h.title) && !(pct && titleDir(h.title) === -Math.sign(pct)))
-    .sort((a, b) => b.pubMs - a.pubMs).slice(0, 2);
+    .sort((a, b) => headRank(a.title, pct) - headRank(b.title, pct) || b.pubMs - a.pubMs).slice(0, 2);
 }
-function renderBriefs(briefs) {
+function renderBriefs(briefs, now = Date.now()) {
   const el = $('#briefs');
   if (!el) return;
   if (!briefs || !briefs.length) { el.innerHTML = ''; return; }
@@ -397,7 +407,7 @@ function renderBriefs(briefs) {
       // 근거 뉴스는 접을 수 있게 — 휴대폰에선 처음에 접어 둔다(펼친 상태는 새로고침해도 유지)
       const key = String(b.key || b.name);
       const open = state.briefOpen.has(key) ? state.briefOpen.get(key) : !isNarrow();
-      const nw = newerHeads(b.reason, pct);
+      const nw = newerHeads(b.reason, pct, now, state.data?.closed?.KR || '');
       const newer = nw.length ? `<div class="brief-new"><span class="bn-lab">분석 뒤 새 기사</span>${nw.map((h) => `<div class="bn-it"><span class="bn-t">${esc(newsTime(h))}</span>${extLink(h.link, h.title)}<span class="brief-src">${esc(srcName(h.source))}</span></div>`).join('')}</div>` : '';
       reasonBlock = `<div class="brief-reason"><span class="ai-badge">AI 핵심</span>${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}${at ? ` <span class="ai-at">${esc(at)} 분석</span>` : ''}</div>${newer}
         <details class="ai-items-d" data-key="${esc(key)}"${open ? ' open' : ''}><summary>근거 뉴스 ${ai.items.length}건</summary>

@@ -6953,14 +6953,14 @@ await test('지수 원인 빨리(150차): 원인 말(따옴표 말·發·소식�
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
   const dirSrc = appJs.slice(appJs.indexOf('const UP_RE = '), appJs.indexOf('\n', appJs.indexOf('const titleDir = ')));
-  const f = vm.runInNewContext(dirSrc + '\n' + appJs.slice(appJs.indexOf('function newerHeads('), appJs.indexOf('function renderBriefs(')) + '; ({ newerHeads })', {});
+  const f = vm.runInNewContext(dirSrc + '\n' + appJs.slice(appJs.indexOf('// 151차 — 그 안의 순서'), appJs.indexOf('function renderBriefs(')) + '; ({ newerHeads })', {});
   const UP = h('코스피, 7거래일째 상승 출발', '12:40');
   const reason = { ai: AI1220, aiAt: at('12:20'), headlines: [OPEN_AI, SIDECAR, US_AI, UP] };
   const nt = (r, pct, now = NOW) => Array.from(f.newerHeads(r, pct, now), (y) => y.title); // vm 안에서 만든 빈 배열은 엄격 비교에서 다른 배열로 보여 이쪽 배열로 옮김
-  assert.deepEqual(nt(reason, -2.52), [SIDECAR.title, OPEN_AI.title], '분석 뒤 오늘 기사 최신 2건(반대 방향·근거 뉴스 뺌)');
+  assert.deepEqual(nt(reason, -2.52), [OPEN_AI.title, SIDECAR.title], '분석 뒤 오늘 기사 2건(반대 방향·근거 뉴스 뺌 · 151차부터 원인을 담은 제목 먼저)');
   assert.deepEqual(nt({ ...reason, aiAt: at('12:55') }, -2.52), [], '분석 뒤 기사가 없으면 없음');
   assert.deepEqual(nt({ ...reason, ai: null }, -2.52), [], 'AI 핵심이 없으면 없음(그땐 기사 목록이 그대로 보임)');
-  assert.deepEqual(nt(reason, -2.52, at('09:05', '2026-12-05')), [], '지난 날 기사는 아님');
+  assert.deepEqual(nt(reason, -2.52, at('09:05', '2026-12-07')), [], '지난 날 기사는 아님');
   assert.deepEqual(nt({ ...reason, headlines: [UP] }, 0), [UP.title], '등락 0이면 방향으로 빼지 않음');
   assert.deepEqual(nt({ ...reason, headlines: [h('미 연준 의장 발언 대기', '12:45')] }, 0), ['미 연준 의장 발언 대기'], '등락 0이면 방향 말 없는 제목도 그대로');
   assert.deepEqual(nt({ ...reason, headlines: [OPEN_AI, { ...UP, pubMs: at('12:53') }] }, -2.52), [OPEN_AI.title], '더 새것이어도 지금 방향과 반대 말만 있는 제목은 뺌');
@@ -6973,11 +6973,64 @@ await test('지수 원인 빨리(150차): 원인 말(따옴표 말·發·소식�
     fmtAiTime: () => '12:20', extLink: (l, t) => `<a>${t}</a>`, isNarrow: () => false, flowWhen: () => '', fmtFlow: String, dirClass: () => 'down', fmtPct: String, esc: (y) => String(y), EST_TIP: '',
     newsTime: () => '12:50', srcName: (s) => `[${s}]` };
   const g = vm.runInNewContext(dirSrc + '\n' + pe + '\n' + rb + '; ({ renderBriefs })', ctx);
-  const nowMs = Date.now();
-  g.renderBriefs([{ key: 'KOSPI', name: '코스피', changePct: -2.52, reason: { ai: AI1220, aiAt: nowMs - 30 * MIN, headlines: [{ ...OPEN_AI, pubMs: nowMs }] } }]);
+  const nowMs = T('2026-12-04T13:20:00+09:00'); // 151차 — 화면이 주말·휴장일엔 안 그려 평일 시각으로
+  g.renderBriefs([{ key: 'KOSPI', name: '코스피', changePct: -2.52, reason: { ai: AI1220, aiAt: nowMs - 30 * MIN, headlines: [{ ...OPEN_AI, pubMs: nowMs }] } }], nowMs);
   assert.ok(el.innerHTML.includes(`<div class="brief-new"><span class="bn-lab">분석 뒤 새 기사</span><div class="bn-it"><span class="bn-t">12:50</span><a>${OPEN_AI.title}</a><span class="brief-src">[테스트일보]</span></div></div>`), el.innerHTML);
-  g.renderBriefs([{ key: 'KOSPI', name: '코스피', changePct: -2.52, reason: { ai: AI1220, aiAt: nowMs - 30 * MIN, headlines: [{ ...OPEN_AI, pubMs: nowMs - 40 * MIN }] } }]);
+  g.renderBriefs([{ key: 'KOSPI', name: '코스피', changePct: -2.52, reason: { ai: AI1220, aiAt: nowMs - 30 * MIN, headlines: [{ ...OPEN_AI, pubMs: nowMs - 40 * MIN }] } }], nowMs);
   assert.ok(!el.innerHTML.includes('분석 뒤 새 기사'), '분석 전 기사뿐이면 줄 없음');
+  ctx.state.data = { closed: { KR: '2026-12-04' } };
+  g.renderBriefs([{ key: 'KOSPI', name: '코스피', changePct: -2.52, reason: { ai: AI1220, aiAt: nowMs - 30 * MIN, headlines: [{ ...OPEN_AI, pubMs: nowMs }] } }], nowMs);
+  assert.ok(!el.innerHTML.includes('분석 뒤 새 기사'), '봇이 확인한 국내 휴장일엔 줄 없음(151차)');
+});
+
+await test('분석 뒤 새 기사 순서(151차): 지금 방향으로 움직였다며 원인을 담은 제목 먼저 · 물음·전망 제목은 맨 뒤(지수 기사의 \'N거래일 연속\'·\'···\'는 그대로) · 같은 등급은 새것부터', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const code = appJs.slice(appJs.indexOf('const UP_RE = '), appJs.indexOf('\n', appJs.indexOf('const titleDir = '))) + '\n'
+    + appJs.slice(appJs.indexOf('const CAUSE_HINT_RE = '), appJs.indexOf('function renderBriefs('));
+  const f = vm.runInNewContext(code + '; ({ newerHeads, headRank })', {});
+  const at = (hm) => T(`2026-12-04T${hm}:00+09:00`);
+  const h = (title, hm) => ({ title, source: '테스트일보', pubMs: at(hm), link: 'https://news.example.com/' + hm.replace(':', '') });
+  // 원인 꼴(봇 causeWords와 같음 — 흔한 말도 순서엔 그대로) + 지금 방향의 내림 말
+  for (const t of ["코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환", '오픈AI 매출 부진 소식에 코스닥 급락…매도 사이드카 발동', '[특징주] 오픈AI 성장 둔화 우려에 삼성전자·SK하이닉스 하락 전환',
+    '트럼프 관세 쇼크에 코스피 급락', 'AI 거품 우려 확산에 반도체주 약세', '외국인 매도 우려에 코스피 하락', '美 금리 여파 코스피 하락', '중국發 악재에 코스닥 급락'])
+    assert.equal(f.headRank(t, -2.5), 0, '원인: ' + t);
+  assert.equal(f.headRank('트럼프 관세 쇼크에 코스피 급락', 2.5), 1, '지금 방향(오름)과 다른 내림 말이면 앞세우지 않음');
+  assert.equal(f.headRank('트럼프 관세 쇼크에 코스피 급락', 0), 1, '보합이면 앞세우지 않음');
+  assert.equal(f.headRank('[비트코인 폭락] AI發 암호 위협에 ‘양자컴·보안株’ 강세', -5.01), 1, '오름·내림 말이 함께면 앞세우지 않음');
+  assert.equal(f.headRank('AI發 투심 악화', -2.5), 1, '내림 말이 없으면 앞세우지 않음');
+  assert.equal(f.headRank('AI發 투심 악화', 0), 1, '보합이면 방향 말 없는 원인 꼴도 앞세우지 않음');
+  assert.equal(f.headRank('공포지수 경계 속 코스피 하락', -2.5), 1, "'공포지수'는 원인 말 아님");
+  // 물음·전망 꼴 하나씩(그 꼴만 걸리는 제목)
+  for (const t of ['갑작스런 국내증시, 미국증시 급락 : 다시 하락장이 시작되는 걸까? 향후 전망', 'SK하이닉스 주가가 오늘 급락한 이유는?', '코스피 어디까지 빠지나', '[증시 전망] 코스피 5000선 지킬까',
+    '코스피 5000선 지킬까', '코스피 5% 급락한 이유는', '코스피 하락…증시 전망 엇갈려', '[주간 전망대] 코스피 5000선 공방', '코스피 5% 급락, 무슨 일', '외국인 매도 종목 봤더니'])
+    assert.equal(f.headRank(t, -5.01), 2, '물음·전망: ' + t);
+  // 지수 기사의 사실 제목은 그대로('N거래일 연속'·'···'·가운뎃점 — 종목 뉴스의 weakTitle엔 걸린다)
+  for (const t of ["'전강후약' 코스피, 5% 급락해 5200선 후퇴⋯외인 1조 '팔자'", '코스피·코스닥 5% 넘게 급락…양 시장서 매도 사이드카도', '뉴욕증시 VIX 공포지수 급등', '3% 상승하다 5% 급락한 롤러코스피…양 시장 매도 사이드카 [코주부]',
+    '코스피, 외국인 매수에 5거래일 연속 상승…5300선 마감', '코스피, 美 반도체주 강세에 장 초반 2%대 급등···5400선 돌파', '삼성전자·SK하이닉스·현대차·LG엔솔 동반 하락', '코스피, 외국인 1조 매도에 하락…한때 5200선도 내줘', 'KB증권 "코스피 하단 4800" - 하나', '코스닥 거래대금 늘어나'])
+    assert.equal(f.headRank(t, -5.01), 1, '보통: ' + t);
+  // 12/4 16:44 화면 — 두 지수 모두 맨 위가 추측 글이었다
+  const AI = { summary: '오픈AI의 매출 부진 우려와 투심 악화로 코스피가 매도 사이드카 발동 속 급락세를 보이고 있습니다.', items: [{ title: "코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환", why: 'w' }] };
+  const SPEC = h('갑작스런 국내증시, 미국증시 급락 : 다시 하락장이 시작되는 걸까? 향후 전망', '16:17'), JEON = h("'전강후약' 코스피, 5% 급락해 5200선 후퇴⋯외인 1조 '팔자'", '16:10');
+  const BOTH = h('코스피·코스닥 5% 넘게 급락…양 시장서 매도 사이드카도', '15:48'), BTC = h('[비트코인 폭락] AI發 암호 위협에 ‘양자컴·보안株’ 강세', '15:49');
+  const nt = (heads, pct = -5.01, ai = AI, aiAt = at('15:25'), now = at('16:44')) => Array.from(f.newerHeads({ ai, aiAt, headlines: heads }, pct, now), (y) => y.title);
+  assert.deepEqual(nt([SPEC, JEON, BOTH, BTC]), [JEON.title, BTC.title], '추측 글은 사실 기사 뒤로');
+  assert.deepEqual(nt([SPEC, BOTH]), [BOTH.title, SPEC.title], '자리가 남으면 추측 글도 보임');
+  // 원인을 담은 제목은 더 새 기사보다 먼저 — 12/4 12:55 화면이었다면(12:20 판단 뒤 사이드카 속보가 더 새것)
+  const AI12 = { summary: '미국 AI 관련 투자 심리 악화와 단기 급등에 따른 차익 실현 매물이 쏟아지며 코스피가 2% 넘게 급락하고 있습니다.', items: [{ title: 'x', why: 'w' }] };
+  const OPEN = h("코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환", '12:50'), SIDE = h('[속보] 코스닥 매도 사이드카…SK하이닉스 -5% 급락', '12:52'), SIDE2 = h('[속보] 코스피도 매도 사이드카 발동', '12:54');
+  assert.deepEqual(nt([SIDE2, SIDE, OPEN], -2.52, AI12, at('12:20'), at('12:55')), [OPEN.title, SIDE2.title], '원인 기사 먼저, 다음은 새것부터');
+  assert.deepEqual(nt([SIDE2, SIDE, OPEN], 0, AI12, at('12:20'), at('12:55')), [SIDE2.title, SIDE.title], '보합이면 새것부터');
+  // 국내 휴장일(주말·봇이 확인한 휴장일)엔 안 보임 — 11/28(토) 금요일 판단 아래 주말 기사가 붙었다
+  const MUSK = { title: '일론 머스크, 어린이들에게 스페이스X 주식 선물한다고?', source: '테스트일보', pubMs: T('2026-11-28T13:05:00+09:00'), link: 'https://news.example.com/musk' };
+  const FRI = { ai: AI, aiAt: T('2026-11-27T15:07:00+09:00'), headlines: [MUSK] };
+  const ttl = (r, pct, now, closed) => Array.from(f.newerHeads(r, pct, now, closed), (y) => y.title);
+  assert.deepEqual(ttl(FRI, 4.34, T('2026-11-28T14:01:00+09:00')), [], '토요일엔 없음');
+  assert.deepEqual(ttl({ ...FRI, headlines: [{ ...MUSK, pubMs: T('2026-11-28T07:00:00+09:00') }] }, 4.34, T('2026-11-28T08:00:00+09:00')), [], '토요일 아침(한국 시각)도 없음');
+  assert.deepEqual(ttl({ ...FRI, headlines: [{ ...MUSK, pubMs: T('2026-11-29T13:05:00+09:00') }] }, 4.34, T('2026-11-29T14:01:00+09:00')), [], '일요일엔 없음');
+  assert.deepEqual(ttl({ ...FRI, headlines: [{ ...MUSK, pubMs: T('2026-11-27T16:05:00+09:00') }] }, 4.34, T('2026-11-27T17:01:00+09:00')), [MUSK.title], '평일(금) 장 마감 뒤엔 보임');
+  assert.deepEqual(ttl({ ai: AI, aiAt: at('15:25'), headlines: [JEON] }, -5.01, at('16:44'), '2026-12-04'), [], '봇이 확인한 국내 휴장일엔 없음');
+  assert.deepEqual(ttl({ ai: AI, aiAt: at('15:25'), headlines: [JEON] }, -5.01, at('16:44'), '2026-12-03'), [JEON.title], '다른 날 휴장은 상관없음');
 });
 
 // ---------- 정리 · 결과 ----------
