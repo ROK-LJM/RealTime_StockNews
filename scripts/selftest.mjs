@@ -6854,6 +6854,132 @@ await test("이유·호재악재(146차): 이유 기사는 앞 평일부터(봇�
   } finally { Date.now = realNow; }
 });
 
+await test('지수 원인 빨리(150차): 원인 말(따옴표 말·發·소식에·우려에·쇼크…, 흔한 말은 뺌) · 두 지수가 같은 방향이면 서로의 오늘 기사를 함께 · 판단 뒤 새 원인 기사가 그 판단에 없으면 90분 안이어도 15분 뒤부터 다시(장중·급등락만, 한도 2번 앞당김) · 화면 "분석 뒤 새 기사"', async () => {
+  src.resetState(); src.setAiBudget(null);
+  // ① 원인 말 — 실제 12/4 제목들
+  for (const [t, w] of [
+    ["코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환", ['오픈AI', '매출부진']],
+    ['코스피 상승 폭 반납하고 하락 전환…미국 AI發 투심 악화', ['AI']],
+    ['오픈AI 매출 부진 소식에 코스닥 급락…매도 사이드카 발동', ['오픈AI', '매출']],
+    ['[서학개미 레이더] 삼성전자 주가 -3.2%…오픈AI 쇼크에 외인 1조 던졌다', ['오픈AI']],
+    ['[특징주] 오픈AI 성장 둔화 우려에 삼성전자·SK하이닉스 하락 전환', ['오픈AI', '성장']],
+    ['트럼프 관세 쇼크에 코스피 급락', ['트럼프', '관세']],
+    ['[단독] 관세 쇼크에 코스피 급락', ['관세']],
+    ['AI 거품 우려 확산에 반도체주 약세', ['AI', '거품']],
+    ['트럼프 발언… 엔비디아 실적 쇼크에 반도체 약세', ['엔비디아', '실적']],
+  ]) assert.deepEqual(src.causeWords(t), w, t);
+  for (const t of ['[속보] 급락 전환에 코스닥·코스피 잇단 매도 사이드카 발동', "코스피 돌연 '급제동'.. 삼성전자·SK하이닉스 일제히 뚝 > 뉴스", "美증시 공포지수 급락… '산타랠리' 올까",
+    '외국인 매도 우려에 코스피 하락', '코스닥 반등의 ‘복병’ 된 CB…주가 급락에 불어난 잠재 매물 [투자360]', '코스피·코스닥 매도 사이드카 발동.. 매도 폭탄에 증시 패닉 > 뉴스',
+    '코스피, 5700선 문턱서 하락 전환…단기 급등에 차익실현[장중시황]', '코스피 1% 넘게 급락 전환…나스닥 선물도 음전(상보)', '재개발 기대에 건설주 강세', '뉴욕증시 VIX 공포지수 급등'])
+    assert.deepEqual(src.causeWords(t), [], '원인 말 아님: ' + t);
+  // ② 기사 합치기 — 12/4 코스닥 검색은 어제·아침 기사뿐, 코스피 검색엔 오늘 원인 기사
+  const at = (hm, d = '2026-12-04') => T(`${d}T${hm}:00+09:00`);
+  const h = (title, hm, d) => ({ title, source: '테스트일보', pubMs: at(hm, d), link: 'https://news.example.com/' + hm.replace(':', '') + (d || '') });
+  const OPEN_AI = h("코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환", '12:50');
+  const US_AI = h('코스피 상승 폭 반납하고 하락 전환…미국 AI發 투심 악화', '11:45');
+  const KOSPI_OLD = h('‘20만 전자’ 고지 일단 탈환…코스피, 3%대 급등해 5500선 회복', '16:29', '2026-12-03');
+  const KQ = [h('[서울데이터랩] 코스닥, 상승 출발 뒤 하락 전환…외국인·기관 매도에 751.13 마감', '09:25'), h('코스닥 반등의 ‘복병’ 된 CB…주가 급락에 불어난 잠재 매물 [투자360]', '16:50', '2026-12-03')];
+  const NOW = at('12:55');
+  assert.deepEqual(src.mergeHeads(KQ, [OPEN_AI, US_AI, KOSPI_OLD], NOW).map((x) => x.title), [OPEN_AI.title, US_AI.title, KQ[0].title, KQ[1].title], '새 기사부터 · 다른 지수의 지난 날 기사는 뺌');
+  assert.deepEqual(src.mergeHeads(KQ, null, NOW), KQ, '함께 쓸 기사가 없으면 그대로');
+  assert.equal(src.mergeHeads([OPEN_AI], [{ ...OPEN_AI, link: 'https://news.example.com/other' }], NOW).length, 1, '같은 소식은 하나');
+  // ③ 판단 뒤 새 원인 기사
+  const SIDECAR = h('[속보] 코스닥 매도 사이드카…SK하이닉스 -5% 급락', '12:52');
+  const AI1220 = { summary: '미국 AI 관련 투자 심리 악화와 단기 급등에 따른 차익 실현 매물이 쏟아지며 코스피가 2% 넘게 급락하고 있습니다.', items: [{ title: US_AI.title, why: 'w' }], model: 'm' };
+  const pool = [SIDECAR, OPEN_AI, US_AI];
+  assert.equal(src.freshCause(pool, AI1220, at('12:20'), -2.52, NOW), OPEN_AI, '판단에 없는 원인(오픈AI)');
+  assert.equal(src.freshCause(pool, { ...AI1220, summary: '오픈AI 매출 부진 우려에 코스피 급락' }, at('12:20'), -2.52, NOW), null, '이미 판단에 있으면 아님');
+  assert.equal(src.freshCause(pool, AI1220, at('12:51'), -2.52, NOW), null, '판단 전 기사는 아님');
+  assert.equal(src.freshCause([h("'반도체 훈풍'에 코스피 상승 전환", '12:50')], AI1220, at('12:20'), -2.52, NOW), null, '지금 방향과 반대 제목은 아님');
+  assert.equal(src.freshCause([OPEN_AI], AI1220, at('12:20'), -2.52, at('09:10', '2026-12-05')), null, '다른 날 기사는 아님');
+  assert.equal(src.freshCause([US_AI], { summary: '외국인과 기관의 동반 매도세가 거세지며 코스닥 지수가 1% 넘게 급락', items: [] }, at('11:25'), -3.52, at('12:20')), US_AI, "코스닥 판단엔 'AI'가 없음");
+  // ④ 다시 판단 — 12:20 판단을 이어 쓰던 12:55에 오픈AI 기사(90분 안)
+  const prev = { dir: 'down', query: '코스피 급락 이유', ai: AI1220, aiAt: at('12:20'), aiSig: `-2|${US_AI.title}`, aiQuery: '코스피 급락 이유', aiPct: -2.17 };
+  const body = () => { const b = NET.bodies.find((x, i) => isGemini(NET.calls[i])); return b ? JSON.parse(b).contents[0].parts[0].text : ''; };
+  const go = async (o = {}) => {
+    NET.routes = routes(); NET.calls = []; NET.bodies = []; NET.blocked = [];
+    const r = await src.getIndexReason(o.name || '코스피', o.pct ?? -2.52, o.prev || prev, o.now ?? NOW, o.open ?? true, { items: o.items || pool, peer: o.peer || null });
+    return { r, n: NET.calls.filter((u) => isGemini(u)).length, news: NET.calls.filter((u) => /news\.google/.test(u)).length };
+  };
+  let x = await go();
+  assert.deepEqual([x.n, x.news, x.r.aiAt], [1, 0, NOW], '90분 안이어도 다시 · 미리 받은 기사로(검색 안 함)');
+  assert.ok(body().includes('2번 기사는 앞선 판단(12:20) 뒤에 새로 나온, 원인을 담은 기사다 — 오늘 이 움직임과 이어지면 핵심 이유에 넣어라.'), body().slice(0, 900));
+  assert.equal((await go({ prev: x.r, now: at('13:15') })).n, 0, '다시 판단한 뒤엔 그 기사로 또 부르지 않음');
+  assert.equal((await go({ now: at('12:30') })).n, 0, '판단 15분 안은 그대로');
+  assert.equal((await go({ open: false })).n, 0, '장 밖은 그대로');
+  assert.equal((await go({ items: [SIDECAR, US_AI] })).n, 0, '원인 말 없는 새 기사(사이드카 속보)는 그대로');
+  assert.equal((await go({ prev: { ...prev, ai: { ...AI1220, summary: '오픈AI 매출 부진 우려에 코스피 급락' } } })).n, 0, '판단에 이미 있는 원인은 그대로');
+  assert.equal((await go({ pct: -0.8, prev: { ...prev, dir: 'flat', query: '코스피 장중', aiQuery: '코스피 장중', aiPct: -0.7 } })).n, 0, '보합(±1% 안쪽)은 그대로');
+  // 다른 지수 기사 — 코스닥 검색은 어제·아침 기사뿐, 코스피 기사(오픈AI)와 함께
+  const kqPrev = { dir: 'down', query: '코스닥 급락 이유', ai: { summary: '외국인과 기관의 동반 매도세가 거세지며 코스닥 지수가 1% 넘게 급락하고 있습니다.', items: [{ title: KQ[0].title, why: 'w' }], model: 'm' }, aiAt: at('12:20'), aiSig: `-4|${KQ[0].title}`, aiQuery: '코스닥 급락 이유', aiPct: -3.52 };
+  x = await go({ name: '코스닥', pct: -3.97, prev: kqPrev, items: KQ, peer: [OPEN_AI, US_AI, KOSPI_OLD] });
+  assert.equal(x.n, 1, '코스닥도 다시');
+  assert.ok(body().includes(`1. [12/4] ${OPEN_AI.title}`) && body().includes('1번 기사는 앞선 판단(12:20) 뒤에') && !body().includes(KOSPI_OLD.title), body().slice(0, 900));
+  assert.deepEqual(x.r.headlines.map((y) => y.title), [OPEN_AI.title, US_AI.title, KQ[0].title, KQ[1].title], '화면 기사 목록도 함께');
+  // 한도 — 시간 배분 몫이 없어도 원인 다시 판단은 2번까지 앞당김 · 보통 다시 판단(90분 지남)은 기다림
+  const models = src.aiModels(), b0 = bud.startBudget(null, NOW), cap = Math.floor(bud.capacity(b0, models) * b0.fraction);
+  src.setAiBudget({ ...b0, used: { [models[0]]: cap }, out: {} });
+  assert.equal((await go()).n, 1, '몫이 없어도 원인 다시 판단은 부름');
+  src.setAiBudget({ ...b0, used: { [models[0]]: cap + 2 }, out: {} });
+  assert.equal((await go()).n, 0, '앞당김 2번을 다 쓰면 기다림');
+  src.setAiBudget({ ...b0, used: { [models[0]]: cap }, out: {} });
+  assert.equal((await go({ items: [SIDECAR, US_AI], prev: { ...prev, aiAt: at('10:50'), aiSig: '-2|x' } })).n, 0, '보통 다시 판단은 몫이 없으면 기다림');
+  src.setAiBudget(null);
+  // ⑤ 봇 — 두 지수 기사를 먼저 받아 같은 방향이면 함께(둘 다 -2.5%) · 방향이 다르면(코스닥 +0.3% 보합) 따로
+  const feed = (list) => `<?xml version="1.0"?><rss><channel>${list.map((y, i) => `<item><title>${y.title} - 테스트일보</title><link>https://news.example.com/f${i}</link><pubDate>${new Date(y.pubMs).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`).join('')}</channel></rss>`;
+  const byQ = (m, u) => { const q = new URL(u).searchParams.get('q'); return text(feed(/^코스피 급락 이유/.test(q) ? [OPEN_AI, US_AI] : /^코스닥 (?:급락 이유|장중)/.test(q) ? KQ : [])); };
+  const realNow = Date.now;
+  try {
+    Date.now = () => NOW; // 구글 뉴스 '최근 2일' 거름도 그 시각으로
+    const runAt = async (kqPct) => {
+      const root = workspace();
+      NET.routes = [...(kqPct == null ? [] : [{ re: /domestic\/index\/KOSDAQ/, fn: () => json(naverIndex(kqPct)) }]), ...routes({ idxPct: -2.5, krAt: NOW, news: byQ })];
+      NET.calls = []; NET.bodies = []; NET.blocked = [];
+      await quiet(() => run({ root, now: NOW, refreshAll: true, calendar: false, themes: false, extWhy: false }));
+      const bs = read(root, 'market.json').briefs;
+      const prompt = (nm) => { const b = NET.bodies.find((y, i) => isGemini(NET.calls[i]) && y.includes(`${nm}이(가)`)); return b ? JSON.parse(b).contents[0].parts[0].text : ''; };
+      return { kospi: bs.find((y) => y.key === 'KOSPI'), kosdaq: bs.find((y) => y.key === 'KOSDAQ'), prompt };
+    };
+    let p = await runAt(null);
+    assert.equal(p.kosdaq.reason.headlines[0].title, OPEN_AI.title, '코스닥 목록에 코스피 기사(오픈AI)');
+    assert.ok(p.prompt('코스닥').includes(OPEN_AI.title), '코스닥 AI 입력에도');
+    assert.ok(p.kospi.reason.headlines.some((y) => y.title === KQ[0].title), '코스피에도 코스닥 오늘 기사');
+    assert.ok(!p.kospi.reason.headlines.some((y) => y.title === KQ[1].title), '다른 지수의 지난 날 기사는 아님');
+    p = await runAt(0.3);
+    assert.deepEqual(p.kosdaq.reason.headlines.map((y) => y.title), [KQ[0].title, KQ[1].title], '방향이 다르면 코스닥은 제 기사만');
+    assert.deepEqual(p.kospi.reason.headlines.map((y) => y.title), [OPEN_AI.title, US_AI.title], '코스피도 제 기사만');
+  } finally { Date.now = realNow; }
+  // ⑥ 화면 — 분석 뒤 새 기사(오늘·근거 뉴스와 다른 것·지금 방향과 반대 말만 있는 제목은 뺌) 최신 2건
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const dirSrc = appJs.slice(appJs.indexOf('const UP_RE = '), appJs.indexOf('\n', appJs.indexOf('const titleDir = ')));
+  const f = vm.runInNewContext(dirSrc + '\n' + appJs.slice(appJs.indexOf('function newerHeads('), appJs.indexOf('function renderBriefs(')) + '; ({ newerHeads })', {});
+  const UP = h('코스피, 7거래일째 상승 출발', '12:40');
+  const reason = { ai: AI1220, aiAt: at('12:20'), headlines: [OPEN_AI, SIDECAR, US_AI, UP] };
+  const nt = (r, pct, now = NOW) => Array.from(f.newerHeads(r, pct, now), (y) => y.title); // vm 안에서 만든 빈 배열은 엄격 비교에서 다른 배열로 보여 이쪽 배열로 옮김
+  assert.deepEqual(nt(reason, -2.52), [SIDECAR.title, OPEN_AI.title], '분석 뒤 오늘 기사 최신 2건(반대 방향·근거 뉴스 뺌)');
+  assert.deepEqual(nt({ ...reason, aiAt: at('12:55') }, -2.52), [], '분석 뒤 기사가 없으면 없음');
+  assert.deepEqual(nt({ ...reason, ai: null }, -2.52), [], 'AI 핵심이 없으면 없음(그땐 기사 목록이 그대로 보임)');
+  assert.deepEqual(nt(reason, -2.52, at('09:05', '2026-12-05')), [], '지난 날 기사는 아님');
+  assert.deepEqual(nt({ ...reason, headlines: [UP] }, 0), [UP.title], '등락 0이면 방향으로 빼지 않음');
+  assert.deepEqual(nt({ ...reason, headlines: [h('미 연준 의장 발언 대기', '12:45')] }, 0), ['미 연준 의장 발언 대기'], '등락 0이면 방향 말 없는 제목도 그대로');
+  assert.deepEqual(nt({ ...reason, headlines: [OPEN_AI, { ...UP, pubMs: at('12:53') }] }, -2.52), [OPEN_AI.title], '더 새것이어도 지금 방향과 반대 말만 있는 제목은 뺌');
+  assert.deepEqual(nt({ ...reason, headlines: [{ ...US_AI, pubMs: at('12:30') }] }, -2.52), [], '근거 뉴스와 같은 기사는 아님');
+  // 배너에 그림(분석 뒤 새 기사 · 시각 · 출처)
+  const rb = appJs.slice(appJs.indexOf('function coreMag('), appJs.indexOf('const isNarrow = '));
+  const pe = appJs.slice(appJs.indexOf('function plainEnd('), appJs.indexOf('\n}', appJs.indexOf('function plainEnd(')) + 2);
+  const el = { innerHTML: '', querySelectorAll: () => [] };
+  const ctx = { $: () => el, state: { market: { indices: [] }, briefOpen: new Map() }, briefLook: () => ({ est: false, dirCls: 'down', cardCls: 'brief-down', arrow: '▼', label: '급락 핵심 이유' }),
+    fmtAiTime: () => '12:20', extLink: (l, t) => `<a>${t}</a>`, isNarrow: () => false, flowWhen: () => '', fmtFlow: String, dirClass: () => 'down', fmtPct: String, esc: (y) => String(y), EST_TIP: '',
+    newsTime: () => '12:50', srcName: (s) => `[${s}]` };
+  const g = vm.runInNewContext(dirSrc + '\n' + pe + '\n' + rb + '; ({ renderBriefs })', ctx);
+  const nowMs = Date.now();
+  g.renderBriefs([{ key: 'KOSPI', name: '코스피', changePct: -2.52, reason: { ai: AI1220, aiAt: nowMs - 30 * MIN, headlines: [{ ...OPEN_AI, pubMs: nowMs }] } }]);
+  assert.ok(el.innerHTML.includes(`<div class="brief-new"><span class="bn-lab">분석 뒤 새 기사</span><div class="bn-it"><span class="bn-t">12:50</span><a>${OPEN_AI.title}</a><span class="brief-src">[테스트일보]</span></div></div>`), el.innerHTML);
+  g.renderBriefs([{ key: 'KOSPI', name: '코스피', changePct: -2.52, reason: { ai: AI1220, aiAt: nowMs - 30 * MIN, headlines: [{ ...OPEN_AI, pubMs: nowMs - 40 * MIN }] } }]);
+  assert.ok(!el.innerHTML.includes('분석 뒤 새 기사'), '분석 전 기사뿐이면 줄 없음');
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

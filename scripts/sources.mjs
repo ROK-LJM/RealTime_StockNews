@@ -1066,10 +1066,12 @@ const datedTitle = (h, timeZone) => `${Number.isFinite(h && h.pubMs) ? `[${mdOf(
 // 보합은 ±0.5% 안쪽만(93차) — ±0.5~1%는 '상승'·'하락'(검색어·화면 머리의 ±1% 구간은 그대로). 11/19 15:50 코스피 +0.8%를 '지금 0.8x%로 보합 중'으로 넘겨
 // '외국인·기관 매도세에 하락했으나 기관 매수에 보합권 회복'(14:07 '…보합권 회복 [장중시황]' 기사 그대로)이 됐다 — 기사 시점의 등락을 옮겨 쓰지 말라는 지시도 붙인다
 export const coreDir = (pct) => (pct <= -1 ? '급락' : pct >= 1 ? '급등' : pct <= -0.5 ? '하락' : pct >= 0.5 ? '상승' : '보합');
-export async function aiCoreNews(name, changePct, headlines, now = Date.now(), open = false) {
+// 150차 — fresh: 앞선 판단(since) 뒤에 새로 나온 원인 기사(지수가 크게 움직이는 중 다시 부를 때) — 몇 번 기사인지 알려 핵심 이유에 넣게 · ahead: 한도 앞당김(그때만 2)
+export async function aiCoreNews(name, changePct, headlines, now = Date.now(), open = false, { ahead = 0, fresh = null, since = null } = {}) {
   if (!GEMINI_KEY || !headlines || !headlines.length) return null;
   const dir = coreDir(changePct);
   const list = headlines.map((h, i) => `${i + 1}. ${datedTitle(h, 'Asia/Seoul')}${h.source ? ` (${h.source})` : ''}`).join('\n');
+  const fi = fresh ? headlines.indexOf(fresh) + 1 : 0, hmK = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(11, 16);
   const prompt =
     `너는 한국 증시 애널리스트다. 오늘(${mdOf(ymdIn(now, 'Asia/Seoul'))}${open ? ' 장중' : ''}) ${name}이(가) ${open ? `지금 ${changePct.toFixed(2)}%로 ${dir} 중이다` : `${changePct.toFixed(2)}% ${dir}했다`}.\n` +
     (open ? `아직 장중이다 — '마감'·'마감했다'로 쓰지 말고, 지난 장 마감 기사는 오늘 움직임과 이어질 때만 고를 것.\n` : '') +
@@ -1077,9 +1079,10 @@ export async function aiCoreNews(name, changePct, headlines, now = Date.now(), o
     `아래 뉴스 제목 중 오늘 이 움직임을 설명하는, 투자자에게 가장 가치 있고 핵심적인 것만 1~3개 골라라.\n` +
     `제목 앞 [월/일]은 기사 날짜다 — 오늘 기사를 먼저 보고, 지난 기사는 오늘까지 이어진 원인일 때만 고른다.\n` +
     `광고·홍보·중복·단순 시황중계·무관한 것은 제외하고, 실제 원인/재료가 되는 것만 고른다.\n` +
+    (fi && Number.isFinite(since) ? `${fi}번 기사는 앞선 판단(${hmK(since)}) 뒤에 새로 나온, 원인을 담은 기사다 — 오늘 이 움직임과 이어지면 핵심 이유에 넣어라.\n` : '') +
     `반드시 이 JSON만 출력: {"summary":"오늘 ${name} ${dir} 핵심 이유 한 문장(한국어, 45자 내외)","items":[{"index":뉴스번호,"why":"왜 핵심인지 한 줄(한국어)"}]}\n\n` +
     `뉴스 목록:\n${list}`;
-  const r = await geminiJSON(prompt);
+  const r = await geminiJSON(prompt, { ahead });
   const parsed = r?.json;
   if (!parsed || !Array.isArray(parsed.items)) return null;
   const items = parsed.items
@@ -1575,6 +1578,51 @@ export async function aiExtBriefs(movers, heads, now = Date.now()) {
   return out;
 }
 
+// ---------- 150차 — 지수가 크게 움직일 때 원인을 빨리(12/4 사용자 요청 — '갑자기 확 떨어질 때 이유조차 몰랐다, 왜 다 떨어지고 나서 분석이 돼') ----------
+// 12/4 코스피 +2.98%→-5.01%·코스닥 -5.92%(오후 둘 다 매도 사이드카): 첫 원인 기사 '코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환'(12:50)이 12:55 코스피
+// 기사 목록에 들어왔는데 AI 핵심은 12:20 판단('미국 AI 관련 투자 심리 악화와 단기 급등에 따른 차익 실현…')을 90분 재사용해 13:54에야 오픈AI가 나왔다. 코스닥은
+// '코스닥 급락 이유' 검색이 어제·아침 기사만 물고 있다가 13:35에야 같은 기사가 들어왔고, 13:05 판단('외국인과 기관의 매도세가 집중…')을 이어 써 14:40에야 나왔다.
+//  · 두 지수가 같은 방향(둘 다 ±1% 넘게)이면 서로의 오늘 기사를 함께 쓴다(mergeHeads — 시장 전체의 원인은 대개 같다 · fetch.mjs가 두 지수 기사를 먼저 받음)
+//  · 판단 뒤에 원인을 담은 새 기사(causeWords의 낱말이 지금 판단에 하나도 없는 것)가 나오면 90분 안이어도 15분 뒤부터 다시(freshCause — 장중·급등락일 때만)
+export const INDEX_POOL = 10, INDEX_CAUSE_GAP_MS = 15 * 60e3, INDEX_CAUSE_AHEAD = 2;
+// 이 지수 기사 + 다른 지수의 오늘 기사(같은 소식은 하나) — 새 기사부터, 시세만 적은 글은 뒤로(googleNews와 같은 순서) · 10건까지
+export function mergeHeads(own, peer, now = Date.now()) {
+  const day = ymdIn(now, 'Asia/Seoul');
+  const all = (Array.isArray(own) ? own : []).filter((h) => h && h.title);
+  for (const h of Array.isArray(peer) ? peer : []) {
+    if (h && h.title && Number.isFinite(h.pubMs) && ymdIn(h.pubMs, 'Asia/Seoul') === day && !all.some((p) => sameStory(p.title, h.title))) all.push(h);
+  }
+  return all.map((h, i) => ({ h, i, p: priceOnly(h.title) ? 1 : 0 }))
+    .sort((a, b) => a.p - b.p || (b.h.pubMs || 0) - (a.h.pubMs || 0) || a.i - b.i).map((x) => x.h).slice(0, INDEX_POOL);
+}
+// 원인 말(150차) — 제목에서 원인을 담은 말의 낱말: 따옴표 말 뒤 '에·發·여파·쇼크·충격·우려·공포·소식·탓'('…'오픈AI 매출부진'에 하락 전환' → 오픈AI·매출부진) ·
+// '…發'('미국 AI發 투심 악화' → AI) · '… 소식에'·'… 우려에(로·속·확산)'·'… 여파'·'… 쇼크'·'… 충격'·'… 공포'·'… 탓'('오픈AI 매출 부진 소식에 코스닥 급락' → 오픈AI·매출).
+// 지수·수급·등락·나라 이름 같은 흔한 말은 뺀다('외국인 매도 우려에 하락' → 없음) · '공포지수'처럼 뒤에 말이 붙으면 원인 말 아님 · 맨 앞 '[속보]' 같은 꼭지는 뗌
+const CAUSE_COMMON = new Set(['코스피', '코스닥', '증시', '국내', '지수', '시장', '장중', '오전', '오후', '투자', '투심', '심리', '외국인', '외인', '기관', '개인', '매도', '매수', '매물', '차익', '차익실현', '실현', '단기', '급등', '급락', '하락', '상승', '반등', '반락', '전환', '낙폭', '확대', '사이드카', '프로그램', '대형주', '일제히', '동반', '미국', '美', '중국', '中', '일본', '日', '글로벌', '해외', '대외', '악재', '호재', '부진', '악화', '둔화', '우려', '소식', '여파', '쇼크', '충격', '공포', '관련', '주가', '주식', '업종', '종목', '속보']);
+const CAUSE_Q_RE = /['‘"“]([^'’"”]{2,30})['’"”]\s*(?:에|發|여파|쇼크|충격|우려|공포|소식|탓)/;
+const CAUSE_MARK_RE = /發|\s소식에|\s?우려(?:감)?(?:에|로|속|\s(?:확산|고조|부각|재부각))|\s?(?:여파|쇼크|충격|공포|탓)(?:에|에도|로|으로|속)?(?![가-힣A-Za-z0-9])/;
+export function causeWords(title) {
+  const t = String(title ?? '').replace(/^\s*\[[^\]]{1,12}\]\s*/, '');
+  const q = t.match(CAUSE_Q_RE);
+  let phrase = q ? q[1] : '';
+  if (!phrase) {
+    const m = CAUSE_MARK_RE.exec(t);
+    if (m) phrase = t.slice(0, m.index).split(/…|\.{2,}|[·,|]/).pop().trim().split(/\s+/).slice(-3).join(' ');
+  }
+  return phrase.split(/[\s·,]+/).map((w) => w.replace(/^[^가-힣A-Za-z0-9]+|[^가-힣A-Za-z0-9]+$/g, '')).filter((w) => w.length >= 2 && !CAUSE_COMMON.has(w));
+}
+// 판단 뒤 새 원인 기사(150차) — AI 판단(aiAt) 뒤에 나온 오늘 기사 중 원인 말이 있고 그 낱말이 지금 판단(요약·근거 기사 제목)에 하나도 없는 것(새 기사부터) ·
+// 지금 방향과 반대인 제목은 뺌. 없으면 null
+export function freshCause(heads, ai, aiAt, pct, now = Date.now()) {
+  if (!ai || !Number.isFinite(aiAt)) return null;
+  const day = ymdIn(now, 'Asia/Seoul');
+  const flat = (s) => String(s ?? '').replace(/\s+/g, '').toLowerCase();
+  const known = flat([ai.summary, ...(Array.isArray(ai.items) ? ai.items.map((x) => x && x.title) : [])].join(' '));
+  return (Array.isArray(heads) ? heads : []).filter((h) => h && h.title && Number.isFinite(h.pubMs) && h.pubMs > aiAt && ymdIn(h.pubMs, 'Asia/Seoul') === day && !againstMove(h.title, pct))
+    .sort((a, b) => b.pubMs - a.pubMs)
+    .find((h) => { const w = causeWords(h.title); return w.length > 0 && !w.some((x) => known.includes(flat(x))); }) || null;
+}
+
 // 지수 급등락 "핵심 이유" — 구글뉴스 헤드라인 + (키 있으면) AI 핵심 판단. (전 세계 접근 가능)
 // prev(직전 reason)의 AI 판단은 같은 방향(급락/급등/보합)일 때만 이어 쓴다 — 방향이 바뀌면 이유도 달라지므로.
 // aiSig = 그 판단을 만들 때의 입력(등락 1% 구간 + 헤드라인). 지금 입력과 비교해:
@@ -1585,10 +1633,15 @@ export async function aiExtBriefs(movers, heads, now = Date.now()) {
 // 재사용은 이전에 AI가 '성공'했을 때만. 실패(null)까지 재사용하면 한도가 풀려도 다시 시도하지 않는다.
 export const INDEX_AI_MIN_INTERVAL_MS = 90 * 60 * 1000;
 // open: 국내 시장이 열려 있는지(기본은 시계 기준 장 시간 — 호출부가 시세의 '마감' 상태로 휴장일을 반영해 넘긴다)
-export async function getIndexReason(name, changePct, prev = null, now = Date.now(), open = isKrSession(now)) {
+// 검색어·방향 구간 — 보합(±1% 안쪽)은 장중엔 '장중' 기사, 장 밖엔 '증시 마감' 기사(67차 — 장중에 '증시 마감'을 찾으면 어제 마감 기사만 나왔다)
+export function indexQuery(name, changePct, open) {
   const dir = changePct <= -1 ? 'down' : changePct >= 1 ? 'up' : 'flat';
-  // 보합(±1% 안쪽)은 장중엔 '장중' 기사, 장 밖엔 '증시 마감' 기사(67차 — 장중에 '증시 마감'을 찾으면 어제 마감 기사만 나왔다)
-  const q = dir === 'down' ? `${name} 급락 이유` : dir === 'up' ? `${name} 급등 이유` : open ? `${name} 장중` : `${name} 증시 마감`;
+  return { dir, q: dir === 'down' ? `${name} 급락 이유` : dir === 'up' ? `${name} 급등 이유` : open ? `${name} 장중` : `${name} 증시 마감` };
+}
+export const indexNews = (q) => googleNews(q, true, 2);
+// items: 미리 받은 이 지수 기사(150차 — fetch.mjs가 두 지수 기사를 먼저 받는다 · 없으면 여기서 받음) · peer: 같은 방향으로 크게 움직이는 다른 지수의 기사(함께 씀)
+export async function getIndexReason(name, changePct, prev = null, now = Date.now(), open = isKrSession(now), { items: got = null, peer = null } = {}) {
+  const { dir, q } = indexQuery(name, changePct, open);
   // (aiSig가 없던 이전 형식은 sig가 곧 판단 당시 입력)
   // 판단 근거 검색어(aiQuery, 68차) — 장중엔 지금 검색어와 다른 기사로 만든 판단을 90분 안이어도 다시 한다(67차 직전 13:45 '증시 마감' 기사로 만든
   // '…코스피가 하락 마감했습니다'가 재사용으로 남던 것). aiQuery가 없던 예전 판단은 보합이면 모름(장중이면 다시), 급등락은 검색어가 늘 같아 그대로
@@ -1598,7 +1651,7 @@ export async function getIndexReason(name, changePct, prev = null, now = Date.no
     ? { ai: prev.ai, aiAt: prev.aiAt ?? null, aiSig: prev.aiSig ?? prev.sig ?? null, aiQuery: basisQ, aiPct: Number.isFinite(prev.aiPct) ? prev.aiPct : Number(sigMove(prev.aiSig ?? prev.sig) || NaN) }
     : { ai: null, aiAt: null, aiSig: null, aiQuery: null, aiPct: null };
   try {
-    const items = await googleNews(q, true, 2);
+    const items = mergeHeads(Array.isArray(got) ? got : await indexNews(q), peer, now);
     const sig = `${Math.round(changePct ?? 0)}|${items.slice(0, 4).map((i) => i.title).join('|')}`;
     let { ai, aiAt, aiSig, aiQuery, aiPct } = keep;
     // 137차 — 보합(±1%) 안에서도 판단 때와 방향이 뒤집혀 0.5%p 넘게 움직였으면 90분 안이어도 다시(12/2 13:45 코스닥 +0.75%에 만든 '…코스닥 지수가 0.75% 상승세'가
@@ -1611,8 +1664,11 @@ export async function getIndexReason(name, changePct, prev = null, now = Date.no
     // 장중엔 검색어가 다른 판단을 이미 버려(68차) 해당 없고, 급등락은 장 안팎 검색어가 같아 해당 없다
     const kstDay = ymdIn(now, 'Asia/Seoul');
     const closeRedo = aiQuery !== q && items.some((i) => Number.isFinite(i.pubMs) && ymdIn(i.pubMs, 'Asia/Seoul') === kstDay && /마감/.test(i.title));
-    if (!ai || closeRedo || (aiSig !== sig && !recent && !settled)) {
-      const fresh = await aiCoreNews(name, changePct, items, now, open);
+    // 150차 — 판단 뒤에 새 원인 기사가 나오면 90분 안이어도 15분 뒤부터 다시(장중·급등락일 때만 · 한도 2번까지 앞당김). 다시 판단하면 aiAt이 지금이 되어
+    // 그 기사로 또 부르지 않는다(그 뒤에 나온 새 원인 기사만) · 부르지 못하면(한도 대기) 다음 회차에 다시
+    const cause = open && dir !== 'flat' && ai && aiAt != null && now - aiAt >= INDEX_CAUSE_GAP_MS ? freshCause(items, ai, aiAt, changePct, now) : null;
+    if (!ai || closeRedo || (aiSig !== sig && !recent && !settled) || cause) {
+      const fresh = await aiCoreNews(name, changePct, items, now, open, cause ? { ahead: INDEX_CAUSE_AHEAD, fresh: cause, since: aiAt } : {});
       if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; aiPct = changePct; }
     }
     return { dir, query: q, headlines: items.slice(0, 4), ai, aiAt, aiSig, aiQuery, aiPct: Number.isFinite(aiPct) ? aiPct : null };

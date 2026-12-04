@@ -367,6 +367,17 @@ function coreMag(text, idx, aiAt, now = Date.now()) {
     return Math.abs(pct) >= 2 ? u : u.replace(new RegExp(`${head}((?:\\d{1,2}(?:\\.\\d+)?%대?\\s*)?)급(락|등)(세)?`, 'g'), (m, pre, num, d, se) => `${pre}${num}${d === '락' ? '하락' : '상승'}${se || ''}`);
   }, s);
 }
+// 분석 뒤 새 기사(150차) — AI 핵심을 만든 뒤(aiAt)에 나온 오늘(한국 날짜) 기사 최신 2건을 AI 핵심 바로 아래에(근거 뉴스와 같은 기사·지금 방향과 반대 말만 있는 제목은 뺌).
+// 12/4 '코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환'(12:50)이 12:55부터 기사 목록에 있었는데, AI 핵심이 있으면 목록을 안 보여 줘 13:54 다시 분석할 때까지 안 보였다
+function newerHeads(reason, pct, now = Date.now()) {
+  const at = Number(reason && reason.aiAt);
+  if (!reason || !reason.ai || !Number.isFinite(at) || at <= 0) return [];
+  const day = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
+  const known = new Set((Array.isArray(reason.ai.items) ? reason.ai.items : []).map((x) => x && x.title));
+  return (Array.isArray(reason.headlines) ? reason.headlines : [])
+    .filter((h) => h && h.title && Number.isFinite(h.pubMs) && h.pubMs > at && day(h.pubMs) === day(now) && !known.has(h.title) && !(pct && titleDir(h.title) === -Math.sign(pct)))
+    .sort((a, b) => b.pubMs - a.pubMs).slice(0, 2);
+}
 function renderBriefs(briefs) {
   const el = $('#briefs');
   if (!el) return;
@@ -386,7 +397,9 @@ function renderBriefs(briefs) {
       // 근거 뉴스는 접을 수 있게 — 휴대폰에선 처음에 접어 둔다(펼친 상태는 새로고침해도 유지)
       const key = String(b.key || b.name);
       const open = state.briefOpen.has(key) ? state.briefOpen.get(key) : !isNarrow();
-      reasonBlock = `<div class="brief-reason"><span class="ai-badge">AI 핵심</span>${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}${at ? ` <span class="ai-at">${esc(at)} 분석</span>` : ''}</div>
+      const nw = newerHeads(b.reason, pct);
+      const newer = nw.length ? `<div class="brief-new"><span class="bn-lab">분석 뒤 새 기사</span>${nw.map((h) => `<div class="bn-it"><span class="bn-t">${esc(newsTime(h))}</span>${extLink(h.link, h.title)}<span class="brief-src">${esc(srcName(h.source))}</span></div>`).join('')}</div>` : '';
+      reasonBlock = `<div class="brief-reason"><span class="ai-badge">AI 핵심</span>${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}${at ? ` <span class="ai-at">${esc(at)} 분석</span>` : ''}</div>${newer}
         <details class="ai-items-d" data-key="${esc(key)}"${open ? ' open' : ''}><summary>근거 뉴스 ${ai.items.length}건</summary>
         <div class="ai-items">${items}</div></details>`;
     } else {

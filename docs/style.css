@@ -379,6 +379,11 @@ input::placeholder { color: var(--muted); }
 .brief-more a { color: var(--text-2); text-decoration: none; }
 .brief-more a:hover { color: var(--text); text-decoration: underline; }
 .brief-more .dot { margin: 0 6px; }
+.brief-new { margin: 0 0 6px; font-size: 13px; line-height: 1.55; }
+.brief-new .bn-lab { display: block; font-size: 11.5px; color: var(--muted); }
+.brief-new .bn-t { margin-right: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.brief-new a { color: var(--text); text-decoration: none; }
+.brief-new a:hover { text-decoration: underline; }
 .ai-at { font-size: 11.5px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .ai-items-d { margin-top: 2px; }
 .ai-items-d > summary { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; list-style: none; font-size: 12.5px; font-weight: 600; color: var(--text-2); }

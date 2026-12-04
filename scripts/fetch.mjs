@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
 } from './sources.mjs';
@@ -128,7 +128,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       market.indices = calmExpected(market.indices, now); // 동시호가 시작 직후(08:55 전) 예상 지수는 어제 종가·0%로
       try {
         const briefs = [];
-        for (const [naverSym, ySym, nm] of [['KOSPI', '^KS11', '코스피'], ['KOSDAQ', '^KQ11', '코스닥']]) {
+        const plan = [['KOSPI', '^KS11', '코스피'], ['KOSDAQ', '^KQ11', '코스닥']].map(([naverSym, ySym, nm]) => {
           const idx = market.indices.find((i) => i.symbol === ySym);
           const changePct = idx?.changePct ?? 0;
           const prevBrief = prevBriefs.find((b) => b.key === naverSym), prevReason = prevBrief?.reason || null;
@@ -136,7 +136,14 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const open = isKrSession(now) && idx?.marketStatus !== 'CLOSE';
           // 개장 전(동시호가)엔 아직 오늘 움직임이 없다 — 예상 지수로 '급락 이유'를 찾거나 AI를 부르지 않고 지난 장 판단을 그대로 둔다(화면 '지난 장 핵심')
           const pre = idx?.marketStatus === 'PREOPEN' && prevReason;
-          const [flow0, reason] = await Promise.all([getIndexFlow(naverSym), pre ? prevReason : getIndexReason(nm, changePct, prevReason, now, open)]);
+          return { naverSym, nm, idx, changePct, prevBrief, prevReason, open, pre, ...indexQuery(nm, changePct, open) };
+        });
+        // 150차 — 두 지수 기사를 먼저 받아, 같은 방향으로 크게 움직이면(둘 다 급락·급등) 서로의 오늘 기사를 함께 쓴다(12/4 코스닥 검색은 어제·아침 기사만 물고 있었다)
+        const got = await Promise.all(plan.map((p) => (p.pre ? null : indexNews(p.q).catch(() => null))));
+        for (const [k, p] of plan.entries()) {
+          const { naverSym, nm, idx, changePct, prevBrief, prevReason, open, pre } = p, o = plan[1 - k];
+          const peer = p.dir !== 'flat' && o.dir === p.dir ? got[1 - k] : null;
+          const [flow0, reason] = await Promise.all([getIndexFlow(naverSym), pre ? prevReason : getIndexReason(nm, changePct, prevReason, now, open, { items: got[k], peer })]);
           // 139차 — 개장 전(동시호가)엔 오늘 수급이 아직 0이라(화면 '외국인 0억·기관 0억·개인 0억 · 오늘') 지난 장 확정치를 그대로 둔다(화면 '12/3 기준') —
           // 장이 열려 숫자가 생기면 오늘 값 · 지난 값도 없거나 0이면 받은 그대로
           const noFlow = (f) => !f || (!f.personal && !f.foreign && !f.institution);
