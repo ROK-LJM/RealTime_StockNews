@@ -4144,6 +4144,82 @@ await test('큰 소식(147차, 12/4 사용자 요청 — 단타라 08~10시 큰 
   assert.ok(g.themesHtml({ at: kst('2026-12-07T07:00:00'), items: [{ ...sh.items[0], refs: [ref('목요일 밤 기사', '2026-12-03T20:00:00')] }] }, kst('2026-12-07T08:00:00')).includes('12/3(목) 15:30 장 마감 뒤'), '금요일이 휴장이면 목요일 마감 뒤');
   ctx.state.data.closed = {};
 });
+await test("큰 소식 공시(148차, 12/4 사용자 요청 — 남들은 빠르게 확인 못 하는 영향력 큰 소식): 봇이 공시를 처음 본 시각(seen)을 적고(직전 파일에 있던 것은 이음 · 처음 받는 종목은 모름) · 지난 국내 장 마감 뒤 처음 본 주요 공시를 큰 소식 입력에 '[공시] 회사 제목'으로(정정·결과보고서·자회사·주요 아닌 공시·시각 모르는 것·기간 앞 것은 뺌 · 링크는 DART)", async () => {
+  src.resetState(); src.setAiBudget(null);
+  const kst = (s) => T(s + '+09:00');
+  // ① 처음 본 시각
+  const A = { title: '주요사항보고서(회사합병결정)', date: '20261123', no: '20261123000512', tag: 'M&A', key: true, seen: 111 }, B = { title: '임원ㆍ주요주주특정증권등소유상황보고서', date: '20261120', no: '20261120000300', tag: '지분' };
+  const C = { title: '주식소각결정', date: '20261125', no: '20261125000700', tag: '자사주', key: true }, OLD = { title: '풍문또는보도에대한해명(미확정)', date: '20261120', no: '20261120000400', tag: '해명', key: true };
+  const at1 = kst('2026-11-26T00:10:00'); // 자정 직후 — 어제 접수한 공시도 새로 본 것
+  const out = dartm.discSeen({ '009830': { ok: true, items: [C, A, B, OLD] }, '009150': { ok: true, items: [C] } }, { '009830': { ok: true, items: [A, B] } }, at1);
+  assert.deepEqual(out['009830'].items, [{ ...C, seen: at1 }, A, B, OLD], '새 공시는 지금(어제 접수도) · 있던 것은 그 시각을 이음 · 시각이 없던 것은 그대로 · 옛 공시는 다시 보여도 모름');
+  assert.deepEqual(out['009150'].items, [C], '직전 파일에 없던 종목은 모름(오래된 공시가 새 소식으로 섞이지 않게)');
+  assert.deepEqual(dartm.discSeen({ '009830': { ok: true, items: [C] } }, null, at1)['009830'].items, [C], '직전 파일이 없으면 모름');
+  assert.deepEqual(dartm.discSeen({ '009830': { ok: true, items: [C] } }, { '009830': { ok: true, items: [] } }, at1)['009830'].items, [{ ...C, seen: at1 }], '공시가 없던 종목의 첫 공시');
+  // ② 입력 — 11/26 07:00(기간 11/25 15:30 뒤) · 11/16~12/4 실제로 장 마감 뒤에 처음 보인 주요 공시 꼴
+  const K = (code, name) => ({ code, name, market: 'KR' });
+  const now = kst('2026-11-26T07:00:00'), since = src.themeSince(now);
+  const d = (no, title, tag, at, key = true) => ({ title, date: no.slice(0, 8), no, tag, ...(key ? { key: true } : {}), ...(at ? { seen: kst(at) } : {}) });
+  const disc = {
+    '009150': { ok: true, items: [d('20261125000801', '주식소각결정', '자사주', '2026-11-25T17:31:00')] },
+    '042660': { ok: true, items: [d('20261125000910', '투자판단관련주요경영사항', '주요사항', '2026-11-25T17:45:00'), d('20261125000610', '투자판단관련주요경영사항', '주요사항', '2026-11-25T16:10:00'),
+      d('20261125000300', '자기주식취득결과보고서', '자사주', '2026-11-25T16:00:00')] },
+    '012450': { ok: true, items: [d('20261125000960', '임원ㆍ주요주주특정증권등소유상황보고서', '지분', '2026-11-25T18:00:00', false), d('20261125000950', '[기재정정]단일판매ㆍ공급계약체결', '계약', '2026-11-25T18:00:00'),
+      d('20261125000420', '특수관계인에대한자산양도', 'M&A', '2026-11-25T16:01:00'), d('20261125000111', '주요사항보고서(자기주식취득결정)', '자사주', null)] },
+    '009830': { ok: true, items: [d('20261125000777', '기타경영사항(종속회사의주요경영사항)', '주요사항', '2026-11-25T16:16:00'), d('20261120000400', '풍문또는보도에대한해명(미확정)', '해명', '2026-11-20T15:45:00')] },
+  };
+  const items = [K('009150', '삼성전기'), K('042660', '한화오션'), K('012450', '한화에어로스페이스'), K('009830', '한화솔루션')];
+  const heads = src.themeHeads(items, {}, now, since, disc);
+  assert.deepEqual(heads.map((h) => [h.t, h.codes, h.src, h.ms]), [
+    ['[공시] 한화오션 투자판단관련주요경영사항', ['042660'], 'DART', kst('2026-11-25T17:45:00')],
+    ['[공시] 삼성전기 주식소각결정', ['009150'], 'DART', kst('2026-11-25T17:31:00')],
+    ['[공시] 한화에어로스페이스 특수관계인에대한자산양도', ['012450'], 'DART', kst('2026-11-25T16:01:00')]],
+    '기간 안에 처음 본 주요 공시만 · 같은 제목은 새것 하나(정정·결과보고서·자회사 공시·주요 아닌 공시·시각 모르는 것·기간 앞 것은 뺌): ' + heads.map((h) => h.t).join(' / '));
+  assert.equal(heads[1].link, 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125000801', 'DART 원문');
+  assert.equal(src.themeHeads(items, {}, now, since).length, 0, '공시를 안 주면 예전 그대로');
+  assert.equal(src.themeFresh(heads, { at: kst('2026-11-25T17:40:00') }), 1, '새 공시도 새 소식으로 셈(17:45 한화오션)');
+  // 같은 무게면 공시가 기사보다 앞 — 밤사이 새 기사가 90건 넘어도 공시는 남음(여러 종목 기사는 그 앞)
+  const many = { '009150': { ok: true, items: Array.from({ length: 95 }, (_, i) => ({ title: `삼성전기 해외 소식 ${i + 1}호`, pubMs: kst('2026-11-26T06:00:00') + i * MIN, link: 'https://news.example.com/m' + i, source: '테스트일보' })) },
+    '042660': { ok: true, items: [{ title: '한화오션·삼성전기 美 조선 협력', pubMs: kst('2026-11-25T20:00:00'), link: 'https://news.example.com/x', source: '테스트일보' }] } };
+  const hm = src.themeHeads(items, many, now, since, disc);
+  assert.deepEqual([hm.length, hm[0].t, hm.slice(1, 4).map((h) => h.src), hm[4].t], [src.THEME_HEADS, '한화오션·삼성전기 美 조선 협력', ['DART', 'DART', 'DART'], '삼성전기 해외 소식 95호'], hm.slice(0, 6).map((h) => h.t).join(' / '));
+  // ③ AI 입력 — 공시 줄 설명 · 기사 줄은 DART 원문
+  const reply = (o) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  NET.routes = routes({ gemini: reply({ items: [{ title: '삼성전기 주식 소각', summary: '', refs: [2] }] }) }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  const got = await src.aiThemes(heads, now, 0, since);
+  const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
+  assert.ok(prompt.includes("'[공시]'로 시작하는 줄은 그 회사가 직접 낸 공시(DART) 제목이다") && prompt.includes('[2] (삼성전기) [공시] 삼성전기 주식소각결정 [11/25 17:31]'), prompt.slice(0, 900));
+  assert.deepEqual(src.themeOut(got.items[0], heads).refs, [{ t: '[공시] 삼성전기 주식소각결정', link: 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261125000801', src: 'DART', ms: kst('2026-11-25T17:31:00') }]);
+  NET.calls = []; NET.bodies = [];
+  await src.aiThemes(heads.map((h) => ({ ...h, src: '테스트일보' })), now, 0, since);
+  assert.ok(!JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text.includes("'[공시]'로 시작하는 줄은"), '공시가 없으면 그 말 없음');
+  // ④ 봇 — 10/15 15:45(10월은 서머타임이라 리셋 16:00 — 그 전 1시간 · 기간 10/15 15:30 뒤 · 공시를 받는 회차): 새로 본 공시에만 처음 본 시각 · 큰 소식 입력과 기사 줄에 · 다음 회차에도 그 시각 그대로
+  await withDartKey(async () => {
+    const r = workspace(), at = kst('2026-10-15T15:45:00');
+    writeData(r, 'disclosures.json', { '005930': { ok: true, items: [
+      { title: '[기재정정]연결재무제표기준영업(잠정)실적(공정공시)', date: '20261015', no: '20261015000100', tag: '실적', key: true },
+      { title: '임원ㆍ주요주주특정증권등소유상황보고서', date: '20261014', no: '20261014000500', tag: '지분' },
+      { title: '현금ㆍ현물배당결정', date: '20261013', no: '20261013000200', tag: '배당', key: true },
+      { title: '기업설명회(IR)개최(안내공시)', date: '20261010', no: '20261010000050', tag: 'IR' }] } });
+    const themeBody = () => NET.bodies.find((b, i) => isGemini(NET.calls[i]) && b.includes("'큰 소식'"));
+    const route = () => {
+      const b = NET.bodies.at(-1), m = b.match(/\[(\d+)\] \(삼성전자\) \[공시\] 삼성전자 단일판매ㆍ공급계약체결/);
+      return json(b.includes("'큰 소식'") ? { candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [{ title: '삼성전자 공급 계약', summary: '', refs: [m ? +m[1] : 1] }] }) }] } }] } : geminiOk);
+    };
+    // 기간 안 기사(큰 소식은 입력이 3건은 넘어야 부름) — 뉴스 받기는 실패라 넣어 둔 것 그대로
+    const nw = (title, hm) => ({ title, pubMs: kst('2026-10-15T' + hm + ':00'), link: 'https://news.example.com/' + encodeURIComponent(title), source: '테스트일보' });
+    writeData(r, 'news.json', { '005930': { ok: true, items: [nw('삼성전자, 美 텍사스 공장 2나노 양산 시작', '15:35'), nw('삼성전자, 美 공장 증설 확정', '15:38')] }, '000660': { ok: true, items: [nw('SK하이닉스, 장 마감 뒤 실적 예비 발표', '15:40')] } });
+    const newsFail = () => text('upstream error', 500);
+    await pipeline(r, { gemini: route, news: newsFail }, at, { refreshAll: false, themes: true });
+    const dd = read(r, 'disclosures.json');
+    assert.deepEqual(dd['005930'].items.map((x) => [x.no, x.seen]), [['20261015000321', at], ['20261015000100', undefined], ['20261014000500', undefined], ['20261013000200', undefined], ['20261010000050', undefined]], '새 공시만 처음 본 시각');
+    assert.ok(!dd['000660'].items.some((x) => 'seen' in x), '직전 파일에 없던 종목은 모름');
+    assert.ok(themeBody() && themeBody().includes('[공시] 삼성전자 단일판매ㆍ공급계약체결 [10/15 15:45]'), '큰 소식 입력에 공시');
+    assert.deepEqual(read(r, 'themes.json').items[0].refs[0], { t: '[공시] 삼성전자 단일판매ㆍ공급계약체결', link: 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261015000321', src: 'DART', ms: at });
+    await pipeline(r, { gemini: route, news: newsFail }, at + 15 * MIN, { refreshAll: false, themes: true });
+    assert.equal(read(r, 'disclosures.json')['005930'].items[0].seen, at, '다음 회차에도 처음 본 시각 그대로');
+  });
+});
 await test('한눈에 칸(79차): 시간외 가격이 있으면 큰 숫자 앞에 "정규장"·칸 아래 띠에 애프터·프리·시간외 등락(방향 색) · 국내 개장 전은 "+0.00%" 대신 "개장 전"(평균·오른/내린 수에서도 뺌) · 장중·체결 전·정지는 그대로', async () => {
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');

@@ -4,6 +4,7 @@
 
 import { mapLimit, sigMove, prevWeekday } from './util.mjs';
 import { allowance, pickModel, isKrSession, krHours } from './aibudget.mjs';
+import { MINOR_DISC_RE } from './dart.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
@@ -1386,7 +1387,11 @@ const inKrRegular = (ms) => { const d = new Date(ms + 9 * 3600e3), w = d.getUTCD
 // 밤사이 미국 영어 기사('Prediction: Nvidia Stock…'·'Is SpaceX a Millionaire-Maker Stock…' 같은 해설 포함)로 차서 12/3 16:02 'LG전자, TV 사업 중국에 넘긴다…'가 밀려났다)
 // 국내 정규장 밖(마감 뒤·개장 전·주말)에 나온, 지난 국내 장을 되짚는 글(themeRecap)도 뺀다(147차 — 12/4 07:00 '미국 에너지 인허가 완화법 통과'가 12/3 17:40
 // '…의회 통과…HD현대일렉트릭 20%·효성중공업 13% 급등'·16:50 '…주가 급등…공매도까지 몰렸다'로 묶였다 — 그날 장에서 이미 20% 오른 일). 장중 기사는 AI가 가린다(시세 기사 빼라)
-export function themeHeads(items, news, now, since = now - 48 * 3600e3) {
+// 장 마감 뒤 주요 공시도 넣는다(148차, 12/4 사용자 요청 '남들은 빠르게 확인 못 하는 영향력 큰 소식') — 봇이 기간 안에 처음 본(seen — dart.mjs discSeen) 국내 주요 공시
+// (실적·계약·증자·사채·자사주·배당·M&A·해명·위험·주요사항 — key)를 '[공시] 회사 제목'으로, 링크는 DART 원문. 정정·첨부·결과보고서·자회사 공시(MINOR_DISC_RE)와
+// 처음 본 시각을 모르는 공시는 뺀다. 같은 무게(관련 종목 수)면 기사보다 앞에(밤사이 영어 해설 글이 많아도 90건에서 밀리지 않게). 11/16~12/4 내 종목 주요 공시 58건 중 36건이 장 마감 뒤(15:30~24시)에 처음 보였다(11/23 15:46 한화솔루션 '주요사항보고서(회사합병결정)'·
+// 11/25 17:31 삼성전기 '주식소각결정'·11/26 16:31 '전환사채권발행결정'·12/1 16:16 현대차 '영업(잠정)실적'·16:46 SK하이닉스 '조회공시요구…답변(부인)')
+export function themeHeads(items, news, now, since = now - 48 * 3600e3, disc = null) {
   const by = new Map(), kr = new Map((items || []).filter((it) => it && it.market === 'KR').map((it) => [it.code, it]));
   for (const it of items || []) {
     for (const n of (news && news[it.code] && Array.isArray(news[it.code].items) ? news[it.code].items : [])) {
@@ -1399,12 +1404,17 @@ export function themeHeads(items, news, now, since = now - 48 * 3600e3) {
       by.set(k, h);
     }
   }
+  for (const it of items || []) for (const x of (disc && disc[it.code] && Array.isArray(disc[it.code].items) ? disc[it.code].items : [])) {
+    if (!x || !x.key || !x.title || !x.no || !Number.isFinite(x.seen) || x.seen < since || MINOR_DISC_RE.test(x.title)) continue;
+    const t = `[공시] ${it.name || it.code} ${x.title}`;
+    if (!by.has(t)) by.set(t, { t, codes: [it.code], names: [it.name || it.code], ms: x.seen, link: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${x.no}`, src: 'DART' });
+  }
   // 제목에 나온 다른 내 종목도 관련으로(94차, 11/20 사용자 요청 — 07:00 '애플-삼성전자 DRAM 공급 계약'은 영어 기사가 애플 뉴스에만 있어 관련이 애플뿐이었다).
   // 관련 기사 판정과 같은 열쇠말(이름·별칭·미국 영문 핵심 이름·티커)에 국내 종목 영어 이름(EN_ALIAS_KR)을 더한다 — 여러 종목 소식이면 순서도 앞으로
   const keyed = (items || []).map((it) => [it, newsKeys(it)]);
   for (const h of by.values()) for (const [it, keys] of keyed) if (!h.codes.includes(it.code) && themeMentions(h.t, it, keys)) { h.codes.push(it.code); h.names.push(it.name || it.code); }
   return [...by.values()].filter((h) => inKrRegular(h.ms) || !themeRecap(h.t, h.codes.map((c) => kr.get(c)).filter(Boolean)))
-    .sort((a, b) => b.codes.length - a.codes.length || weakTitle(a.t) - weakTitle(b.t) || b.ms - a.ms).slice(0, THEME_HEADS);
+    .sort((a, b) => b.codes.length - a.codes.length || (b.src === 'DART') - (a.src === 'DART') || weakTitle(a.t) - weakTitle(b.t) || b.ms - a.ms).slice(0, THEME_HEADS);
 }
 // 국내 종목의 영어 이름(94차 — 큰 소식 관련 종목) — 검색 목록(stocklist.json)엔 국내 영문명이 없어 지금 보유 종목 중 영어 기사에 나올 만한 것만 적었다
 // (새로 넣은 국내 종목은 한글 이름·별칭으로만 찾는다). 'Samsung' 혼자는 삼성전자 — 계열사 이름이 이어지면(Samsung SDI·Electro-Mechanics·E&A·Biologics…) 아님.
@@ -1433,6 +1443,7 @@ export async function aiThemes(heads, now = Date.now(), ahead = 0, since = null)
   const prompt =
     `너는 증시 뉴스 편집자다(답은 한국어로). 아래는 내 보유 종목들의 최근 기사 제목이다 — 앞 괄호는 그 기사가 걸린 내 종목, 뒤 [월/일 시:분]은 기사 시각(한국).\n` +
     (Number.isFinite(since) ? `모두 지난 국내 장 마감(${mdOf(ymdIn(since, 'Asia/Seoul'))} ${hmKst(since)}) 뒤에 나온 기사다 — 그 뒤 새로 일어난 일(미국 장·해외 발표·장 마감 뒤 공시·실적·밤사이 소식)을 묶고, 지난 국내 장에서 이미 주가가 움직인 일을 되짚는 글은 빼라.\n` : '') +
+    (heads.some((h) => h && h.src === 'DART') ? `'[공시]'로 시작하는 줄은 그 회사가 직접 낸 공시(DART) 제목이다 — 실적·계약·증자·합병·자사주·조회공시 답변처럼 큰 일이면 같은 일을 다룬 기사와 함께 묶어라.\n` : '') +
     `여러 종목에 함께 걸린 이슈, 또는 한 종목이라도 큰 일(상장·인수합병·실적 발표·경영진 교체·규제·조사·대형 계약)을 최대 ${THEME_MAX}개 '큰 소식'으로 묶어라.\n` +
     // 87차 — 11/18 첫 큰 소식의 '엔비디아 호실적'이 엔비디아 기사만 골라 관련 종목이 엔비디아 하나였다(같은 목록에 '삼전닉스 엔비디아 실적 호조에도 희비'·
     // 'SK하이닉스, 엔비디아 호실적에 5%대 급등'·'TSM Stock Trending After Nvidia Posts Strong Q3 Results'가 있었다) — 다른 종목 기사도 refs에 넣게 한다

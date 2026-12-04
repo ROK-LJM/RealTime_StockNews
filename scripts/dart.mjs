@@ -208,6 +208,22 @@ export function tagOf(title) {
 
 // 한국 날짜 YYYYMMDD (한국은 서머타임이 없어 고정 +9시간)
 export const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+// 공시를 처음 본 시각(148차, 12/4 사용자 요청 '실시간으로 영향력 큰 소식' — 큰 소식이 장 마감 뒤 공시를 쓰게). DART 목록엔 접수 날짜뿐이라
+// 봇이 처음 받은 회차의 시각을 seen에 적는다(공시는 15분마다 받음). 직전 파일에 있던 공시는 그 값을 잇고(없었으면 그대로 — 모름),
+// 직전 파일에 그 종목이 없었으면(처음 받는 종목·키를 처음 넣은 때) 모두 모름 — 오래된 공시가 새 소식으로 섞이지 않게. 새로 보였어도 접수일이 어제(한국)보다
+// 앞이면 모름(철회 등으로 밀려났던 옛 공시가 다시 보일 때)
+export function discSeen(cur, prev, now) {
+  const out = {}, from = kstYmd(now - 86400e3);
+  for (const [code, v] of Object.entries(cur || {})) {
+    const p = prev && prev[code] && Array.isArray(prev[code].items) ? prev[code].items : null;
+    out[code] = !p || !v || !Array.isArray(v.items) ? v : { ...v, items: v.items.map((x) => {
+      if (!x || !x.no) return x;
+      const o = p.find((y) => y && y.no === x.no);
+      return !o ? (String(x.date) >= from ? { ...x, seen: now } : x) : Number.isFinite(o.seen) ? { ...x, seen: o.seen } : x;
+    }) };
+  }
+  return out;
+}
 
 // 공시 목록 한 번 받기 → [{ title, date, no }] — 철회된 공시 제외, 기간 안에 없으면 []. 키·한도 오류는 회차를 멈춘다
 async function fetchList(params) {

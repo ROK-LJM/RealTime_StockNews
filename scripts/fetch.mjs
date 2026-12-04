@@ -20,7 +20,7 @@ import {
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
-import { dartEnabled, resetDart, dartHalted, ensureCorpTable, getDisclosures, MINOR_DISC_RE, discDir } from './dart.mjs';
+import { dartEnabled, resetDart, dartHalted, ensureCorpTable, getDisclosures, MINOR_DISC_RE, discDir, discSeen } from './dart.mjs';
 import { calendarDue, buildCalendar } from './calendar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -376,6 +376,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       (it) => getDisclosures(it, corp.table.map, now), disclosures);
     dartState = dartHalted() || (corp.table.at ? 'ok' : `고유번호 목록 받기 실패 — ${corp.error || '다음 회차에 다시 시도'}`);
     if (dartState !== 'ok') console.warn(`  ! 공시: ${dartState} — 직전 값 유지`);
+    Object.assign(disclosures, discSeen(disclosures, readJson('disclosures.json'), now)); // 처음 본 시각(148차 — 큰 소식이 장 마감 뒤 공시를 씀)
     write('disclosures.json', disclosures);
   } catch (e) { console.error('  ✗ 공시 실패 — disclosures.json 유지:', e.message); }
 
@@ -517,9 +518,10 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   //      애프터마켓 진단이 먼저 앞당겨 썼어도 1번 더(116차, THEME_EARLY_AHEAD 3)
   //      147차 — 기사는 지난 국내 장 마감 뒤 것만(themeSince · 지난 장을 되짚는 글은 뺌), 아침 07:00~10:00엔 새 기사가 있으면 40분마다(남는 몫이 3번 넘을 때 ·
   //      08:30~개장 전엔 앞당겨 한 번 — THEME_EARLY_AHEAD 4), 리셋 전 1시간에도 새 기사가 있으면 40분마다. 기사 기간(since)도 적는다(화면은 지금 기간으로 거름)
+  //      148차 — 그 기간에 처음 본 국내 주요 공시(disclosures — seen)도 '[공시] 회사 제목'으로 입력에(장 마감 뒤 합병·증자·소각·잠정 실적·조회공시 답변…)
   if (themes) try {
     const prevTh = readJson('themes.json'), since = themeSince(now, readJson('quotes.json')?.closed?.KR || '');
-    const heads = themeHeads(items.map(withEn), news, now, since); // 미국 종목 영문명도(94차 — 제목에 나온 내 종목을 관련에)
+    const heads = themeHeads(items.map(withEn), news, now, since, disclosures); // 미국 종목 영문명도(94차 — 제목에 나온 내 종목을 관련에) · 공시(148차)
     const early = themeAm(now) ? aiRoom(THEME_EARLY_AHEAD) : 0;
     if (themeDue(prevTh, now, aiRoom(), early, themeFresh(heads, prevTh), since)) {
       const got = await aiThemes(heads, now, aiRoom() >= 2 ? 0 : THEME_EARLY_AHEAD, since);
