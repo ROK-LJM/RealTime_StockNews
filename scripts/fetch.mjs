@@ -131,12 +131,16 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
         for (const [naverSym, ySym, nm] of [['KOSPI', '^KS11', '코스피'], ['KOSDAQ', '^KQ11', '코스닥']]) {
           const idx = market.indices.find((i) => i.symbol === ySym);
           const changePct = idx?.changePct ?? 0;
-          const prevReason = prevBriefs.find((b) => b.key === naverSym)?.reason || null;
+          const prevBrief = prevBriefs.find((b) => b.key === naverSym), prevReason = prevBrief?.reason || null;
           // 장 시간이어도 시세가 '마감'이면(휴장일) 장 밖으로 본다 — 등락이 그대로인데 뉴스만 바뀐 재판단 방지
           const open = isKrSession(now) && idx?.marketStatus !== 'CLOSE';
           // 개장 전(동시호가)엔 아직 오늘 움직임이 없다 — 예상 지수로 '급락 이유'를 찾거나 AI를 부르지 않고 지난 장 판단을 그대로 둔다(화면 '지난 장 핵심')
           const pre = idx?.marketStatus === 'PREOPEN' && prevReason;
-          const [flow, reason] = await Promise.all([getIndexFlow(naverSym), pre ? prevReason : getIndexReason(nm, changePct, prevReason, now, open)]);
+          const [flow0, reason] = await Promise.all([getIndexFlow(naverSym), pre ? prevReason : getIndexReason(nm, changePct, prevReason, now, open)]);
+          // 139차 — 개장 전(동시호가)엔 오늘 수급이 아직 0이라(화면 '외국인 0억·기관 0억·개인 0억 · 오늘') 지난 장 확정치를 그대로 둔다(화면 '12/3 기준') —
+          // 장이 열려 숫자가 생기면 오늘 값 · 지난 값도 없거나 0이면 받은 그대로
+          const noFlow = (f) => !f || (!f.personal && !f.foreign && !f.institution);
+          const flow = idx?.marketStatus === 'PREOPEN' && noFlow(flow0) && !noFlow(prevBrief?.flow) ? prevBrief.flow : flow0;
           briefs.push({ key: naverSym, name: nm, changePct, price: idx?.price ?? null, flow, reason });
         }
         market.briefs = briefs;

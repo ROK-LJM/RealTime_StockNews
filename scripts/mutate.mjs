@@ -349,6 +349,11 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 139차 — 개장 전 지수 수급은 지난 장 확정치 · 끝이 '…강세…3.01%'인 지난 기사는 그날 거래 말 ----------
+  ["[139 개장 전 수급] 지난 장 값 안 씀", F, "const flow = idx?.marketStatus === 'PREOPEN' && noFlow(flow0) && !noFlow(prevBrief?.flow) ? prevBrief.flow : flow0;", "const flow = flow0;"],
+  ["[139 개장 전 수급] 숫자 있어도 지난 값", F, "idx?.marketStatus === 'PREOPEN' && noFlow(flow0) && !noFlow(prevBrief?.flow)", "idx?.marketStatus === 'PREOPEN' && !noFlow(prevBrief?.flow)"],
+  ["[139 끝 등락률] 지난 기사 안 봄(봇)", S, "|(?:강세|약세|상승|하락|급등|급락|반등)\\s*…\\s*[+-]?\\d+(?:\\.\\d+)?%\\s*$/i;", "/i;"],
+  ["[139 끝 등락률] 지난 기사 안 봄(화면)", A, "|(?:강세|약세|상승|하락|급등|급락|반등)\\s*…\\s*[+-]?\\d+(?:\\.\\d+)?%\\s*$/i;", "/i;"],
   // ---------- 138차 — 지난 날의 약한 글(나열·전망·물음·칼럼·추천 꼭지·매매 정리)은 오늘 이유 아님 · 리포트 요약은 그대로 ----------
   ["[138 지난 약한 글] 막지 않음(봇)", S, "|| (weakTitle(it.title) && !REPORT_RE.test(it.title))))", "))"],
   ["[138 지난 약한 글] 막지 않음(화면)", A, "|| (weakTitle(it.title) && !REPORT_RE.test(it.title))))", "))"],
@@ -883,7 +888,7 @@ const MUTANTS = [
   ["[이유] 방향 모르는 지난 기사도(봇)", S, "(PAST_MOVE_RE.test(it.title) || dir(it) !== s //", "(PAST_MOVE_RE.test(it.title) //"],
   ["[이유] 방향 모르는 지난 기사도(화면)", A, "(PAST_MOVE_RE.test(it.title) || dir(it) !== s //", "(PAST_MOVE_RE.test(it.title) //"],
   ["[이유] 그날 시세 기사도 뺌(봇)", S, "ymd(it.pubMs) < day && (PAST_MOVE_RE", "ymd(it.pubMs) <= day && (PAST_MOVE_RE"],
-  ["[이유] 지난 시세 기사 영어 놓침(봇)", S, R`|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%/i;`, '/i;'],
+  ["[이유] 지난 시세 기사 영어 놓침(봇)", S, "|\\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\\s+(?:by\\s+)?[\\d.]+%|(?:강세|약세|상승", "|(?:강세|약세|상승"],
   ["[이유] 지난 시세 기사 '%대' 놓침(봇)", S, R`|\d+(?:\.\d+)?%\s?대?\s?(?:상승`, R`|\d+(?:\.\d+)?%\s?(?:상승`],
   ["[이유] 장중 N원 내린 시세 안내 놓침(봇)", S, R`  /주가,?\s*(?:\d{1,2}월\s*\d{1,2}일\s*)?(?:장중|장\s?초반|장\s?마감|오전|오후)?\s*[\d,.]+원\s*(?:내린|오른)\s*[\d,.]+원\s*(?:기록|마감|거래|형성)?$/,`, R``],
   // ---------- 96차 — 진단 끝 방향 ----------

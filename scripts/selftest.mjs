@@ -200,7 +200,7 @@ function routes({ krPct = { '005930': 4.2, '000660': 0.3 }, krAt = null, krExtra
     return json(/interval=5m/.test(u) ? { chart: { result: [{ meta: {}, timestamp: [], indicators: { quote: [{ close: [] }] } }] } } : yahooChart(sym, usPct[sym]));
   }, gemini = () => json(geminiOk),
   corpZip = () => new Response(makeZip([['CORPCODE.xml', corpXml()]])), dartRows = DART_ROWS,
-  dartList: listFn = (corp) => json(dartList(corp, dartRows[corp] || [])), dartDocs = {},
+  dartList: listFn = (corp) => json(dartList(corp, dartRows[corp] || [])), dartDocs = {}, idxTrend = trendIndex,
   nasdaq = (kind, sym) => (sym !== 'AAPL' ? text('not found', 404) : json(kind === 'earn' ? NASDAQ_EARN : NASDAQ_DIV)) } = {}) {
   return [
     { re: /opendart\.fss\.or\.kr\/api\/document\.xml\?/, fn: (m, u) => { const no = new URL(u).searchParams.get('rcept_no'), d = dartDocs[no];
@@ -211,7 +211,7 @@ function routes({ krPct = { '005930': 4.2, '000660': 0.3 }, krAt = null, krExtra
     { re: /polling\.finance\.naver\.com\/api\/realtime\/domestic\/stock\/(\d{6})/, fn: (m) => json(naverStock(m[1], krPct[m[1]] ?? 0.5, krStatus, krAt, krExtra[m[1]])) },
     { re: /polling\.finance\.naver\.com\/api\/realtime\/domestic\/index\/(KOSPI|KOSDAQ)/, fn: () => json(naverIndex(idxPct, idxStatus)) },
     { re: /m\.stock\.naver\.com\/api\/stock\/(\d{6})\/trend/, fn: () => json(trendStock) },
-    { re: /m\.stock\.naver\.com\/api\/index\/(KOSPI|KOSDAQ)\/trend/, fn: () => json(trendIndex) },
+    { re: /m\.stock\.naver\.com\/api\/index\/(KOSPI|KOSDAQ)\/trend/, fn: () => json(idxTrend) },
     { re: /query1\.finance\.yahoo\.com\/v8\/finance\/chart\/([^?]+)/, fn: yahoo },
     { re: /news\.google\.com\/rss\/search/, fn: news },
     { re: /generativelanguage\.googleapis\.com\/v1beta\/models\/([^:]+):generateContent/, fn: (m) => gemini(decodeURIComponent(m[1])) },
@@ -4531,6 +4531,34 @@ await test("이유(138차): 지난 날의 약한 글(나열·전망·물음·칼
     const today = it('AI 데이터센터 전력망 투자 확대…LS ELECTRIC·HD현대일렉트릭 노려라', '2026-12-02T08:00:00+09:00');
     assert.equal(g([today], 7.15, '20261202', kst, ['LS ELECTRIC'])?.title, today.title, who + ': 오늘 약한 글은 그대로');
   }
+});
+await test("지수 수급(139차): 개장 전(동시호가)엔 오늘 수급이 아직 0이라 지난 장 확정치를 그대로('12/3 기준') · 개장 전이어도 숫자가 있으면 오늘 값 · 장중엔 오늘 값 · 지난 값이 없으면 받은 그대로", async () => {
+  const root = workspace();
+  const PRE = T('2026-10-15T23:40:00Z'); // 10/16(금) 08:40 KST — 동시호가
+  const zeros = { bizdate: '20261016', personalValue: '0', foreignValue: '0', institutionalValue: '0' };
+  const flow = (r) => read(r, 'market.json').briefs[0].flow;
+  await pipeline(root, {}); // 10/15 장중 — 외국인 -800억
+  assert.equal(flow(root).date, '20261015');
+  await pipeline(root, { idxStatus: 'PREOPEN', idxTrend: zeros }, PRE);
+  assert.deepEqual(flow(root), { date: '20261015', personal: 1000, foreign: -800, institution: -200 }, '개장 전 — 지난 장 확정치');
+  await pipeline(root, { idxStatus: 'PREOPEN', idxTrend: zeros }, PRE + 10 * MIN);
+  assert.equal(flow(root).date, '20261015', '다음 회차에도 그대로');
+  await pipeline(root, { idxStatus: 'PREOPEN', idxTrend: { bizdate: '20261016', personalValue: '+5', foreignValue: '-3', institutionalValue: '-2' } }, PRE + 15 * MIN);
+  assert.equal(flow(root).date, '20261016', '개장 전이어도 숫자가 있으면 오늘 값');
+  await pipeline(root, { idxTrend: { bizdate: '20261016', personalValue: '+50', foreignValue: '-30', institutionalValue: '-20' } }, T('2026-10-16T00:10:00Z'));
+  assert.deepEqual(flow(root), { date: '20261016', personal: 50, foreign: -30, institution: -20 }, '장중엔 오늘 값');
+  const r2 = workspace();
+  await pipeline(r2, { idxStatus: 'PREOPEN', idxTrend: zeros }, PRE);
+  assert.deepEqual(flow(r2), { date: '20261016', personal: 0, foreign: 0, institution: 0 }, '지난 값이 없으면 받은 그대로');
+  // 지난 날 '…강세…3.01%' 자동 기사는 오늘 이유 아님(실제 12/3 로보티즈 +2.03%) · 그날 기사면 그대로 · 화면 = 봇
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const PAST_MOVE_RE = (\/.+\/i);/)[1], String(src.PAST_MOVE_RE), '화면 = 봇');
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = { title: '로보티즈, 증권사 목표가 상향에 강세…3.01%', pubMs: T('2026-12-02T09:37:00+09:00'), sentiment: { label: '호재', tone: 'pos' } };
+  assert.equal(src.pickReasonNews([it], 2.03, '20261203', kst, ['로보티즈']), null, '지난 날 기사');
+  assert.equal(src.pickReasonNews([it], 3.01, '20261202', kst, ['로보티즈'])?.title, it.title, '그날 기사는 그대로');
+  assert.equal(src.PAST_MOVE_RE.test("삼성E&A 'AI와 모듈러가 체급이 다른 EPC를 만들다' 증권사 발표에 강세…4.87%"), true);
+  assert.equal(src.PAST_MOVE_RE.test('로보티즈, 증권사 목표가 상향…협동로봇 수주 기대'), false);
 });
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
