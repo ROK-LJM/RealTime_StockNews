@@ -4560,6 +4560,22 @@ await test("지수 수급(139차): 개장 전(동시호가)엔 오늘 수급이 
   assert.equal(src.PAST_MOVE_RE.test("삼성E&A 'AI와 모듈러가 체급이 다른 EPC를 만들다' 증권사 발표에 강세…4.87%"), true);
   assert.equal(src.PAST_MOVE_RE.test('로보티즈, 증권사 목표가 상향…협동로봇 수주 기대'), false);
 });
+await test("시세 안내(140차): '3.25퍼센트'는 '3.25%'처럼('…565,000원 3.25퍼센트 하락'·'…12월 3일 장중 1,015,000원 2.01퍼센트 상승') · '7거래일째'도 시세 말 · 원인·매매 말이 섞이면 아님 · 지난 '…퍼센트 상승' 기사는 그날 거래 말 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ priceOnly })`, {});
+  // 실제 12/4 09:02 화면(레인보우로보틱스 -3.86%·파수AI +13.50%의 이유)·10/20~12/4 제목
+  for (const [t, p] of [
+    ['레인보우로보틱스 주가, 565,000원 3.25퍼센트 하락', true], ['삼성전기 주가, 12월 3일 장중 1,015,000원 2.01퍼센트 상승', true],
+    ['한미반도체 주가, 12월 3일 애프터마켓 182,700원 3.51퍼센트 상승', true], ['파수AI, 3일 8520원 마감…7거래일째 상승', true],
+    ['[종목 브리핑] LIG디펜스앤에어로스페이스 6거래일째 상승', true],
+    ['LIG D&A, 방사청 추가 제재에 9.78% 급락…5거래일째 내리막', false], ['HD현대중공업 3일 4.21% 상승 마감…외국인은 3거래일째 매도', false],
+    ['삼성전자·SK하이닉스 나란히 4거래일째 상승', false], ['삼성전기, 엔비디아 기판 공급에 3퍼센트 넘게 올라…AI 수요 기대', false],
+  ]) { assert.equal(src.priceOnly(t), p, '봇: ' + t); assert.equal(f.priceOnly(t), p, '화면: ' + t); }
+  assert.equal(appJs.match(/const PAST_MOVE_RE = (\/.+\/i);/)[1], String(src.PAST_MOVE_RE), '화면 = 봇');
+  assert.equal(src.PAST_MOVE_RE.test('삼성전기 2.01퍼센트 상승…엔비디아 협력 기대'), true, '지난 날 퍼센트 기사');
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');

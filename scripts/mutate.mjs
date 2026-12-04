@@ -181,7 +181,7 @@ const MUTANTS = [
   ['[AI] 시세에 AI 끔 표시 안 함', F, 'for (const q of quotes) if (aiOff.has(q.code)) q.ai = false;', ''],
   ['[AI] 왜 움직였나에 꺼 둔 종목 AI 진단', A, 'if (q.ai !== false && a && a.headline && aiFresh(q, a))', 'if (a && a.headline && aiFresh(q, a))'],
   ["[이유] 물음표 제목 맨 뒤 안 함", S, "|\\s:\\s)|\\?\\s*$|^\\[", "|\\s:\\s)|^\\["],
-  ["[이유] 제목 꼬리 안 뗌", S, ".replace(/\\s:\\s\\S{1,10}$/, '');", ";"],
+  ["[이유] 제목 꼬리 안 뗌", S, ".replace(/\\s:\\s\\S{1,10}$/, '').replace(/(\\d)\\s?퍼센트포인트/g", ".replace(/(\\d)\\s?퍼센트포인트/g"],
   ["[시세틀] [특징주] 장중 X%대 못 읽음", S, "/^(?:\\[특징주\\]\\s*)?(?:[A-Za-z][A-Za-z0-9&.\\-]*\\s)?[^\\s,…·]+,?\\s(?:(?:뚜렷한", "/^(?:[A-Za-z][A-Za-z0-9&.\\-]*\\s)?[^\\s,…·]+,?\\s(?:(?:뚜렷한"],
   ["[시세틀] 보이며·원선 못 읽음", S, "(?:하며|\\s*보이며)?…?\\s*[\\d만,.]+원선?", "(?:하며)?…?\\s*[\\d만,.]+원"],
   ["[시세틀] 날짜 앞 시세 틀 없음", S, "  /^\\d{1,2}일\\s*[^\\s,…·]+(?:\\s[^\\s,…·]+)?\\s*[\\d,]+원\\s*[\\d.]+%\\s*(?:내려|올라)/,", ""],
@@ -349,6 +349,13 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 140차 — '퍼센트'는 '%'처럼 · 'N거래일째'도 시세 말 · 지난 '…퍼센트 상승' 기사는 그날 거래 말 ----------
+  ["[140 퍼센트] %로 안 봄(봇)", S, ".replace(/(\\d)\\s?퍼센트포인트/g, '$1%p').replace(/(\\d)\\s?퍼센트/g, '$1%');", ";"],
+  ["[140 퍼센트] %로 안 봄(화면)", A, ".replace(/(\\d)\\s?퍼센트포인트/g, '$1%p').replace(/(\\d)\\s?퍼센트/g, '$1%');", ";"],
+  ["[140 거래일째] 시세 말 아님(봇)", S, "|만?주|거래일째|일째)?", "|만?주)?"],
+  ["[140 거래일째] 시세 말 아님(화면)", A, "|만?주|거래일째|일째)?", "|만?주)?"],
+  ["[140 퍼센트] 지난 기사 퍼센트 놓침(봇)", S, "\\d+(?:\\.\\d+)?(?:%|퍼센트)\\s?대?", "\\d+(?:\\.\\d+)?%\\s?대?"],
+  ["[140 퍼센트] 지난 기사 퍼센트 놓침(화면)", A, "\\d+(?:\\.\\d+)?(?:%|퍼센트)\\s?대?", "\\d+(?:\\.\\d+)?%\\s?대?"],
   // ---------- 139차 — 개장 전 지수 수급은 지난 장 확정치 · 끝이 '…강세…3.01%'인 지난 기사는 그날 거래 말 ----------
   ["[139 개장 전 수급] 지난 장 값 안 씀", F, "const flow = idx?.marketStatus === 'PREOPEN' && noFlow(flow0) && !noFlow(prevBrief?.flow) ? prevBrief.flow : flow0;", "const flow = flow0;"],
   ["[139 개장 전 수급] 숫자 있어도 지난 값", F, "idx?.marketStatus === 'PREOPEN' && noFlow(flow0) && !noFlow(prevBrief?.flow)", "idx?.marketStatus === 'PREOPEN' && !noFlow(prevBrief?.flow)"],
@@ -889,7 +896,7 @@ const MUTANTS = [
   ["[이유] 방향 모르는 지난 기사도(화면)", A, "(PAST_MOVE_RE.test(it.title) || dir(it) !== s //", "(PAST_MOVE_RE.test(it.title) //"],
   ["[이유] 그날 시세 기사도 뺌(봇)", S, "ymd(it.pubMs) < day && (PAST_MOVE_RE", "ymd(it.pubMs) <= day && (PAST_MOVE_RE"],
   ["[이유] 지난 시세 기사 영어 놓침(봇)", S, "|\\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\\s+(?:by\\s+)?[\\d.]+%|(?:강세|약세|상승", "|(?:강세|약세|상승"],
-  ["[이유] 지난 시세 기사 '%대' 놓침(봇)", S, R`|\d+(?:\.\d+)?%\s?대?\s?(?:상승`, R`|\d+(?:\.\d+)?%\s?(?:상승`],
+  ["[이유] 지난 시세 기사 '%대' 놓침(봇)", S, "|\\d+(?:\\.\\d+)?(?:%|퍼센트)\\s?대?\\s?(?:상승", "|\\d+(?:\\.\\d+)?(?:%|퍼센트)\\s?(?:상승"],
   ["[이유] 장중 N원 내린 시세 안내 놓침(봇)", S, R`  /주가,?\s*(?:\d{1,2}월\s*\d{1,2}일\s*)?(?:장중|장\s?초반|장\s?마감|오전|오후)?\s*[\d,.]+원\s*(?:내린|오른)\s*[\d,.]+원\s*(?:기록|마감|거래|형성)?$/,`, R``],
   // ---------- 96차 — 진단 끝 방향 ----------
   ["[진단 방향] 종합분석 반대도 저장", F, "if (a && againstMove(a.headline, q.changePct)) { console.log(`    종합분석 버림(${it.code} ${q.changePct}% — 방향 반대): ${a.headline}`); a = null; }", ""],
