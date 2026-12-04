@@ -1370,9 +1370,14 @@ export function themeSince(now, closedKR = '') {
 // 장 마감 뒤 새 소식이라 아님, 다른 회사의 움직임('SK하이닉스·삼성전자, 마이크론 7% 급등에…'·'인텔 주가 20% 폭락…삼성전자·SK하이닉스까지')도 아님.
 // '장 전'은 장 시작 전 거래('개장 전'·'장전 NXT') — '시장 전반'·'상장 전(11/19 '…앤트로픽 상장 전 차익실현')'·'상장 전격'·'성장 전망'·'장 전략'은 아님
 const THEME_AFTER_RE = /시간외|애프터\s?마켓|프리\s?마켓|넥스트레이드|NXT|(?<![시상])장\s?전(?![망략환])|장외|ADR/i;
+// '[단독]'은 그 매체가 처음 알린 새 소식이라 되짚기로 안 본다(149차 — 11/19 09:18 '[단독] 美 대형 로펌, SK하이닉스 주가 급락 '집단소송' 조사 착수…'는 지난 급락을
+// 배경으로 적었을 뿐). 원 단위 가격·상한가·하한가가 든 것('[단독] 휴림로봇 5720원 상한가 직행 - 로봇 모멘텀과 수급 폭발 집중 분석')은 시세 글이라 그대로 본다
+export const EXCL_RE = /\[단독\]/;
+const EXCL_PRICE_RE = /\d[\d,.]*\s*(?:만\s*)?(?:\d[\d,.]*\s*)?원|[상하]한가/;
 export function themeRecap(title, krItems) {
   const t = String(title ?? '');
   if (!Array.isArray(krItems) || !krItems.length || THEME_AFTER_RE.test(t)) return false;
+  if (EXCL_RE.test(t) && !EXCL_PRICE_RE.test(t)) return false;
   if (/\[(?:ET)?특징주\]|\[마감분석\]/.test(t)) return true;
   for (const it of krItems) for (const n of new Set([it.name, krBaseName(it.name, it.code), ...(NEWS_ALIAS[it.code] || [])].filter(Boolean)))
     for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) {
@@ -1391,6 +1396,10 @@ const inKrRegular = (ms) => { const d = new Date(ms + 9 * 3600e3), w = d.getUTCD
 // (실적·계약·증자·사채·자사주·배당·M&A·해명·위험·주요사항 — key)를 '[공시] 회사 제목'으로, 링크는 DART 원문. 정정·첨부·결과보고서·자회사 공시(MINOR_DISC_RE)와
 // 처음 본 시각을 모르는 공시는 뺀다. 같은 무게(관련 종목 수)면 기사보다 앞에(밤사이 영어 해설 글이 많아도 90건에서 밀리지 않게). 11/16~12/4 내 종목 주요 공시 58건 중 36건이 장 마감 뒤(15:30~24시)에 처음 보였다(11/23 15:46 한화솔루션 '주요사항보고서(회사합병결정)'·
 // 11/25 17:31 삼성전기 '주식소각결정'·11/26 16:31 '전환사채권발행결정'·12/1 16:16 현대차 '영업(잠정)실적'·16:46 SK하이닉스 '조회공시요구…답변(부인)')
+// 먼저 알린 소식(149차, 12/4 사용자 요청 '남들은 빠르게 확인 못 하는 소식') — 회사가 직접 낸 공시(148차)와 '[단독]' 기사는 같은 무게(관련 종목 수)면 다른 기사보다 앞에.
+// 11/16~12/4 내 종목 '[단독]' 20건 중 큰 소식에 묶인 건 12/2 06:00 '…한화솔루션, 수소탱크 사업 손뗀다' 1건(11/19 16:30 '…효성중공업, 中 공장 연산 250대로'·
+// 11/29 '…한화에어로, 스페인 K9 계약액 공개 3개월 더 연기…발주 취소 소송'·12/3 05:00 '…LIG D&A 최대 1600억 제재 해 넘길 듯'은 빠졌다)
+const firstHand = (h) => h.src === 'DART' || EXCL_RE.test(h.t);
 export function themeHeads(items, news, now, since = now - 48 * 3600e3, disc = null) {
   const by = new Map(), kr = new Map((items || []).filter((it) => it && it.market === 'KR').map((it) => [it.code, it]));
   for (const it of items || []) {
@@ -1414,7 +1423,7 @@ export function themeHeads(items, news, now, since = now - 48 * 3600e3, disc = n
   const keyed = (items || []).map((it) => [it, newsKeys(it)]);
   for (const h of by.values()) for (const [it, keys] of keyed) if (!h.codes.includes(it.code) && themeMentions(h.t, it, keys)) { h.codes.push(it.code); h.names.push(it.name || it.code); }
   return [...by.values()].filter((h) => inKrRegular(h.ms) || !themeRecap(h.t, h.codes.map((c) => kr.get(c)).filter(Boolean)))
-    .sort((a, b) => b.codes.length - a.codes.length || (b.src === 'DART') - (a.src === 'DART') || weakTitle(a.t) - weakTitle(b.t) || b.ms - a.ms).slice(0, THEME_HEADS);
+    .sort((a, b) => b.codes.length - a.codes.length || firstHand(b) - firstHand(a) || weakTitle(a.t) - weakTitle(b.t) || b.ms - a.ms).slice(0, THEME_HEADS);
 }
 // 국내 종목의 영어 이름(94차 — 큰 소식 관련 종목) — 검색 목록(stocklist.json)엔 국내 영문명이 없어 지금 보유 종목 중 영어 기사에 나올 만한 것만 적었다
 // (새로 넣은 국내 종목은 한글 이름·별칭으로만 찾는다). 'Samsung' 혼자는 삼성전자 — 계열사 이름이 이어지면(Samsung SDI·Electro-Mechanics·E&A·Biologics…) 아님.
@@ -1444,6 +1453,7 @@ export async function aiThemes(heads, now = Date.now(), ahead = 0, since = null)
     `너는 증시 뉴스 편집자다(답은 한국어로). 아래는 내 보유 종목들의 최근 기사 제목이다 — 앞 괄호는 그 기사가 걸린 내 종목, 뒤 [월/일 시:분]은 기사 시각(한국).\n` +
     (Number.isFinite(since) ? `모두 지난 국내 장 마감(${mdOf(ymdIn(since, 'Asia/Seoul'))} ${hmKst(since)}) 뒤에 나온 기사다 — 그 뒤 새로 일어난 일(미국 장·해외 발표·장 마감 뒤 공시·실적·밤사이 소식)을 묶고, 지난 국내 장에서 이미 주가가 움직인 일을 되짚는 글은 빼라.\n` : '') +
     (heads.some((h) => h && h.src === 'DART') ? `'[공시]'로 시작하는 줄은 그 회사가 직접 낸 공시(DART) 제목이다 — 실적·계약·증자·합병·자사주·조회공시 답변처럼 큰 일이면 같은 일을 다룬 기사와 함께 묶어라.\n` : '') +
+    (heads.some((h) => h && EXCL_RE.test(h.t)) ? `'[단독]'이 붙은 기사는 그 매체가 처음 알린 소식(다른 곳엔 아직 잘 안 알려짐)이다 — 실적·계약·수주·투자·매각·소송·제재·규제처럼 주가에 큰 일이면 한 건뿐이어도 소식으로 묶고, 인사·노사·채용·임원 개인 매매처럼 작은 일은 빼라.\n` : '') +
     `여러 종목에 함께 걸린 이슈, 또는 한 종목이라도 큰 일(상장·인수합병·실적 발표·경영진 교체·규제·조사·대형 계약)을 최대 ${THEME_MAX}개 '큰 소식'으로 묶어라.\n` +
     // 87차 — 11/18 첫 큰 소식의 '엔비디아 호실적'이 엔비디아 기사만 골라 관련 종목이 엔비디아 하나였다(같은 목록에 '삼전닉스 엔비디아 실적 호조에도 희비'·
     // 'SK하이닉스, 엔비디아 호실적에 5%대 급등'·'TSM Stock Trending After Nvidia Posts Strong Q3 Results'가 있었다) — 다른 종목 기사도 refs에 넣게 한다

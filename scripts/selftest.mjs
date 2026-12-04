@@ -4220,6 +4220,41 @@ await test("큰 소식 공시(148차, 12/4 사용자 요청 — 남들은 빠르
     assert.equal(read(r, 'disclosures.json')['005930'].items[0].seen, at, '다음 회차에도 처음 본 시각 그대로');
   });
 });
+await test("큰 소식 단독(149차, 12/4 사용자 요청 — 남들은 빠르게 확인 못 하는 소식): '[단독]' 기사는 같은 무게면 공시와 함께 앞에(밤사이 기사가 90건 넘어도 안 밀림) · 장 마감 뒤에 나와도 지난 장 되짚기로 안 봄(원 단위 가격·상한가·하한가가 든 시세 글은 그대로) · AI에 '[단독]' 설명(큰 일이면 한 건이어도 · 작은 일은 빼라)", async () => {
+  src.resetState(); src.setAiBudget(null);
+  const kst = (s) => T(s + '+09:00'), K = (code, name) => ({ code, name, market: 'KR' });
+  // ① 되짚기 — 11/16~12/4 실제 '[단독]' 제목(가격 꼴 2개는 그 제목에서 한 군데만 남긴 것)
+  const hy = [K('000660', 'SK하이닉스')], hu = [K('090710', '휴림로봇')];
+  assert.equal(src.themeRecap("[단독] 美 대형 로펌, SK하이닉스 주가 급락 '집단소송' 조사 착수…투자자 손실 보상 추진", hy), false, '단독은 새 소식');
+  assert.equal(src.themeRecap("美 대형 로펌, SK하이닉스 주가 급락 '집단소송' 조사 착수…투자자 손실 보상 추진", hy), true, '단독이 없으면 예전처럼 되짚기');
+  assert.deepEqual(['[단독] 휴림로봇 5720원 상한가 직행 - 로봇 모멘텀과 수급 폭발 집중 분석', '[단독] 휴림로봇 5720원 급등 마감 - 로봇 모멘텀과 수급 폭발 집중 분석',
+    '[단독] 휴림로봇 상한가 직행 - 로봇 모멘텀과 수급 폭발 집중 분석', '[단독] 휴림로봇 하한가 직행 - 로봇 모멘텀과 수급 폭발 집중 분석'].map((t) => src.themeRecap(t, hu)),
+    [true, true, true, true], '원 단위 가격·상한가·하한가가 든 단독은 시세 글이라 되짚기');
+  // ② 입력 순서 — 12/3 07:00(기간 12/2 15:30 뒤): 여러 종목 기사 → 단독·공시(새것부터) → 나머지(밤사이 새 기사 95건이어도 단독은 90건 안)
+  const now = kst('2026-12-03T07:00:00'), since = src.themeSince(now);
+  const n = (title, ms) => ({ title, pubMs: ms, link: 'https://news.example.com/' + encodeURIComponent(title), source: '테스트일보' });
+  const both = n('한화에어로스페이스·LIG D&A, 폴란드 방산 협력 확대', kst('2026-12-02T20:00:00'));
+  const items = [K('079550', 'LIG디펜스앤에어로스페이스'), K('012450', '한화에어로스페이스')];
+  const news = { '079550': { ok: true, items: [n('[단독] LIG D&A 최대 1600억 제재 해 넘길 듯…원가조사단 구성', kst('2026-12-03T05:00:00')), both,
+    ...Array.from({ length: 95 }, (_, i) => n(`LIG D&A 해외 방산 소식 ${i + 1}호`, kst('2026-12-03T05:30:00') + i * MIN))] }, '012450': { ok: true, items: [both] } };
+  const disc = { '079550': { ok: true, items: [{ title: '단일판매ㆍ공급계약체결', date: '20261202', no: '20261202000900', tag: '계약', key: true, seen: kst('2026-12-02T17:10:00') }] } };
+  const hm = src.themeHeads(items, news, now, since, disc);
+  assert.deepEqual([hm.length, ...hm.slice(0, 4).map((h) => h.t)], [src.THEME_HEADS, '한화에어로스페이스·LIG D&A, 폴란드 방산 협력 확대', '[단독] LIG D&A 최대 1600억 제재 해 넘길 듯…원가조사단 구성',
+    '[공시] LIG디펜스앤에어로스페이스 단일판매ㆍ공급계약체결', 'LIG D&A 해외 방산 소식 95호'], hm.slice(0, 5).map((h) => h.t).join(' / '));
+  // 장 마감 뒤에 나온 단독도 입력에(되짚기로 안 뺌)
+  const late = src.themeHeads([K('000660', 'SK하이닉스')], { '000660': { ok: true, items: [n("[단독] 美 대형 로펌, SK하이닉스 주가 급락 '집단소송' 조사 착수…투자자 손실 보상 추진", kst('2026-12-02T16:30:00')),
+    n("美 대형 로펌, SK하이닉스 주가 급락 '집단소송' 조사 착수", kst('2026-12-02T16:40:00'))] } }, now, since);
+  assert.deepEqual(late.map((h) => h.t), ["[단독] 美 대형 로펌, SK하이닉스 주가 급락 '집단소송' 조사 착수…투자자 손실 보상 추진"], '단독만 남음(단독이 없는 같은 글은 되짚기로 뺌)');
+  // ③ AI 입력 — 단독이 있으면 설명 · 없으면 그 말 없음
+  const reply = () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [] }) }] } }] });
+  NET.routes = routes({ gemini: reply }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await src.aiThemes(hm.slice(0, 5), now, 0, since);
+  const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
+  assert.ok(prompt.includes("'[단독]'이 붙은 기사는 그 매체가 처음 알린 소식") && prompt.includes('[2] (LIG디펜스앤에어로스페이스) [단독] LIG D&A 최대 1600억 제재 해 넘길 듯…원가조사단 구성 [12/3 05:00]'), prompt.slice(0, 1200));
+  NET.calls = []; NET.bodies = [];
+  await src.aiThemes(hm.slice(3, 8), now, 0, since);
+  assert.ok(!JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text.includes("'[단독]'이 붙은 기사는"), '단독이 없으면 그 말 없음');
+});
 await test('한눈에 칸(79차): 시간외 가격이 있으면 큰 숫자 앞에 "정규장"·칸 아래 띠에 애프터·프리·시간외 등락(방향 색) · 국내 개장 전은 "+0.00%" 대신 "개장 전"(평균·오른/내린 수에서도 뺌) · 장중·체결 전·정지는 그대로', async () => {
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');

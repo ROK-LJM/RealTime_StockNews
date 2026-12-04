@@ -349,6 +349,18 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 149차 — 큰 소식에 '[단독]' 앞세움(그 매체가 처음 알린 소식) ----------
+  ["[149 단독] 같은 무게면 앞 안 함", S, "const firstHand = (h) => h.src === 'DART' || EXCL_RE.test(h.t);", "const firstHand = (h) => h.src === 'DART';"],
+  ["[149 단독] 먼저 알린 소식 앞세움 없음", S, " || firstHand(b) - firstHand(a) || weakTitle", " || weakTitle"],
+  ["[149 단독] 되짚기 예외 없음", S, "  if (EXCL_RE.test(t) && !EXCL_PRICE_RE.test(t)) return false;", ""],
+  ["[149 단독] 가격 든 단독도 예외", S, "if (EXCL_RE.test(t) && !EXCL_PRICE_RE.test(t)) return false;", "if (EXCL_RE.test(t)) return false;"],
+  ["[149 단독] 원 가격 안 봄", S, "const EXCL_PRICE_RE = /\\d[\\d,.]*\\s*(?:만\\s*)?(?:\\d[\\d,.]*\\s*)?원|[상하]한가/;", "const EXCL_PRICE_RE = /[상하]한가/;"],
+  ["[149 단독] 상한가 안 봄", S, "|[상하]한가/;", "|하한가/;"],
+  ["[149 단독] 하한가 안 봄", S, "|[상하]한가/;", "|상한가/;"],
+  ["[149 단독] 단독 꼴 아님", S, "export const EXCL_RE = /\\[단독\\]/;", "export const EXCL_RE = /\\[독점\\]/;"],
+  ["[149 지시] 단독 줄 설명 없음", S, "(heads.some((h) => h && EXCL_RE.test(h.t)) ? ", "(false ? "],
+  ["[149 지시] 단독 없어도 설명", S, "(heads.some((h) => h && EXCL_RE.test(h.t)) ? ", "(true ? "],
+
   // ---------- 148차 — 큰 소식에 장 마감 뒤 주요 공시(DART · 봇이 처음 본 시각) ----------
   ["[148 처음 본 시각] 새 공시도 모름", D, "return !o ? (String(x.date) >= from ? { ...x, seen: now } : x) : ", "return !o ? x : "],
   ["[148 처음 본 시각] 있던 것 시각 안 이음", D, " : Number.isFinite(o.seen) ? { ...x, seen: o.seen } : x;", " : x;"],
@@ -368,8 +380,8 @@ const MUTANTS = [
   ["[148 공시 입력] 회사 이름 없음", S, "const t = `[공시] ${it.name || it.code} ${x.title}`;", "const t = `[공시] ${x.title}`;"],
   ["[148 공시 입력] 공시 꼬리표 없음", S, "const t = `[공시] ${it.name || it.code} ${x.title}`;", "const t = `${it.name || it.code} ${x.title}`;"],
   ["[148 공시 입력] 같은 제목이면 옛것", S, "if (!by.has(t)) by.set(t, { t, codes: [it.code]", "by.set(t, { t, codes: [it.code]"],
-  ["[148 공시 입력] 같은 무게면 기사보다 앞 안 함", S, " || (b.src === 'DART') - (a.src === 'DART') || weakTitle", " || weakTitle"],
-  ["[148 공시 입력] 공시가 여러 종목 기사보다도 앞", S, ".sort((a, b) => b.codes.length - a.codes.length || (b.src === 'DART') - (a.src === 'DART')", ".sort((a, b) => (b.src === 'DART') - (a.src === 'DART') || b.codes.length - a.codes.length"],
+  ["[148 공시 입력] 같은 무게면 기사보다 앞 안 함", S, "const firstHand = (h) => h.src === 'DART' || EXCL_RE.test(h.t);", "const firstHand = (h) => EXCL_RE.test(h.t);"],
+  ["[148 공시 입력] 공시가 여러 종목 기사보다도 앞", S, ".sort((a, b) => b.codes.length - a.codes.length || firstHand(b) - firstHand(a)", ".sort((a, b) => firstHand(b) - firstHand(a) || b.codes.length - a.codes.length"],
   ["[148 지시] 공시 줄 설명 없음", S, "(heads.some((h) => h && h.src === 'DART') ? ", "(false ? "],
   ["[148 지시] 공시 없어도 설명", S, "(heads.some((h) => h && h.src === 'DART') ? ", "(true ? "],
 
@@ -1434,7 +1446,7 @@ const MUTANTS = [
   ["[큰 소식] 원인 아닌 기사도", S, "if (CSR_RE.test(n.title) || priceOnly(n.title)) continue;", "if (priceOnly(n.title)) continue;"],
   ["[큰 소식] 시세 안내 기사도", S, "if (CSR_RE.test(n.title) || priceOnly(n.title)) continue;", "if (CSR_RE.test(n.title)) continue;"],
   ["[큰 소식] 같은 제목 종목 안 모음", S, "if (!h.codes.includes(it.code)) {", "if (!h.codes.length) {"],
-  ["[큰 소식] 여러 종목 먼저 안 함", S, "b.codes.length - a.codes.length || (b.src === 'DART')", "(b.src === 'DART')"],
+  ["[큰 소식] 여러 종목 먼저 안 함", S, "b.codes.length - a.codes.length || firstHand(b)", "firstHand(b)"],
   ["[큰 소식] 배경지식 금지 안 넘김", S, "기사 제목에 있는 사실만으로 써라. ${outsideRule(now)}", "기사 제목에 있는 사실만으로 써라."],
   ["[큰 소식] 엉뚱한 번호도", S, ".filter((n) => n >= 1 && n <= heads.length)", ""],
   ["[큰 소식] 4개 넘게", S, "if (items.length >= THEME_MAX) break;", ""],
