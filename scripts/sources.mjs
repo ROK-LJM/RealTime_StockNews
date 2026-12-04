@@ -863,8 +863,20 @@ export const US_SECTORS = [
   { name: '2차전지', etf: 'LIT', codes: ['373220', '006400'] },
   { name: '방산', etf: 'ITA', codes: ['012450', '079550'] },
   { name: '로봇', etf: 'BOTZ', codes: ['277810', '108490', '056080', '090710'] },
-  { name: '비트코인', etf: 'BTC-USD', codes: [] },
+  { name: '비트코인', etf: 'BTC-USD', sub: '24시간', h24: true, codes: [] },
 ];
+// 비트코인처럼 24시간 거래되는 것은 야후의 '전날 종가'가 그날 0시(UTC — 한국 09시) 값이라 아침엔 몇 시간치 등락만 나온다(142차 — 12/4 09:55 첫 회차에
+// 비트코인 +0.23%, 그날 기사는 '…비트코인 9% 급락') — 1시간 봉으로 지금과 24시간 전 값을 비교한다
+async function change24h(symbol) {
+  const j = await http(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1h&range=2d`, { as: 'json' });
+  const r = j?.chart?.result?.[0], ts = r?.timestamp || [], cl = r?.indicators?.quote?.[0]?.close || [];
+  const pts = ts.map((t, i) => [t * 1000, cl[i]]).filter(([t, c]) => Number.isFinite(t) && Number.isFinite(c) && c > 0);
+  if (pts.length < 2) throw new Error(`1시간 봉 없음: ${symbol}`);
+  const [tl, last] = pts[pts.length - 1];
+  const base = [...pts].reverse().find(([t]) => t <= tl - 24 * 3600e3);
+  if (!base) throw new Error(`24시간 전 값 없음: ${symbol}`);
+  return { changePct: (last / base[1] - 1) * 100, asOf: new Date(tl).toISOString() };
+}
 // 받는 때 — 국내 평일 06:10~10:00(수능일처럼 늦게 여는 날은 그만큼 늦게까지) · 미국 정규장이 끝난(겨울 06:00·여름 05:00) 뒤라 지난 정규장 등락이 굳어 있다
 const KST_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hourCycle: 'h23', weekday: 'short', hour: '2-digit', minute: '2-digit' });
 export function overnightDue(now = Date.now()) {
@@ -876,8 +888,8 @@ export function overnightDue(now = Date.now()) {
 export async function getOvernight(now = Date.now()) {
   const got = await mapLimit(US_SECTORS, 4, async (s) => {
     try {
-      const q = normalize(s.etf, await yahoo(s.etf));
-      return Number.isFinite(q.changePct) ? { name: s.name, etf: s.etf, pct: Math.round(q.changePct * 100) / 100, codes: s.codes, t: Date.parse(q.asOf) } : null;
+      const q = s.h24 ? await change24h(s.etf) : normalize(s.etf, await yahoo(s.etf));
+      return Number.isFinite(q.changePct) ? { name: s.name, etf: s.etf, ...(s.sub ? { sub: s.sub } : {}), pct: Math.round(q.changePct * 100) / 100, codes: s.codes, t: Date.parse(q.asOf) } : null;
     } catch { return null; }
   });
   const sectors = got.filter(Boolean);

@@ -349,6 +349,10 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 142차 — 간밤 미국: 비트코인은 1시간 봉으로 최근 24시간 등락 ----------
+  ["[142 비트코인 24시간] 안 씀", S, "const q = s.h24 ? await change24h(s.etf) : normalize(s.etf, await yahoo(s.etf));", "const q = normalize(s.etf, await yahoo(s.etf));"],
+  ["[142 비트코인 24시간] 24시간 전 아님", S, "find(([t]) => t <= tl - 24 * 3600e3);", "find(([t]) => t <= tl - 3600e3);"],
+  ["[142 비트코인 24시간 화면] 24시간 표시 없음", A, "${s.sub ? ` · ${esc(s.sub)}` : ''}</small>", "</small>"],
   // ---------- 141차 — 간밤 미국(업종 대표 ETF 등락·뉴욕증시 마감 기사, 국내 평일 아침) ----------
   ["[141 간밤 미국] 아침 6:10 전에도 받음", S, "min >= 6 * 60 + 10 && min < 10 * 60 + late;", "min >= 0 && min < 10 * 60 + late;"],
   ["[141 간밤 미국] 10시 넘어도 받음", S, "min >= 6 * 60 + 10 && min < 10 * 60 + late;", "min >= 6 * 60 + 10 && min < 24 * 60;"],

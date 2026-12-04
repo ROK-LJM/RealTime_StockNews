@@ -1238,7 +1238,7 @@ function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
     return l.slice(0, max).map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(held.get(c))}</button>`).join('<span class="dim"> · </span>') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '');
   };
   const show = narrow ? NX_SHOW_NARROW : NX_SHOW, all = !!state.nxAll;
-  const body = rows.map((s, i) => `<tr${i >= show && !all ? ' class="more"' : ''}><td class="sec">${esc(s.name)}<small>${esc(s.etf || '')}</small></td><td class="pc ${dirClass(s.pct)}-c">${Math.abs(s.pct) >= NX_BIG ? `<b>${p1(s.pct)}</b>` : p1(s.pct)}</td><td class="my">${mine(s.codes)}</td></tr>`).join('');
+  const body = rows.map((s, i) => `<tr${i >= show && !all ? ' class="more"' : ''}><td class="sec">${esc(s.name)}<small>${esc(s.etf || '')}${s.sub ? ` · ${esc(s.sub)}` : ''}</small></td><td class="pc ${dirClass(s.pct)}-c">${Math.abs(s.pct) >= NX_BIG ? `<b>${p1(s.pct)}</b>` : p1(s.pct)}</td><td class="my">${mine(s.codes)}</td></tr>`).join('');
   const hidden = all ? 0 : Math.max(0, rows.length - show);
   const more = hidden ? `<button type="button" class="why-more" data-nx="all">${hidden}업종 더 보기<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>` : '';
   const sd = /^\d{8}$/.test(String(nx.session || '')) ? String(nx.session) : '';

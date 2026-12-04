@@ -4582,21 +4582,31 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
     [false, true, true, false, false, true, false], '06:10~10:00 · 토요일 아님 · 수능일 11시까지');
   assert.ok(util.MANIFEST_FILES.includes('overnight.json'), '지문 목록');
   // 봇 — 아침 회차(10/16 금 07:30)
-  const MORN = T('2026-10-15T22:30:00Z'), PCT = { CIBR: 9.6, 'BTC-USD': -13, SOXX: 1.1, GRID: -0.8 };
+  const MORN = T('2026-10-15T22:30:00Z'), PCT = { CIBR: 9.6, 'BTC-USD': 0.23, SOXX: 1.1, GRID: -0.8 };
+  // 비트코인은 1시간 봉으로 24시간 전과 비교(142차) — 야후 '전날 종가'(그날 0시 UTC 값)로는 +0.23%, 24시간 전 100,000 → 지금 87,000이면 -13%
+  const h1 = Math.floor(Date.now() / 1000), BTC1H = { chart: { result: [{ meta: { regularMarketPrice: 87000, chartPreviousClose: 86800, currency: 'USD', shortName: 'BTC-USD' },
+    timestamp: Array.from({ length: 30 }, (_, i) => h1 - (29 - i) * 3600), indicators: { quote: [{ close: Array.from({ length: 30 }, (_, i) => (i <= 5 ? 100000 : 87000)) }] } }] } };
+  const yahooNx = (m, u) => {
+    const sym = decodeURIComponent(m[1]);
+    if (/interval=5m/.test(u)) return json({ chart: { result: [{ meta: {}, timestamp: [], indicators: { quote: [{ close: [] }] } }] } });
+    return json(sym === 'BTC-USD' && /interval=1h/.test(u) ? BTC1H : yahooChart(sym, PCT[sym]));
+  };
   const root = workspace();
-  await pipeline(root, { usPct: PCT }, MORN);
+  await pipeline(root, { usPct: PCT, yahoo: yahooNx }, MORN);
   const nx = read(root, 'overnight.json');
   assert.equal(nx.sectors.length, src.US_SECTORS.length, '업종 모두');
   const cy = nx.sectors.find((s) => s.etf === 'CIBR');
   assert.equal(cy.pct, 9.6);
   assert.deepEqual(cy.codes, ['053800', '042510', '411080', '150900']);
-  assert.equal(nx.sectors.find((s) => s.etf === 'BTC-USD').pct, -13);
+  assert.deepEqual([nx.sectors.find((s) => s.etf === 'BTC-USD').pct, nx.sectors.find((s) => s.etf === 'BTC-USD').sub], [-13, '24시간'], '비트코인은 24시간 등락');
+  assert.equal(nx.sectors.find((s) => s.etf === 'CIBR').sub, undefined);
   assert.ok(/^\d{8}$/.test(nx.session), '미국 날짜');
   assert.ok(nx.news.length >= 1 && nx.news.every((n) => n.t && n.link && n.src && Number.isFinite(n.ms)), "'뉴욕증시 마감' 기사");
   assert.equal(nx.at, MORN);
-  await pipeline(root, { usPct: PCT }, MORN + 10 * MIN);
+  await pipeline(root, { usPct: PCT, yahoo: yahooNx }, MORN + 10 * MIN);
   assert.equal(read(root, 'overnight.json').at, MORN, '내용이 같으면 다시 안 씀');
-  await pipeline(root, { usPct: { ...PCT, CIBR: 9.9 } }, MORN + 20 * MIN);
+  PCT.CIBR = 9.9;
+  await pipeline(root, { usPct: PCT, yahoo: yahooNx }, MORN + 20 * MIN);
   assert.equal(read(root, 'overnight.json').at, MORN + 20 * MIN, '바뀌면 다시 씀');
   const r2 = workspace();
   await pipeline(r2, { usPct: PCT }); // 10/15 12:00 — 아침이 아니면 안 받음
@@ -4613,7 +4623,7 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
   const f = vm.runInNewContext(`${top}${lk}${a}${b}${nxs}; ({ overnightHtml })`, ctx);
   const D = { at: at('2026-12-04T06:40:00'), session: '20261203', sectors: [
     { name: '반도체', etf: 'SOXX', pct: 1.1, codes: ['005930', '000660'] }, { name: '사이버보안', etf: 'CIBR', pct: 9.6, codes: ['053800', '042510', '411080', '150900'] },
-    { name: '비트코인', etf: 'BTC-USD', pct: -13, codes: [] }, { name: '전력망', etf: 'GRID', pct: -0.8, codes: ['010120'] }, { name: '원전', etf: 'NLR', pct: 0.4, codes: ['034020'] },
+    { name: '비트코인', etf: 'BTC-USD', sub: '24시간', pct: -13, codes: [] }, { name: '전력망', etf: 'GRID', pct: -0.8, codes: ['010120'] }, { name: '원전', etf: 'NLR', pct: 0.4, codes: ['034020'] },
     { name: '태양광', etf: 'TAN', pct: 1.6, codes: [] }, { name: '로봇', etf: 'BOTZ', pct: -1.2, codes: [] }],
     news: [{ t: 'AI가 암호체계까지 뚫는다? 뉴욕증시 뒤흔든 보안 위협…안랩·드림시큐리티 주목', link: 'https://news.example.com/x', src: '핀포인트뉴스', ms: at('2026-12-04T06:54:00') }] };
   const h = f.overnightHtml(D, at('2026-12-04T07:30:00'), false);
@@ -4621,6 +4631,7 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
   assert.deepEqual(names, ['비트코인', '사이버보안', '태양광', '로봇', '반도체', '전력망', '원전'], '크게 움직인 순');
   assert.ok(/12\/3\(목\) 마감/.test(h), '미국 날짜·요일');
   assert.ok(h.includes('<b>+9.6%</b>') && h.includes('<b>−13.0%</b>') && !h.includes('<b>+1.6%</b>'), '±3% 넘으면 굵게');
+  assert.ok(h.includes('<small>BTC-USD · 24시간</small>') && h.includes('<small>CIBR</small>'), '비트코인은 24시간이라고');
   assert.ok(h.includes('data-code="053800">안랩') && h.includes('data-code="042510">라온시큐어') && !h.includes('data-code="411080"'), '내 종목은 지금 보유한 것만 · 누르면 카드로');
   assert.equal((h.match(/<tr class="more">/g) || []).length, 2, 'PC 5줄 뒤 더 보기');
   assert.ok(h.includes('data-nx="all">2업종 더 보기'));
