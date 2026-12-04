@@ -849,6 +849,48 @@ export async function getIndexFlow(symbol) {
   } catch { return null; }
 }
 
+// ---------- 간밤 미국(141차) ----------
+// 12/4 사용자 요청 — 간밤 미국에서 어느 업종이 왜 크게 움직였는지 아침에 한눈에(12/3 미국 보안주 급등·비트코인 급락을 대시보드에서 못 봤다: 뉴스를 내 종목 이름으로만
+// 찾아서 내 종목 이름이 없는 미국 소식은 모이지 않았다 — 시안 A '표', 아침 10시까지). 업종 대표 ETF의 지난 미국 정규장 등락(야후 차트 — 미국 시세와 같은 무료 경로)과
+// 국내 매체가 아침에 낸 '뉴욕증시 마감' 정리 기사(구글 뉴스). codes = 그 업종에 드는 내 보유 종목(화면은 지금 보유한 것만 보여 줌) · 오르내림 예측 아님
+export const US_SECTORS = [
+  { name: '사이버보안', etf: 'CIBR', codes: ['053800', '042510', '411080', '150900'] },
+  { name: '반도체', etf: 'SOXX', codes: ['005930', '000660', '042700', '440110', '222800', '353200', '009150'] },
+  { name: '전력망', etf: 'GRID', codes: ['010120', '267260', '298040'] },
+  { name: '원전', etf: 'NLR', codes: ['034020', '000720'] },
+  { name: '태양광', etf: 'TAN', codes: ['009830', '322000', '010060'] },
+  { name: '풍력', etf: 'FAN', codes: ['112610'] },
+  { name: '2차전지', etf: 'LIT', codes: ['373220', '006400'] },
+  { name: '방산', etf: 'ITA', codes: ['012450', '079550'] },
+  { name: '로봇', etf: 'BOTZ', codes: ['277810', '108490', '056080', '090710'] },
+  { name: '비트코인', etf: 'BTC-USD', codes: [] },
+];
+// 받는 때 — 국내 평일 06:10~10:00(수능일처럼 늦게 여는 날은 그만큼 늦게까지) · 미국 정규장이 끝난(겨울 06:00·여름 05:00) 뒤라 지난 정규장 등락이 굳어 있다
+const KST_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hourCycle: 'h23', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+export function overnightDue(now = Date.now()) {
+  const p = Object.fromEntries(KST_DAY.formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+  const min = +p.hour * 60 + +p.minute, late = krHours(now)[0] - 9 * 60;
+  return p.weekday !== 'Sat' && p.weekday !== 'Sun' && min >= 6 * 60 + 10 && min < 10 * 60 + late;
+}
+// { at, session(미국 날짜 YYYYMMDD), sectors: [{ name, etf, pct, codes }], news: [{ t, link, src, ms }] } · 한 업종도 못 받으면 null(직전 파일 유지)
+export async function getOvernight(now = Date.now()) {
+  const got = await mapLimit(US_SECTORS, 4, async (s) => {
+    try {
+      const q = normalize(s.etf, await yahoo(s.etf));
+      return Number.isFinite(q.changePct) ? { name: s.name, etf: s.etf, pct: Math.round(q.changePct * 100) / 100, codes: s.codes, t: Date.parse(q.asOf) } : null;
+    } catch { return null; }
+  });
+  const sectors = got.filter(Boolean);
+  if (!sectors.length) return null;
+  const ts = sectors.filter((s) => s.etf !== 'BTC-USD').map((s) => s.t).filter(Number.isFinite);
+  const session = ts.length ? ymdIn(Math.max(...ts), 'America/New_York') : null;
+  // '뉴욕증시 마감' 정리 기사 — 오늘 05:00(KST) 뒤에 나온 것만(밤사이 장중 기사는 빼고) 최신 3건
+  const d = ymdIn(now, 'Asia/Seoul'), from = Date.parse(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T05:00:00+09:00`);
+  let news = [];
+  try { news = (await googleNews('뉴욕증시 마감', true, 1)).filter((it) => Number.isFinite(it.pubMs) && it.pubMs >= from).slice(0, 3).map((it) => ({ t: it.title, link: it.link, src: it.source, ms: it.pubMs })); } catch { /* 기사 없이 업종만 */ }
+  return { at: now, session, sectors: sectors.map(({ t, ...s }) => s), news };
+}
+
 // ---------- 무료 AI(Gemini) — 핵심 뉴스/종합 분석 판단 ----------
 // GEMINI_API_KEY(저장소 Secret)가 있으면 AI가 핵심을 분석. 없거나 실패하면 null → 헤드라인 폴백.
 // 무료 한도는 모델마다 따로이고 하루 수십 회뿐이라(실측), 주 모델과 대체 모델(GEMINI_FALLBACK_MODELS)을 함께 쓰고

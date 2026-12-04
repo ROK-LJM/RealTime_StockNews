@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeMorning, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, overnightDue, getOvernight, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeMorning, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
 } from './sources.mjs';
@@ -148,6 +148,17 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       write('market.json', market);
     } else console.warn('  ! 지수 데이터 비어 있음 — market.json 유지');
   } catch (e) { console.error('  ✗ 지수 실패 — market.json 유지:', e.message); }
+
+  // 1-2) 간밤 미국(141차) — 국내 평일 아침(06:10~10:00)에만 업종 대표 ETF의 지난 미국 정규장 등락·'뉴욕증시 마감' 기사를 받는다.
+  //      못 받으면 직전 파일 그대로 · 내용이 같으면 다시 쓰지 않는다(화면은 받은 날짜 at으로 오늘 것인지 본다)
+  if (overnightDue(now)) {
+    try {
+      const nx = await getOvernight(now), prevNx = readJson('overnight.json');
+      const body = (x) => x && JSON.stringify({ s: x.session, x: x.sectors, n: x.news });
+      if (!nx) console.warn('  ! 간밤 미국 비어 있음 — overnight.json 유지');
+      else if (!(prevNx && body(prevNx) === body(nx) && ymdIn(prevNx.at, MARKET_TZ.KR) === ymdIn(now, MARKET_TZ.KR))) write('overnight.json', nx);
+    } catch (e) { console.error('  ✗ 간밤 미국 실패 — overnight.json 유지:', e.message); }
+  }
 
   // 2) 보유 종목 시세
   try {

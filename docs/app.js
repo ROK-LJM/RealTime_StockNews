@@ -421,9 +421,9 @@ const isNarrow = () => window.matchMedia('(max-width: 720px)').matches;
 
 // ---------- 보유 종목 ----------
 async function loadQuotes() {
-  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy;
+  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx;
   try {
-    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy] = await Promise.all([
+    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx] = await Promise.all([
       loadData('quotes.json'),
       loadData('news.json').catch(() => ({})),
       loadData('history.json').catch(() => ({})),
@@ -434,6 +434,7 @@ async function loadQuotes() {
       loadData('calendar.json').catch(() => null),
       loadData('themes.json', true).catch(() => null), // 큰 소식(78차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
       loadData('extwhy.json', true).catch(() => null), // 애프터마켓 이유(85차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
+      loadData('overnight.json', true).catch(() => null), // 간밤 미국(141차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
     ]);
   } catch (e) {
     // 자동 새로고침 중 일시적 실패(5xx·오프라인 등)로 이미 그려진 화면을 지우지 않는다.
@@ -452,6 +453,7 @@ async function loadQuotes() {
   if (cal && Array.isArray(cal.events)) state.cal = cal; // 공시 일정 달력 — 못 받으면 직전 값
   if (themes && Array.isArray(themes.items)) state.themes = themes;
   if (extwhy && extwhy.items && typeof extwhy.items === 'object') state.extwhy = extwhy;
+  if (nx && Array.isArray(nx.sectors)) state.overnight = nx;
   state.data = data;
   state.checkedAt = Date.now();
   renderClock(); // 상단 시계 — 확인 시각(새로고침 버튼의 결과는 버튼 아래 알림창, 92차)
@@ -1215,6 +1217,39 @@ function amHtml(groups, ms = Date.now(), narrow = isNarrow()) {
   return `<div class="am"><div class="am-head">아침 흐름 <span class="muted">${t ? `${esc(t)} · ` : ''}${note}</span></div>
     <table class="am-t"><colgroup>${cols}</colgroup><thead><tr><th>종목</th>${head}</tr></thead><tbody>${body}</tbody></table>${more}${foot}</div>`;
 }
+// ---------- 간밤 미국(141차) ----------
+// 12/4 사용자 요청 — 간밤 미국에서 어느 업종이 왜 크게 움직였는지 아침에 한눈에(12/3 미국 보안주 급등·비트코인 급락을 대시보드에서 못 봤다 — 시안 A '표', 아침 10시까지).
+// 봇이 국내 평일 06:10~10:00에 받은 업종 대표 ETF의 지난 미국 정규장 등락(overnight.json)을 크게 움직인 순으로 — ±3% 넘으면 굵게, 내 종목은 그 업종에 드는 지금 보유 종목
+// (누르면 그 카드로), 아래에 '뉴욕증시 마감' 정리 기사. 오늘 받은 것만, 평일 06:00~10:00(늦게 여는 날은 그만큼 늦게까지)에만 '한눈에' 위에 · 오르내림 예측 아님
+const NX_SHOW = 5, NX_SHOW_NARROW = 4, NX_BIG = 3;
+const NX_WD = ['일', '월', '화', '수', '목', '금', '토'];
+const nxWindow = (ms) => { const c = marketClock('Asia/Seoul', ms), late = krHours(ms)[0] - 9 * 60; return !c.weekend && c.min >= 6 * 60 && c.min < 10 * 60 + late; };
+function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
+  if (!nx || !Array.isArray(nx.sectors) || !Number.isFinite(nx.at) || !nxWindow(ms)) return '';
+  if (marketClock('Asia/Seoul', nx.at).day !== marketClock('Asia/Seoul', ms).day) return ''; // 오늘 아침에 받은 것만
+  const rows = nx.sectors.filter((s) => s && s.name && Number.isFinite(s.pct)).sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+  if (!rows.length) return '';
+  const held = new Map(((state.data && state.data.quotes) || []).filter((q) => q && q.code).map((q) => [q.code, q.name || q.code]));
+  const p1 = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
+  const max = narrow ? 3 : 5;
+  const mine = (codes) => {
+    const l = (Array.isArray(codes) ? codes : []).filter((c) => held.has(c));
+    if (!l.length) return '<span class="dim">—</span>';
+    return l.slice(0, max).map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(held.get(c))}</button>`).join('<span class="dim"> · </span>') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '');
+  };
+  const show = narrow ? NX_SHOW_NARROW : NX_SHOW, all = !!state.nxAll;
+  const body = rows.map((s, i) => `<tr${i >= show && !all ? ' class="more"' : ''}><td class="sec">${esc(s.name)}<small>${esc(s.etf || '')}</small></td><td class="pc ${dirClass(s.pct)}-c">${Math.abs(s.pct) >= NX_BIG ? `<b>${p1(s.pct)}</b>` : p1(s.pct)}</td><td class="my">${mine(s.codes)}</td></tr>`).join('');
+  const hidden = all ? 0 : Math.max(0, rows.length - show);
+  const more = hidden ? `<button type="button" class="why-more" data-nx="all">${hidden}업종 더 보기<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>` : '';
+  const sd = /^\d{8}$/.test(String(nx.session || '')) ? String(nx.session) : '';
+  const day = sd ? `${+sd.slice(4, 6)}/${+sd.slice(6, 8)}(${NX_WD[new Date(Date.UTC(+sd.slice(0, 4), +sd.slice(4, 6) - 1, +sd.slice(6, 8))).getUTCDay()]}) 마감 · ` : '';
+  const news = (Array.isArray(nx.news) ? nx.news : []).filter((n) => n && n.t).slice(0, 3)
+    .map((n) => `<li>${extLink(n.link, n.t)} <span class="muted">${esc(srcName(n.src))}${Number.isFinite(n.ms) ? `${n.src ? ' · ' : ''}${esc(newsTime({ pubMs: n.ms }))}` : ''}</span></li>`).join('');
+  return `<div class="nx"><div class="nx-head">간밤 미국 <span class="muted">${day}업종 대표 ETF 등락 · 아침 ${Math.floor(krHours(ms)[0] / 60) + 1}시까지</span></div>
+    <table class="nx-t"><thead><tr><th>업종</th><th class="pc">간밤</th><th>내 종목</th></tr></thead><tbody>${body}</tbody></table>${more}${news ? `
+    <div class="nx-news"><span class="nx-lab">간밤 기사</span><ul>${news}</ul></div>` : ''}
+    <p class="am-note">±${NX_BIG}% 넘게 움직인 업종은 굵게 · 내 종목은 그 업종에 드는 보유 종목(오르내림 예측 아님)</p></div>`;
+}
 function renderBoard(groups, closed, measures) {
   const el = $('#board');
   if (!el) return;
@@ -1246,7 +1281,7 @@ function renderBoard(groups, closed, measures) {
     </button>`;
   }).join('');
   const more = movers.length > show && !state.whyAll ? `<button type="button" class="why-more" data-why="all">${movers.length - show}줄 더 보기<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>` : '';
-  el.innerHTML = `<div class="board-head"><h2 id="boardTitle">오늘 내 종목 한눈에</h2>
+  el.innerHTML = `${overnightHtml(state.overnight)}<div class="board-head"><h2 id="boardTitle">오늘 내 종목 한눈에</h2>
       <span class="board-hint">진한 색일수록 크게 움직임 · 누르면 그 종목 카드로</span></div>${amHtml(groups)}
     <div class="board-mkts">${mkts}</div>
     <div class="why">
@@ -1271,6 +1306,7 @@ function goToCard(code) {
 $('#board')?.addEventListener('click', (e) => {
   if (e.target.closest('[data-why="all"]')) { state.whyAll = true; renderQuotes(); return; }
   if (e.target.closest('[data-am="all"]')) { state.amAll = true; renderQuotes(); return; }
+  if (e.target.closest('[data-nx="all"]')) { state.nxAll = true; renderQuotes(); return; }
   const b = e.target.closest('[data-code]');
   if (b) goToCard(b.dataset.code);
 });

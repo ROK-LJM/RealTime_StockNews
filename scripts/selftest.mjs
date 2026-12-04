@@ -2344,7 +2344,7 @@ await test('개장 전 예상 지수(35차): 08:55 전 값은 어제 종가·0%�
   const m1 = read(r1, 'market.json');
   assert.deepEqual(m1.briefs[0].reason, prevReason, '지난 장 판단 그대로');
   assert.equal(briefCalls(), 0, '예상 지수로 AI 안 부름');
-  assert.equal(NET.calls.filter((u) => /news\.google\.com/.test(decodeURIComponent(u)) && /급락 이유|급등 이유|증시 마감|코스피 장중|코스닥 장중/.test(decodeURIComponent(u))).length, 0, '지수 이유 뉴스도 안 받음');
+  assert.equal(NET.calls.filter((u) => /news\.google\.com/.test(decodeURIComponent(u)) && /급락 이유|급등 이유|증시 마감|코스피 장중|코스닥 장중/.test(decodeURIComponent(u)) && !/뉴욕증시/.test(decodeURIComponent(u))).length, 0, '지수 이유 뉴스도 안 받음(간밤 미국의 뉴욕증시 기사는 따로, 141차)');
   assert.deepEqual([m1.indices.find((i) => i.symbol === '^KS11').changePct, m1.briefs[0].changePct], [0, 0], '08:55 전 예상 지수는 0%');
   const r2 = workspace();
   writeData(r2, 'market.json', seed);
@@ -4575,6 +4575,62 @@ await test("시세 안내(140차): '3.25퍼센트'는 '3.25%'처럼('…565,000�
   ]) { assert.equal(src.priceOnly(t), p, '봇: ' + t); assert.equal(f.priceOnly(t), p, '화면: ' + t); }
   assert.equal(appJs.match(/const PAST_MOVE_RE = (\/.+\/i);/)[1], String(src.PAST_MOVE_RE), '화면 = 봇');
   assert.equal(src.PAST_MOVE_RE.test('삼성전기 2.01퍼센트 상승…엔비디아 협력 기대'), true, '지난 날 퍼센트 기사');
+});
+await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날은 그만큼)에만 업종 대표 ETF 등락·'뉴욕증시 마감' 기사를 받아 overnight.json · 그 밖엔 안 받음 · 내용이 같으면 다시 안 씀 · 지문 목록에 · 화면은 오늘 받은 것만 아침에, 크게 움직인 순 · ±3% 굵게 · 내 종목은 지금 보유한 것만(누르면 카드로) · 5줄 뒤 더 보기 · 기사", async () => {
+  const at = (s) => T(s + '+09:00');
+  assert.deepEqual(['2026-12-04T06:09', '2026-12-04T06:10', '2026-12-04T09:59', '2026-12-04T10:00', '2026-12-05T07:00', '2026-11-19T10:59', '2026-11-19T11:00'].map((s) => src.overnightDue(at(s + ':00'))),
+    [false, true, true, false, false, true, false], '06:10~10:00 · 토요일 아님 · 수능일 11시까지');
+  assert.ok(util.MANIFEST_FILES.includes('overnight.json'), '지문 목록');
+  // 봇 — 아침 회차(10/16 금 07:30)
+  const MORN = T('2026-10-15T22:30:00Z'), PCT = { CIBR: 9.6, 'BTC-USD': -13, SOXX: 1.1, GRID: -0.8 };
+  const root = workspace();
+  await pipeline(root, { usPct: PCT }, MORN);
+  const nx = read(root, 'overnight.json');
+  assert.equal(nx.sectors.length, src.US_SECTORS.length, '업종 모두');
+  const cy = nx.sectors.find((s) => s.etf === 'CIBR');
+  assert.equal(cy.pct, 9.6);
+  assert.deepEqual(cy.codes, ['053800', '042510', '411080', '150900']);
+  assert.equal(nx.sectors.find((s) => s.etf === 'BTC-USD').pct, -13);
+  assert.ok(/^\d{8}$/.test(nx.session), '미국 날짜');
+  assert.ok(nx.news.length >= 1 && nx.news.every((n) => n.t && n.link && n.src && Number.isFinite(n.ms)), "'뉴욕증시 마감' 기사");
+  assert.equal(nx.at, MORN);
+  await pipeline(root, { usPct: PCT }, MORN + 10 * MIN);
+  assert.equal(read(root, 'overnight.json').at, MORN, '내용이 같으면 다시 안 씀');
+  await pipeline(root, { usPct: { ...PCT, CIBR: 9.9 } }, MORN + 20 * MIN);
+  assert.equal(read(root, 'overnight.json').at, MORN + 20 * MIN, '바뀌면 다시 씀');
+  const r2 = workspace();
+  await pipeline(r2, { usPct: PCT }); // 10/15 12:00 — 아침이 아니면 안 받음
+  assert.throws(() => read(r2, 'overnight.json'), '아침이 아니면 파일 없음');
+  // 화면
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const a = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const b = appJs.slice(appJs.indexOf('// ---------- 데이터 지연 경고'), appJs.indexOf('// ---------- 내 종목 한눈에'));
+  const nxs = appJs.slice(appJs.indexOf('// ---------- 간밤 미국(141차)'), appJs.indexOf('function renderBoard('));
+  const lk = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const ctx = { state: { nxAll: false, data: { quotes: [{ code: '053800', name: '안랩' }, { code: '042510', name: '라온시큐어' }, { code: '010120', name: 'LS ELECTRIC' }, { code: '005930', name: '삼성전자' }] } }, lastTimeOf: () => '', location: { href: 'https://rok-ljm.github.io/RealTime_StockNews/' }, URL };
+  const f = vm.runInNewContext(`${top}${lk}${a}${b}${nxs}; ({ overnightHtml })`, ctx);
+  const D = { at: at('2026-12-04T06:40:00'), session: '20261203', sectors: [
+    { name: '반도체', etf: 'SOXX', pct: 1.1, codes: ['005930', '000660'] }, { name: '사이버보안', etf: 'CIBR', pct: 9.6, codes: ['053800', '042510', '411080', '150900'] },
+    { name: '비트코인', etf: 'BTC-USD', pct: -13, codes: [] }, { name: '전력망', etf: 'GRID', pct: -0.8, codes: ['010120'] }, { name: '원전', etf: 'NLR', pct: 0.4, codes: ['034020'] },
+    { name: '태양광', etf: 'TAN', pct: 1.6, codes: [] }, { name: '로봇', etf: 'BOTZ', pct: -1.2, codes: [] }],
+    news: [{ t: 'AI가 암호체계까지 뚫는다? 뉴욕증시 뒤흔든 보안 위협…안랩·드림시큐리티 주목', link: 'https://news.example.com/x', src: '핀포인트뉴스', ms: at('2026-12-04T06:54:00') }] };
+  const h = f.overnightHtml(D, at('2026-12-04T07:30:00'), false);
+  const names = [...h.matchAll(/<td class="sec">([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(names, ['비트코인', '사이버보안', '태양광', '로봇', '반도체', '전력망', '원전'], '크게 움직인 순');
+  assert.ok(/12\/3\(목\) 마감/.test(h), '미국 날짜·요일');
+  assert.ok(h.includes('<b>+9.6%</b>') && h.includes('<b>−13.0%</b>') && !h.includes('<b>+1.6%</b>'), '±3% 넘으면 굵게');
+  assert.ok(h.includes('data-code="053800">안랩') && h.includes('data-code="042510">라온시큐어') && !h.includes('data-code="411080"'), '내 종목은 지금 보유한 것만 · 누르면 카드로');
+  assert.equal((h.match(/<tr class="more">/g) || []).length, 2, 'PC 5줄 뒤 더 보기');
+  assert.ok(h.includes('data-nx="all">2업종 더 보기'));
+  assert.ok(h.includes('href="https://news.example.com/x"') && h.includes('핀포인트뉴스'), '간밤 기사');
+  assert.equal((f.overnightHtml(D, at('2026-12-04T07:30:00'), true).match(/<tr class="more">/g) || []).length, 3, '휴대폰 4줄');
+  ctx.state.nxAll = true;
+  assert.equal((f.overnightHtml(D, at('2026-12-04T07:30:00'), false).match(/<tr class="more">/g) || []).length, 0, '펼침');
+  for (const ms of [at('2026-12-04T05:59:00'), at('2026-12-04T10:00:00'), at('2026-12-05T07:30:00')]) assert.equal(f.overnightHtml(D, ms, false), '', '아침 창 밖·주말엔 없음');
+  assert.equal(f.overnightHtml({ ...D, at: at('2026-12-03T07:00:00') }, at('2026-12-04T07:30:00'), false), '', '오늘 받은 것만');
+  assert.ok(appJs.includes("loadData('overnight.json', true)") && appJs.includes('${overnightHtml(state.overnight)}<div class="board-head">'), '받기·한눈에 위');
 });
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
