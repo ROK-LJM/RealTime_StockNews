@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeMorning, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
 } from './sources.mjs';
@@ -515,14 +515,17 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   //      실패하면 직전 것 그대로(화면은 36시간 넘은 것을 숨김) · 자체 테스트는 기본으로 끔(themes: false — 종목 분석 호출 수 검사가 흔들리지 않게)
   //      평일 아침 07:00~08:59엔 그날 06:00(미국 마감) 전에 묶은 것이면 시간 배분보다 1번 앞당겨(88차 — 밤사이 미국 소식을 국내 장 열기 전에 · 109차) —
   //      애프터마켓 진단이 먼저 앞당겨 썼어도 1번 더(116차, THEME_EARLY_AHEAD 3)
+  //      147차 — 기사는 지난 국내 장 마감 뒤 것만(themeSince · 지난 장을 되짚는 글은 뺌), 아침 07:00~10:00엔 새 기사가 있으면 40분마다(남는 몫이 3번 넘을 때 ·
+  //      08:30~개장 전엔 앞당겨 한 번 — THEME_EARLY_AHEAD 4), 리셋 전 1시간에도 새 기사가 있으면 40분마다. 기사 기간(since)도 적는다(화면은 지금 기간으로 거름)
   if (themes) try {
-    const early = themeMorning(now) ? aiRoom(THEME_EARLY_AHEAD) : 0;
-    if (themeDue(readJson('themes.json'), now, aiRoom(), early)) {
-      const heads = themeHeads(items.map(withEn), news, now); // 미국 종목 영문명도(94차 — 제목에 나온 내 종목을 관련에)
-      const got = await aiThemes(heads, now, aiRoom() >= 2 ? 0 : THEME_EARLY_AHEAD);
+    const prevTh = readJson('themes.json'), since = themeSince(now, readJson('quotes.json')?.closed?.KR || '');
+    const heads = themeHeads(items.map(withEn), news, now, since); // 미국 종목 영문명도(94차 — 제목에 나온 내 종목을 관련에)
+    const early = themeAm(now) ? aiRoom(THEME_EARLY_AHEAD) : 0;
+    if (themeDue(prevTh, now, aiRoom(), early, themeFresh(heads, prevTh), since)) {
+      const got = await aiThemes(heads, now, aiRoom() >= 2 ? 0 : THEME_EARLY_AHEAD, since);
       if (got) {
         // 관련 종목이 많은 소식부터(87차 — 같으면 AI가 고른 순서): 11/18 첫 큰 소식은 한 종목 소식(삼성전기 공급 계약)이 맨 앞이었다
-        write('themes.json', { at: now, model: got.model, items: got.items.map((x) => themeOut(x, heads)).sort((a, b) => b.codes.length - a.codes.length) });
+        write('themes.json', { at: now, since, model: got.model, items: got.items.map((x) => themeOut(x, heads)).sort((a, b) => b.codes.length - a.codes.length) });
         console.log(`  · 큰 소식 ${got.items.length}건(기사 ${heads.length}건에서)`);
       }
     } else {

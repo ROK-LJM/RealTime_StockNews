@@ -1321,31 +1321,76 @@ export async function aiStockBriefs(list, now = Date.now()) {
 // ---------- 큰 소식(78차, 화면 '왜 움직였나' 아래) ----------
 // 11/18 사용자 요청 — '앤트로픽 상장 같은, 내 종목에 도움 되는 큰 정보'. 그 기사는 삼성전자·SK하이닉스·SK텔레콤·아마존·마이크로소프트 카드 뉴스에
 // 흩어져 다른 기사에 묻혔다. 내 종목들의 최근 이틀 기사 제목을 AI가 사건별로 묶고(최대 4개), 관련 종목은 AI가 아니라 고른 기사가 걸린 종목으로 정한다
-export const THEME_MAX = 4, THEME_HEADS = 70, THEME_REFRESH_MS = 3 * 3600e3;
+export const THEME_MAX = 4, THEME_HEADS = 90, THEME_REFRESH_MS = 3 * 3600e3;
 // 아침 큰 소식(88차) — 몫이 2번 넘게 남는 때는 사실상 리셋 전 1시간(한국 16시)뿐이라 하루 한 번, 밤사이 미국 소식(실적 발표 등)은 다음 날 16시에야 묶였다
 // (11/18 첫 큰 소식 16:00). 평일 한국 07:00~08:59(국내 장 열기 전)에 마지막 큰 소식이 그날 06:00(미국 정규장 마감) 전에 묶은 것이면 시간 배분보다 1번 앞당겨 부른다 — 하루 한 번
 // (109차 — 예전엔 12시간 넘었을 때만이라 밤사이(01:35) 묶은 큰 소식은 아침에 다시 묶지 않아, 미국 장 후반·마감 소식(11/24 엔비디아 -5.86%·반도체 급락)이 빠진 채
 // 11/25 국내 급락장(코스피 -5.6%) 내내 '젠슨 황 복귀…훈풍'이 떠 있었다. 미국 서머타임엔 마감이 05:00이라 05~06시에 묶은 것도 한 번 더 묶는다 — 하루 한 번뿐)
 // 앞당김은 애프터마켓 진단 몫(EXT_AHEAD 2번)과 따로 1번 더 — 3번까지(116차 — 11/26 아침 애프터 진단이 06:35·07:45에 앞당긴 몫 2번을 먼저 써서(진단이 큰 소식보다
 // 먼저 돈다) 07시대 사용 15회·배분 몫 14회로 큰 소식은 앞당길 몫이 없었고, 01:56에 묶은 큰 소식이 16:01까지 떠 있었다). 아침 큰 소식은 하루 한 번이라 하루 총량은 그대로
-export const THEME_EARLY_AHEAD = 3, THEME_MORNING_FROM_H = 6;
+// 147차 — 08:30~개장 전에 직전 큰 소식이 08:00 전 것이고 그 뒤 새 기사가 있으면 1번 더 앞당겨 4번까지(국내 아침 소식을 장 열기 전에 — 12/4엔 07:00에 묶은 뒤
+// 16:00까지 다시 묶지 않았다). 앞당긴 만큼은 장중 몫에서 갚는다(그런 날은 장 초반 종목 분석 하나가 9분쯤 늦어진다)
+export const THEME_EARLY_AHEAD = 4, THEME_MORNING_FROM_H = 6;
 export function themeMorning(now) { const d = new Date(now + 9 * 3600e3), h = d.getUTCHours(), w = d.getUTCDay(); return w >= 1 && w <= 5 && h >= 7 && h < 9; }
-// 새로 묶을 때인가 — 직전 것이 없거나 3시간 지났고(시계가 거꾸로 가도 다시), 무료 한도 배분 몫이 2번 넘게 남을 때(1번은 종목 분석에 남긴다).
-// 또는 아침(themeMorning)에 직전 것이 그날 06:00 전 것이고(109차) 1번 앞당긴 몫(early — 호출부가 aiRoom(THEME_EARLY_AHEAD))이 있을 때(88차)
-export function themeDue(prev, now, room, early = 0) {
-  const stale = !prev || !Number.isFinite(prev.at) || now - prev.at >= THEME_REFRESH_MS || now < prev.at;
-  if (stale && room >= 2) return true;
-  const k = now + 9 * 3600e3, usClose = k - (k % 86400e3) + (THEME_MORNING_FROM_H - 9) * 3600e3; // 그날(한국) 06:00
-  const old = !prev || !Number.isFinite(prev.at) || now < prev.at || prev.at < usClose;
-  return old && early >= 1 && themeMorning(now);
+// 아침 새 소식 시간(147차, 12/4 사용자 요청 — 단타라 08~10시에 보이는 큰 소식이 중요한데 07:00에 묶은 것이 16:00까지 그대로였다) — 평일 07:00 ~ 국내 개장 1시간 뒤(평소 10:00)
+export function themeAm(now) { const d = new Date(now + 9 * 3600e3), w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes(); return w >= 1 && w <= 5 && m >= 7 * 60 && m < krHours(now)[0] + 60; }
+// 새 소식으로 다시 묶기(147차) — 직전 것보다 40분 지났고 그 뒤 새 기사(fresh — themeFresh)가 있을 때: 아침 새 소식 시간에 배분 몫이 3번 넘게 남거나(아침 7~9시엔
+// 밤사이 미국 장 몫이 날마다 0~6번 남는다 — 2번은 장 초반 종목 분석에 남김 · 장중엔 종목 분석이 먼저 쓰고 남은 몫) 리셋 전 1시간(몫 무한 — 장 마감 뒤 공시·실적 소식)
+export const THEME_GAP_MS = 40 * 60e3, THEME_SPARE = 3, THEME_PREOPEN_MIN = 8 * 60 + 30;
+// 새로 묶을 때인가 — 직전 것이 없거나 3시간 지났거나 기사 기간(since — themeSince)이 시작되기 전에 묶은 것이고(147차 — 장 마감 뒤 첫 묶음) 무료 한도 배분 몫이
+// 2번 넘게 남을 때(1번은 종목 분석에 남긴다). 또는 아침(themeMorning)에 직전 것이 그날 06:00 전 것이고(109차) 1번 앞당긴 몫(early — 호출부가 aiRoom(THEME_EARLY_AHEAD))이
+// 있을 때(88차). 또는 새 소식(147차, 위) — 08:30~개장 전엔 직전 것이 08:00 전 것이면 몫이 모자라도 앞당겨 한 번
+export function themeDue(prev, now, room, early = 0, fresh = 0, since = -Infinity) {
+  const bad = !prev || !Number.isFinite(prev.at) || now < prev.at; // 없음·형식 다름·시계가 거꾸로
+  if ((bad || now - prev.at >= THEME_REFRESH_MS || prev.at < since) && room >= 2) return true;
+  const k = now + 9 * 3600e3, day0 = k - (k % 86400e3) - 9 * 3600e3, m = (k % 86400e3) / 60e3; // 그날(한국) 0시 · 지금(그날 0시부터 분)
+  if (themeMorning(now) && early >= 1 && (bad || prev.at < day0 + THEME_MORNING_FROM_H * 3600e3)) return true; // 그날 06:00(미국 정규장 마감) 전 것(109차)
+  if (bad || fresh < 1 || now - prev.at < THEME_GAP_MS) return false;
+  if (room === Infinity || (themeAm(now) && room >= THEME_SPARE)) return true;
+  return themeAm(now) && early >= 1 && m >= THEME_PREOPEN_MIN && m < krHours(now)[0] && prev.at < day0 + (THEME_PREOPEN_MIN - 30) * 60e3;
 }
-// 입력 기사 — 종목마다 최근 48시간 기사에서 원인 아닌 기사(CSR)·시세 안내(priceOnly)를 빼고, 같은 제목은 하나로(걸린 종목을 모음).
-// 여러 종목에 걸린 것 먼저, 그다음 최신순으로 THEME_HEADS개까지
-export function themeHeads(items, news, now) {
-  const by = new Map();
+// 직전 큰 소식 뒤에 새로 나온 기사 수(147차) — 약한 글(나열·전망·물음·리포트 요약…)은 세지 않는다
+export const themeFresh = (heads, prev) => (prev && Number.isFinite(prev.at) && Array.isArray(heads) ? heads.filter((h) => h && h.ms > prev.at && !weakTitle(h.t)).length : 0);
+// 큰 소식 기사 기간의 시작(147차, 12/4 사용자 요청 — '이미 다 반영된 과거의 얘기가 그대로 보인다') — 지금 이전의 마지막 국내 정규장 마감(평일 15:30 · 수능일 등은 krHours).
+// 그 뒤 기사만 묶는다: 아침엔 어제 마감 뒤(밤사이 미국 장·해외 소식·마감 뒤 공시), 장중엔 어제 마감 뒤부터 지금까지, 마감 뒤엔 그날 마감 뒤. 예전엔 최근 48시간 기사에
+// 여러 종목 기사 먼저라 12/4 07:00 큰 소식 맨 앞이 12/3 13:19~15:12 장중 기사로 묶은 'AI 데이터센터 전력 및 부품 수요'(그날 이미 오른 일)였다.
+// closedKR: 봇이 확인한 국내 휴장일(quotes.json closed.KR) — 그날은 장이 없었으니 그 앞 평일 마감부터. 화면 themeSince와 같음
+export function themeSince(now, closedKR = '') {
+  for (let k = 0; k < 10; k++) {
+    const d = new Date(now + 9 * 3600e3 - k * 86400e3), w = d.getUTCDay();
+    if (w === 0 || w === 6 || d.toISOString().slice(0, 10) === closedKR) continue;
+    const day0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 9 * 3600e3, close = day0 + krHours(day0 + 12 * 3600e3)[1] * 60e3;
+    if (close <= now) return close;
+  }
+  return now - 48 * 3600e3;
+}
+// 지난 국내 장을 되짚는 글인가(147차) — 국내 종목 이름(별칭) 바로 뒤 10자나 그 이름이 든 구절(…·쉼표·쌍반점까지 — nameDir과 같은 방식, 숫자 속 쉼표는 아님) 안에
+// 그 장의 시세 말(PAST_MOVE_RE — '…13% 급등'·'…59만2000원 마감'·'주가 급등')이 있거나 [특징주]·[마감분석] 꼭지. 시간외·애프터마켓·프리마켓·넥스트레이드·ADR 움직임은
+// 장 마감 뒤 새 소식이라 아님, 다른 회사의 움직임('SK하이닉스·삼성전자, 마이크론 7% 급등에…'·'인텔 주가 20% 폭락…삼성전자·SK하이닉스까지')도 아님.
+// '장 전'은 장 시작 전 거래('개장 전'·'장전 NXT') — '시장 전반'·'상장 전(11/19 '…앤트로픽 상장 전 차익실현')'·'상장 전격'·'성장 전망'·'장 전략'은 아님
+const THEME_AFTER_RE = /시간외|애프터\s?마켓|프리\s?마켓|넥스트레이드|NXT|(?<![시상])장\s?전(?![망략환])|장외|ADR/i;
+export function themeRecap(title, krItems) {
+  const t = String(title ?? '');
+  if (!Array.isArray(krItems) || !krItems.length || THEME_AFTER_RE.test(t)) return false;
+  if (/\[(?:ET)?특징주\]|\[마감분석\]/.test(t)) return true;
+  for (const it of krItems) for (const n of new Set([it.name, krBaseName(it.name, it.code), ...(NEWS_ALIAS[it.code] || [])].filter(Boolean)))
+    for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) {
+      const rest = t.slice(i + n.length), cut = rest.search(/…|\.\.\.|,(?!\d)|;/);
+      if (PAST_MOVE_RE.test(n + rest.slice(0, 10)) || PAST_MOVE_RE.test(n + (cut >= 0 ? rest.slice(0, cut) : rest))) return true;
+    }
+  return false;
+}
+const inKrRegular = (ms) => { const d = new Date(ms + 9 * 3600e3), w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes(), [o, c] = krHours(ms); return w >= 1 && w <= 5 && m >= o && m < c; };
+// 입력 기사 — 종목마다 기사 기간(since — 기본 최근 48시간, 봇은 themeSince) 안의 기사에서 원인 아닌 기사(CSR)·시세 안내(priceOnly)를 빼고, 같은 제목은 하나로(걸린 종목을 모음).
+// 여러 종목에 걸린 것 먼저, 그다음 약한 글(나열·전망·물음·리포트 요약 — weakTitle)은 뒤로, 최신순으로 THEME_HEADS개까지(147차 — 90개: 70개일 땐 12/4 07:00 입력이
+// 밤사이 미국 영어 기사('Prediction: Nvidia Stock…'·'Is SpaceX a Millionaire-Maker Stock…' 같은 해설 포함)로 차서 12/3 16:02 'LG전자, TV 사업 중국에 넘긴다…'가 밀려났다)
+// 국내 정규장 밖(마감 뒤·개장 전·주말)에 나온, 지난 국내 장을 되짚는 글(themeRecap)도 뺀다(147차 — 12/4 07:00 '미국 에너지 인허가 완화법 통과'가 12/3 17:40
+// '…의회 통과…HD현대일렉트릭 20%·효성중공업 13% 급등'·16:50 '…주가 급등…공매도까지 몰렸다'로 묶였다 — 그날 장에서 이미 20% 오른 일). 장중 기사는 AI가 가린다(시세 기사 빼라)
+export function themeHeads(items, news, now, since = now - 48 * 3600e3) {
+  const by = new Map(), kr = new Map((items || []).filter((it) => it && it.market === 'KR').map((it) => [it.code, it]));
   for (const it of items || []) {
     for (const n of (news && news[it.code] && Array.isArray(news[it.code].items) ? news[it.code].items : [])) {
-      if (!n || !n.title || !Number.isFinite(n.pubMs) || now - n.pubMs > 48 * 3600e3 || n.pubMs > now + 3600e3) continue;
+      if (!n || !n.title || !Number.isFinite(n.pubMs) || n.pubMs < since || n.pubMs > now + 3600e3) continue;
       if (CSR_RE.test(n.title) || priceOnly(n.title)) continue;
       const k = String(n.title).replace(/\s+/g, ' ').trim();
       const h = by.get(k) || { t: k, codes: [], names: [], ms: n.pubMs, link: n.link || '', src: n.source || '' };
@@ -1358,7 +1403,8 @@ export function themeHeads(items, news, now) {
   // 관련 기사 판정과 같은 열쇠말(이름·별칭·미국 영문 핵심 이름·티커)에 국내 종목 영어 이름(EN_ALIAS_KR)을 더한다 — 여러 종목 소식이면 순서도 앞으로
   const keyed = (items || []).map((it) => [it, newsKeys(it)]);
   for (const h of by.values()) for (const [it, keys] of keyed) if (!h.codes.includes(it.code) && themeMentions(h.t, it, keys)) { h.codes.push(it.code); h.names.push(it.name || it.code); }
-  return [...by.values()].sort((a, b) => b.codes.length - a.codes.length || b.ms - a.ms).slice(0, THEME_HEADS);
+  return [...by.values()].filter((h) => inKrRegular(h.ms) || !themeRecap(h.t, h.codes.map((c) => kr.get(c)).filter(Boolean)))
+    .sort((a, b) => b.codes.length - a.codes.length || weakTitle(a.t) - weakTitle(b.t) || b.ms - a.ms).slice(0, THEME_HEADS);
 }
 // 국내 종목의 영어 이름(94차 — 큰 소식 관련 종목) — 검색 목록(stocklist.json)엔 국내 영문명이 없어 지금 보유 종목 중 영어 기사에 나올 만한 것만 적었다
 // (새로 넣은 국내 종목은 한글 이름·별칭으로만 찾는다). 'Samsung' 혼자는 삼성전자 — 계열사 이름이 이어지면(Samsung SDI·Electro-Mechanics·E&A·Biologics…) 아님.
@@ -1378,17 +1424,20 @@ export function themeMentions(title, item, keys = newsKeys(item)) {
   return isRelevantNews(title, item, keys) || (item?.market === 'KR' && !!EN_ALIAS_KR[item.code] && EN_ALIAS_KR[item.code].test(String(title ?? '')));
 }
 // AI가 사건별로 묶는다 — 기사가 3건 미만이면 부르지 않음. 반환 { items: [{ title, summary, refs: [기사 번호] }], model } 또는 null
-// ahead: 시간 배분보다 앞당겨 쓸 수 있는 횟수(88차 — 아침 큰 소식만 1, 평소 0)
-export async function aiThemes(heads, now = Date.now(), ahead = 0) {
+// ahead: 시간 배분보다 앞당겨 쓸 수 있는 횟수(88차 — 아침 큰 소식만, 평소 0)
+// since: 기사 기간의 시작(147차 — 지난 국내 장 마감) — 주면 '그 뒤 새로 일어난 일을 묶고 지난 장을 되짚는 글은 빼라'고 알린다. 기사마다 시각도(날짜만이던 것)
+const hmKst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(11, 16);
+export async function aiThemes(heads, now = Date.now(), ahead = 0, since = null) {
   if (!GEMINI_KEY || !Array.isArray(heads) || heads.length < 3) return null;
-  const list = heads.map((h, i) => `[${i + 1}] (${h.names.join('·')}) ${h.t}${Number.isFinite(h.ms) ? ` [${mdOf(ymdIn(h.ms, 'Asia/Seoul'))}]` : ''}`).join('\n');
+  const list = heads.map((h, i) => `[${i + 1}] (${h.names.join('·')}) ${h.t}${Number.isFinite(h.ms) ? ` [${mdOf(ymdIn(h.ms, 'Asia/Seoul'))} ${hmKst(h.ms)}]` : ''}`).join('\n');
   const prompt =
-    `너는 증시 뉴스 편집자다(답은 한국어로). 아래는 내 보유 종목들의 최근 기사 제목이다 — 앞 괄호는 그 기사가 걸린 내 종목, 뒤 [월/일]은 기사 날짜.\n` +
+    `너는 증시 뉴스 편집자다(답은 한국어로). 아래는 내 보유 종목들의 최근 기사 제목이다 — 앞 괄호는 그 기사가 걸린 내 종목, 뒤 [월/일 시:분]은 기사 시각(한국).\n` +
+    (Number.isFinite(since) ? `모두 지난 국내 장 마감(${mdOf(ymdIn(since, 'Asia/Seoul'))} ${hmKst(since)}) 뒤에 나온 기사다 — 그 뒤 새로 일어난 일(미국 장·해외 발표·장 마감 뒤 공시·실적·밤사이 소식)을 묶고, 지난 국내 장에서 이미 주가가 움직인 일을 되짚는 글은 빼라.\n` : '') +
     `여러 종목에 함께 걸린 이슈, 또는 한 종목이라도 큰 일(상장·인수합병·실적 발표·경영진 교체·규제·조사·대형 계약)을 최대 ${THEME_MAX}개 '큰 소식'으로 묶어라.\n` +
     // 87차 — 11/18 첫 큰 소식의 '엔비디아 호실적'이 엔비디아 기사만 골라 관련 종목이 엔비디아 하나였다(같은 목록에 '삼전닉스 엔비디아 실적 호조에도 희비'·
     // 'SK하이닉스, 엔비디아 호실적에 5%대 급등'·'TSM Stock Trending After Nvidia Posts Strong Q3 Results'가 있었다) — 다른 종목 기사도 refs에 넣게 한다
     `같은 사건을 다룬 기사끼리 묶어라 — 다른 내 종목에 걸린 기사도 같은 사건이면 모두 refs에 넣을 것(관련 종목은 고른 기사가 걸린 종목으로 정해진다. 예: 한 회사의 실적 발표면 그 회사 기사와 '○○, △△ 호실적에 급등'처럼 그 소식에 움직인 다른 종목 기사까지). 기사 제목에 있는 사실만으로 써라. ${outsideRule(now)}\n` +
-    `주가 등락만 알리는 시세 기사·주가 전망·목표주가·종목 추천 글로만 된 것은 빼라. 큰 소식이 없으면 빈 목록. 여러 내 종목에 걸친 소식부터, 그다음 중요한 것.\n` +
+    `주가 등락만 알리는 시세 기사·주가 전망·목표주가·종목 추천 글로만 된 것은 빼라. 큰 소식이 없으면 빈 목록. 여러 내 종목에 걸친 소식부터, 그다음 중요한 것 — 같은 무게면 새로 나온 것부터.\n` +
     // 사건만(93차) — 11/18 16:00 '두산에너빌리티 주가가 상승 전환했다'(그날 -5.12% 마감)·11/19 16:00 '삼성전자·SK하이닉스, AI 투자 우려 속 약세'(그때 +0.51%·+3.15%)
     `이름·요약은 사건을 써라 — 주가 등락·주가 수준(급등·급락·강세·약세·상승·하락·○만원선 회복 등)은 쓰지 말 것: 기사를 쓴 때의 주가는 지금과 다를 수 있고, 지금 주가는 화면에 따로 보인다. 주가가 움직였다는 것만 다룬 기사는 큰 소식이 아니다.\n` +
     `반드시 이 JSON만 출력: {"items":[{"title":"큰 소식 이름(20자 내외, 예: '앤트로픽 상장 추진')","summary":"무슨 일이고 내 종목에 어떤 의미인지 한 문장(70자 내외, 기사에 있는 내용만)","refs":[기사 번호]}]}\n\n` +

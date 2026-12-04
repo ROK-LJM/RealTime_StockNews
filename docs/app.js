@@ -1178,9 +1178,33 @@ function extReason(q) {
 }
 // 큰 소식(78차) — 봇이 약 3시간마다 AI로 묶은 내 종목들의 큰 이슈(themes.json). 소식 이름·한 줄 요약·관련 종목(누르면 그 카드로 — '한눈에'의 누르기와 같음)·
 // 기사 링크. 36시간 넘었거나 비었으면 안 보임
+// 147차(12/4 사용자 요청 — '이미 다 반영된 과거의 얘기가 그대로 보인다') — 지난 국내 장 마감(themeSince — 봇과 같음) 앞의 기사는 숨기고 남는 기사가 없는 소식은 뺀다
+// (어제 장중 소식이 오늘 아침까지 남지 않게 · 봇이 못 묶었어도). 머리글에 기간('어제 15:30 장 마감 뒤')
 const THEME_STALE_MS = 36 * 3600e3;
-function themesHtml(th) {
-  const list = th && Array.isArray(th.items) && Number.isFinite(th.at) && Date.now() - th.at < THEME_STALE_MS ? th.items.filter((x) => x && x.title) : [];
+// 큰 소식 기사 기간의 시작 — 지금 이전의 마지막 국내 정규장 마감(평일 · 수능일 등은 krHours · 봇이 확인한 휴장일 closedKR은 건너뜀). scripts/sources.mjs themeSince와 같음
+function themeSince(now, closedKR = '') {
+  for (let k = 0; k < 10; k++) {
+    const d = new Date(now + 9 * 3600e3 - k * 86400e3), w = d.getUTCDay();
+    if (w === 0 || w === 6 || d.toISOString().slice(0, 10) === closedKR) continue;
+    const day0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 9 * 3600e3, close = day0 + krHours(day0 + 12 * 3600e3)[1] * 60e3;
+    if (close <= now) return close;
+  }
+  return now - 48 * 3600e3;
+}
+// 기간 이름(한국 시각) — '오늘 15:30'·'어제 15:30'·'12/4(금) 15:30'
+function themeSinceLabel(since, now) {
+  const day = (ms) => marketClock('Asia/Seoul', ms).day, d = new Date(since + 9 * 3600e3), hm = d.toISOString().slice(11, 16);
+  if (day(since) === day(now)) return `오늘 ${hm}`;
+  if (day(since) === day(now - 86400e3)) return `어제 ${hm}`;
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]}) ${hm}`;
+}
+function themesHtml(th, now = Date.now()) {
+  const since = themeSince(now, state.data?.closed?.KR || '');
+  const list = th && Array.isArray(th.items) && Number.isFinite(th.at) && now - th.at < THEME_STALE_MS
+    ? th.items.filter((x) => x && x.title).map((x) => {
+      const refs = Array.isArray(x.refs) ? x.refs : [], keep = refs.filter((r) => r && !(Number.isFinite(r.ms) && r.ms < since));
+      return refs.length && !keep.length ? null : { ...x, refs: keep };
+    }).filter(Boolean) : [];
   if (!list.length) return '';
   const nameOf = (c) => ((state.data && state.data.quotes) || []).find((q) => q && q.code === c)?.name || c;
   const rows = list.map((x) => `<div class="theme">
@@ -1189,7 +1213,7 @@ function themesHtml(th) {
       ${Array.isArray(x.codes) && x.codes.length ? `<div class="th-codes"><span class="muted">관련</span> ${x.codes.map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(nameOf(c))}</button>`).join('<span class="muted"> · </span>')}</div>` : ''}
       ${Array.isArray(x.refs) && x.refs.length ? `<ul class="th-refs">${x.refs.map((r) => `<li>${extLink(r.link, r.t)} <span class="muted">${esc(srcName(r.src))}${r.ms ? `${r.src ? ' · ' : ''}${esc(newsTime({ pubMs: r.ms }))}` : ''}</span></li>`).join('')}</ul>` : ''}
     </div>`).join('');
-  return `<div class="themes"><div class="why-head">큰 소식 <span class="muted">여러 종목에 걸친 이슈 · AI가 기사 제목으로 묶음 · ${esc(fmtAiTime(th.at))}</span></div>${rows}</div>`;
+  return `<div class="themes"><div class="why-head">큰 소식 <span class="muted">${esc(themeSinceLabel(since, now))} 장 마감 뒤 · AI가 기사 제목으로 묶음 · ${esc(fmtAiTime(th.at))}</span></div>${rows}</div>`;
 }
 // ---------- 아침 흐름(122차) ----------
 // 11/27 사용자 요청 — 아침 단타에 '오르고 있는 게 어떤 건지'를 한 표로(시안 A '표'를 고름). 평일 08:00~10:00(늦게 여는 날은 09:00~11:00)에만 '한눈에' 제목 아래:

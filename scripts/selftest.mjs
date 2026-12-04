@@ -3785,7 +3785,7 @@ await test('큰 소식(93차, 봇): 이름·요약은 사건만 — AI에 주가
   assert.deepEqual(JSON.parse(JSON.stringify(got.items)), [{ title: '삼성전자·SK하이닉스, AI 투자 우려', summary: '', refs: [1] },
     { title: '한화오션, 초대형 원유운반선 2척 수주', summary: '한화오션이 VLCC 2척을 추가 수주하며 올해 누적 수주액 11조원을 돌파했습니다', refs: [2, 3] }], '이름 끝 떼고 요약 비움 · 가운데 남은 소식은 버림');
   // 봇 — 묶을 때가 아닌 회차엔 저장된 큰 소식을 지금 규칙으로 정리(시각 그대로 · 이름이 비면 뺌) — 배포 전에 묶은 16:00 큰 소식이 다음 묶음까지 남지 않게
-  const r = workspace(), t1 = T('2026-11-19T16:30:00+09:00');
+  const r = workspace(), t1 = T('2026-11-19T16:20:00+09:00'); // 수능일 마감(16:30) 전 — 16:30이면 기사 기간이 막 시작돼 다시 묶을 때(147차)
   writeData(r, 'themes.json', { at: t1 - 30 * MIN, model: 'm', items: [
     { title: '삼성전자·SK하이닉스, AI 투자 우려 속 약세', summary: 'AI 투자에 대한 우려가 지속되며 삼성전자와 SK하이닉스 주가가 약세를 보였습니다', codes: ['005930', '000660'], refs: [{ t: "[특징주] 삼성전자·SK하이닉스, AI 투자 우려 여전.. '약세'", link: 'https://news.example.com/a', src: '글로벌이코노믹', ms: t1 - 5 * 60 * MIN }] },
     { title: '한화오션, 초대형 원유운반선 2척 수주', summary: '한화오션이 초대형 원유운반선 2척을 추가 수주했습니다', codes: ['042660'], refs: [] },
@@ -3826,7 +3826,7 @@ await test('큰 소식(94차, 봇): 기사 제목에 나온 다른 내 종목도
   NET.calls = []; NET.bodies = []; NET.blocked = [];
   const got = await src.aiThemes(heads, now);
   const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
-  assert.ok(prompt.includes('[1] (애플·삼성전자) Apple Nears a Rare Long-Term DRAM Supply Deal With Samsung Electronics [11/20]'), prompt.slice(-600));
+  assert.ok(prompt.includes('[1] (애플·삼성전자) Apple Nears a Rare Long-Term DRAM Supply Deal With Samsung Electronics [11/20 06:00]'), prompt.slice(-600));
   assert.deepEqual(src.themeOut(got.items[0], heads).codes, ['AAPL', '005930'], '관련 애플·삼성전자');
   // 봇 — 미국 종목 영문명(검색 목록)을 넘겨 다른 종목 기사 제목의 'Apple'도 애플로
   const t0 = T('2026-11-20T10:07:00+09:00');
@@ -3857,7 +3857,7 @@ await test('큰 소식(78차, 봇): 내 종목들의 최근 48시간 기사(원�
   NET.routes = routes({ gemini: reply(ok) }); NET.calls = []; NET.bodies = []; NET.blocked = [];
   const got = await src.aiThemes(heads, now);
   const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
-  assert.ok(prompt.includes('[1] (삼성전자·SK하이닉스) 앤트로픽 IPO 기대감에 삼성전자·SK하이닉스 상승 [11/13]\n') && prompt.includes('[3] (아마존닷컴) Anthropic IPO: What It Means For Amazon [11/13]'), prompt);
+  assert.ok(prompt.includes('[1] (삼성전자·SK하이닉스) 앤트로픽 IPO 기대감에 삼성전자·SK하이닉스 상승 [11/13 08:00]\n') && prompt.includes('[3] (아마존닷컴) Anthropic IPO: What It Means For Amazon [11/13 06:00]'), prompt);
   assert.ok(prompt.includes('기사 제목에 있는 사실만으로 써라') && prompt.includes('배경지식으로 끌어와') && prompt.includes('지금(2026년 11월)'), '기사에 있는 사실만 · 배경지식 금지');
   assert.deepEqual(JSON.parse(JSON.stringify(got.items)), [{ title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대', refs: [1, 3] }], '엉뚱한 번호·빈 이름·근거 없는 것은 버림 · 끝 마침표 뗌');
   assert.deepEqual(JSON.parse(JSON.stringify(src.themeOut(got.items[0], heads))), { title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대', codes: ['005930', '000660', 'AMZN'],
@@ -3887,7 +3887,7 @@ await test('큰 소식(78차, 봇): 내 종목들의 최근 48시간 기사(원�
   assert.equal(src.themeDue(null, m, 0, 1), true, '직전 것 없음');
   assert.equal(src.themeDue({ at: m + 60 * MIN }, m, 0, 1), true, '시계가 거꾸로');
   assert.equal(src.themeDue({ at: kst('2026-11-13T10:00:00') - 15 * 3600e3 }, kst('2026-11-13T10:00:00'), 0, 1), false, '아침이 아님');
-  assert.equal(src.THEME_EARLY_AHEAD, src.EXT_AHEAD + 1, '애프터 진단 몫(2번)과 따로 1번(116차)');
+  assert.equal(src.THEME_EARLY_AHEAD, src.EXT_AHEAD + 2, '애프터 진단 몫(2번)과 따로 — 07시에 1번(116차)·08:30~개장 전에 1번(147차)');
   // 봇 — 뉴스 갱신이 아닌 회차(7분)라 넣어 둔 뉴스로, 3시간마다
   const themeCalls = () => NET.bodies.filter((b, i) => isGemini(NET.calls[i]) && b.includes("'큰 소식'")).length;
   const route = () => json(NET.bodies.at(-1).includes("'큰 소식'") ? { candidates: [{ content: { parts: [{ text: JSON.stringify(ok) }] } }] } : geminiOk);
@@ -3933,16 +3933,16 @@ await test('큰 소식(78차, 봇): 내 종목들의 최근 48시간 기사(원�
   await pipeline(r5, { gemini: route }, tm, { refreshAll: false, themes: true });
   assert.equal(themeCalls(), 1, '아침 — 몫이 없어도 1번 앞당겨 묶음');
   assert.equal(read(r5, 'themes.json').at, tm);
-  // 116차 — 애프터마켓 진단이 먼저 2번 앞당겨 썼어도(11/26 아침 06:35·07:45) 1번 더 · 이미 3번 앞당겼으면 안 부름
+  // 116차 — 애프터마켓 진단이 먼저 2번 앞당겨 썼어도(11/26 아침 06:35·07:45) 1번 더 · 이미 4번 앞당겼으면 안 부름(147차 — 4번까지)
   const r6 = workspace();
   seedMorning(r6, 2);
   await pipeline(r6, { gemini: route }, tm, { refreshAll: false, themes: true });
   assert.equal(themeCalls(), 1, '애프터 진단이 2번 앞당겼어도 1번 더 묶음');
   assert.equal(read(r6, 'themes.json').at, tm);
   const r7 = workspace();
-  seedMorning(r7, 3);
+  seedMorning(r7, 4);
   await pipeline(r7, { gemini: route }, tm, { refreshAll: false, themes: true });
-  assert.equal(themeCalls(), 0, '이미 3번 앞당겼으면 안 부름');
+  assert.equal(themeCalls(), 0, '이미 4번 앞당겼으면 안 부름');
 });
 await test('큰 소식(87차): 지시문 — 같은 사건이면 다른 내 종목 기사도 모두 refs에(관련 종목은 고른 기사로 정해짐)·여러 종목 소식부터 · 저장은 관련 종목이 많은 소식부터(같으면 AI 순서)', async () => {
   src.resetState(); src.setAiBudget(null);
@@ -3972,9 +3972,10 @@ await test('큰 소식(78차, 화면): 소식 이름·한 줄 요약·관련 종
   const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
   const links = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
   const block = appJs.slice(appJs.indexOf('const THEME_STALE_MS'), appJs.indexOf('function renderBoard('));
+  const clock = appJs.slice(appJs.indexOf('function marketClock('), appJs.indexOf('\n', appJs.indexOf('const krHours = ')) + 1); // 기사 기간(147차)
   const ctx = { state: { data: { quotes: [{ code: '005930', name: '삼성전자' }, { code: 'AMZN', name: '아마존닷컴' }] } }, location: { href: 'https://example.com/' }, URL };
-  const g = vm.runInNewContext(`${top}\n${links}\n${block}; ({ themesHtml })`, ctx);
-  const now = Date.now();
+  const g0 = vm.runInNewContext(`${top}\n${links}\n${clock}\n${block}; ({ themesHtml })`, ctx);
+  const now = T('2026-12-04T11:00:00+09:00'), g = { themesHtml: (th) => g0.themesHtml(th, now) }; // 147차 — 지난 장 마감(12/3 15:30) 뒤 기사만 보여서 시각을 정함
   const th = { at: now - 3600e3, items: [{ title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대', codes: ['005930', 'AMZN'], refs: [{ t: 'Anthropic IPO: What It Means For Amazon', link: 'https://news.example.com/a', src: 'Benzinga', ms: now - 7200e3 }] }] };
   const html = g.themesHtml(th);
   assert.ok(html.includes('>앤트로픽 상장 추진<') && html.includes('>앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대<'), html);
@@ -3984,6 +3985,164 @@ await test('큰 소식(78차, 화면): 소식 이름·한 줄 요약·관련 종
   assert.equal(g.themesHtml({ at: now, items: [] }), '', '비었으면 안 보임');
   assert.equal(g.themesHtml(null), '');
   assert.ok(appJs.includes('</div>${themesHtml(state.themes)}`;'), '"왜 움직였나" 아래');
+});
+await test('큰 소식(147차, 12/4 사용자 요청 — 단타라 08~10시 큰 소식이 중요한데 이미 반영된 지난 얘기가 보였다): 기사는 지난 국내 장 마감 뒤 것만(봇·화면 같음 · 휴장일 건너뜀) · 정규장 밖에 나온 지난 장 되짚기는 뺌(시간외·프리마켓·다른 회사 움직임은 그대로) · 약한 글은 뒤로 · 아침 7~10시엔 새 기사가 있으면 40분마다(남는 몫 3번) · 08:30~개장 전엔 08:00 전 것이면 앞당겨 한 번 · 리셋 전 1시간에도 · 마감 뒤 첫 묶음 · AI에 기간·시각 · 화면은 기간 앞 기사를 숨기고 머리글에 기간', async () => {
+  src.resetState(); src.setAiBudget(null);
+  const kst = (s) => T(s + '+09:00'), hm = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+  // ① 기간 시작 — 지금 이전의 마지막 국내 정규장 마감(수능일 16:30 · 주말 건너뜀 · 봇이 확인한 휴장일 건너뜀) · 화면과 같음
+  for (const [at, want] of [['2026-12-04T07:00', '2026-12-03 15:30'], ['2026-12-04T15:29', '2026-12-03 15:30'], ['2026-12-04T15:30', '2026-12-04 15:30'], ['2026-12-04T23:00', '2026-12-04 15:30'],
+    ['2026-12-05T10:00', '2026-12-04 15:30'], ['2026-12-07T07:00', '2026-12-04 15:30'], ['2026-11-19T16:00', '2026-11-18 15:30'], ['2026-11-19T16:30', '2026-11-19 16:30'], ['2026-11-20T07:00', '2026-11-19 16:30']])
+    assert.equal(hm(src.themeSince(kst(at + ':00'))), want, at);
+  assert.equal(hm(src.themeSince(kst('2026-12-28T07:00:00'), '2026-12-25')), '2026-12-24 15:30', '휴장(12/25 금)이면 그 앞 평일 마감부터');
+  assert.equal(hm(src.themeSince(kst('2026-12-28T07:00:00'), '2026-12-24')), '2026-12-25 15:30', '다른 날 휴장 기록이면 그대로');
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const links = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const clock = appJs.slice(appJs.indexOf('function marketClock('), appJs.indexOf('\n', appJs.indexOf('const krHours = ')) + 1);
+  const block = appJs.slice(appJs.indexOf('const THEME_STALE_MS'), appJs.indexOf('function renderBoard('));
+  const ctx = { state: { data: { quotes: [{ code: '005930', name: '삼성전자' }, { code: '000660', name: 'SK하이닉스' }], closed: {} } }, location: { href: 'https://example.com/' }, URL };
+  const g = vm.runInNewContext(`${top}\n${links}\n${clock}\n${block}; ({ themesHtml, themeSince })`, ctx);
+  for (let t = kst('2026-11-16T00:00:00'), end = kst('2026-12-01T00:00:00'); t < end; t += 37 * MIN) assert.equal(g.themeSince(t), src.themeSince(t), '화면과 봇: ' + hm(t));
+  for (const c of ['2026-12-25', '2026-12-24', '']) assert.equal(g.themeSince(kst('2026-12-28T07:00:00'), c), src.themeSince(kst('2026-12-28T07:00:00'), c), '휴장 기록 ' + c);
+  // ② 정규장 밖에 나온 지난 장 되짚기(12/3~12/4 실제 제목) — 이름 바로 뒤 10자나 그 이름의 구절에 그 장의 시세 말 · [특징주]·[마감분석]
+  const K = (code, name) => ({ code, name, market: 'KR' });
+  const HE = K('267260', 'HD현대일렉트릭'), HS = K('298040', '효성중공업'), SS = K('005930', '삼성전자'), HY = K('000660', 'SK하이닉스'), SM = K('009150', '삼성전기');
+  for (const [t, ks] of [['美 에너지 인허가 완화법 의회 통과…HD현대일렉트릭 20%·효성중공업 13% 급등', [HE, HS]], ['HD현대일렉트릭·효성중공업 주가 급등…공매도까지 몰렸다', [HE, HS]],
+    ['삼성SDI 47만8,500원으로 마감…장 초반 고점 뒤 상승분 일부 반납', [K('006400', '삼성SDI')]], ['HD현대일렉트릭 59만2000원 마감…6거래일 연속 상승', [HE]], ['한화솔루션 5거래일간 28.47% 상승', [K('009830', '한화솔루션')]],
+    ['[특징주] 한화에어로스페이스, 방산 강세에 4%대 상승…두산에너빌리티도 전력 인프라 기대에 강세', [K('012450', '한화에어로스페이스')]], ["삼전닉스, 2~3%대 상승…'20만전자·130만닉스' 회복", [SS, HY]],
+    ['삼성전기, 주가 껑충…장중 109만원대까지 상승', [SM]], ['[마감분석] 레인보우로보틱스 5.11% 상승, 59만 6,000원에 거래 마쳐', [K('277810', '레인보우로보틱스')]],
+    ['외국인 매수에 시장 전망 밝아져…삼성전자 5% 급등 마감', [SS]], // '시장 전망'의 '장 전'은 장 전 거래가 아님 — '상장 전'·'성장 전망'도
+    ['SK텔레콤 주가 장중 7%대 내려, 앤트로픽 상장 전 차익실현 매물 출회', [K('017670', 'SK텔레콤')]], ['두산에너빌리티 주가 3%대 상승…교보증권, 2027년 원전·가스터빈 이익 성장 전망', [K('034020', '두산에너빌리티')]],
+    ['[마감분석] 안랩, 특별한 공시 없이 7%대 하락하며 17만 원선 턱걸이', [K('053800', '안랩')]], ['외국인 매수에 시장 전망 밝아져…삼성전자 5% 급등 마감', [K('005935', '삼성전자우')]]]) // 이름 뒤 시세 말 없는 [마감분석] · 우선주는 본주 이름으로
+    assert.equal(src.themeRecap(t, ks), true, '되짚기: ' + t);
+  for (const [t, ks] of [["SK하이닉스 ADR·마이크론 7% 급등…한미반도체부터 HPSP까지 K반도체 '잭팟' 터지나", [HY]], ['엔비디아 4% 하락에도…SK하이닉스 프리마켓서 2% 상승 [줍줍리포트]', [HY]],
+    ['LS ELECTRIC 주가, 12월 1일 애프터마켓 140,900원 7.07% 상승', [K('010120', 'LS ELECTRIC')]], ['인텔 주가 20% 폭락…삼성전자·SK하이닉스까지 불똥 튀나', [SS, HY]],
+    ['SK하이닉스·삼성전자, 마이크론 7% 급등에 동반 기대', [HY, SS]], ['[속보] 삼성전자·SK하이닉스 장전 NXT서 급등…삼성전기·SK스퀘어도 두 자릿수 상승률', [SS, HY, SM]],
+    ["[이슈&논란] 금성TV 60년의 마침표? LG전자, TV 사업 중국에 넘긴다…소니 따라가는 LG, 로봇·전장으로 '피벗'", [K('066575', 'LG전자우')]],
+    ['김주선 SK하이닉스 사장, 스톡옵션 행사…4.8억원 규모 주식 취득', [HY]], ['美 에너지 인허가 완화법 의회 통과…HD현대일렉트릭 20%·효성중공업 13% 급등', []]])
+    assert.equal(src.themeRecap(t, ks), false, '되짚기 아님: ' + t);
+  // ③ 입력 기사 — 12/4 07:00: 기간(12/3 15:30) 앞 기사·정규장 밖 되짚기 뺌 · 약한 글은 같은 무게에서 뒤로 · 장중 기사는 그대로(AI가 시세 기사를 가림)
+  const now = kst('2026-12-04T07:00:00'), since = src.themeSince(now);
+  const n = (title, at) => ({ title, pubMs: kst(at), link: 'https://news.example.com/' + encodeURIComponent(title), source: '테스트일보' });
+  const items = [HE, HS, SS, { code: 'TSLA', name: '테슬라', market: 'US', en: 'Tesla, Inc.' }];
+  const news = {
+    '267260': { items: [n("AI 데이터센터 전력난에 ESS주 매수 폭발…HD현대일렉트릭·LS ELECTRIC '불기둥'", '2026-12-03T13:19:00'), n('HD현대일렉트릭 59만2000원 마감…6거래일 연속 상승', '2026-12-04T00:36:00'),
+      n('美 에너지 인허가 완화법 의회 통과…HD현대일렉트릭 20%·효성중공업 13% 급등', '2026-12-03T17:40:00')] },
+    '298040': { items: [n('美 에너지 인허가 완화법 의회 통과…HD현대일렉트릭 20%·효성중공업 13% 급등', '2026-12-03T17:40:00'), n('효성중공업, 美 765kV 변압기 2천억 수주', '2026-12-03T18:10:00')] },
+    '005930': { items: [n('삼성전자, 4조원 규모 HBM 공급 계약 체결', '2026-12-04T06:40:00'), n("20만원선 회복한 삼성전자…'60만전자' 다시 꿈꿔도 될까", '2026-12-04T06:00:00')] },
+    TSLA: { items: [n('Tesla, SpaceX deal may come before Christmas - CNBC (update)', '2026-12-04T06:31:00'), n('Prediction: Tesla Stock Will Be Worth This Much by 2028', '2026-12-04T06:50:00'),
+      n('테슬라, 스페이스X 합병 기대에 5% 급등', '2026-12-04T06:10:00')] }, // 미국 종목의 움직임은 국내 장 되짚기가 아님(밤사이 새 소식)
+  };
+  const heads = src.themeHeads(items, news, now, since);
+  assert.deepEqual(heads.map((h) => h.t), ['삼성전자, 4조원 규모 HBM 공급 계약 체결', 'Tesla, SpaceX deal may come before Christmas - CNBC (update)', '테슬라, 스페이스X 합병 기대에 5% 급등', '효성중공업, 美 765kV 변압기 2천억 수주',
+    'Prediction: Tesla Stock Will Be Worth This Much by 2028', "20만원선 회복한 삼성전자…'60만전자' 다시 꿈꿔도 될까"], '기간 앞·정규장 밖 되짚기 뺌 · 약한 글은 뒤로: ' + heads.map((h) => h.t).join(' / '));
+  assert.ok(src.themeHeads(items, news, now).some((h) => h.t.includes('불기둥')), '기간을 안 주면 예전처럼 48시간');
+  assert.equal(src.themeHeads([SS], { '005930': { items: Array.from({ length: 95 }, (_, i) => n(`삼성전자 소식 ${i}`, '2026-12-04T06:00:00')) } }, now, since).length, 90, '90건까지(147차 — 예전 70)');
+  const jang = { '267260': { items: [n('[특징주] HD현대일렉트릭, 美 데이터센터 변압기 수주에 9% 급등', '2026-12-04T10:05:00')] } };
+  assert.equal(src.themeHeads([HE], jang, kst('2026-12-04T11:00:00'), src.themeSince(kst('2026-12-04T11:00:00'))).length, 1, '장중 기사는 그대로');
+  assert.equal(src.themeHeads([{ code: 'INTC', name: '인텔', market: 'US' }], { INTC: { items: [n('인텔 주가 20% 폭락…삼성전자·SK하이닉스까지 불똥 튀나', '2026-12-04T06:20:00')] } }, now, since).length, 1, '미국 종목의 밤사이 움직임은 되짚기 아님');
+  assert.equal(src.themeHeads([{ code: 'TSM', name: 'TSMC', market: 'US' }], { TSM: { items: [n('TSMC Stocks Slide 2.62% as China Curbs and Nvidia Scrutiny Rattle Chips', '2026-12-03T20:21:00')] } }, now, since).length, 1,
+    '미국 종목 이름 바로 뒤 시세 말도 국내 장 되짚기 아님(12/3 20:21 실제 제목)');
+  const sat = { '267260': { items: [n('美 에너지 인허가 완화법 의회 통과…HD현대일렉트릭 20%·효성중공업 13% 급등', '2026-12-05T10:00:00')] } };
+  assert.equal(src.themeHeads([HE, HS], sat, kst('2026-12-07T07:00:00'), src.themeSince(kst('2026-12-07T07:00:00'))).length, 0, '토요일 낮도 정규장 밖');
+  const after = { '267260': { items: [n('[특징주] HD현대일렉트릭, 美 데이터센터 변압기 수주에 9% 급등', '2026-12-04T15:50:00'), n('HD현대일렉트릭, 사우디 변압기 3천억 수주', '2026-12-04T16:05:00'),
+    n('HD현대일렉트릭, 사우디 수주 소식에 시간외 5% 급등', '2026-12-04T16:20:00')] } };
+  assert.deepEqual(src.themeHeads([HE], after, kst('2026-12-04T16:30:00'), src.themeSince(kst('2026-12-04T16:30:00'))).map((h) => h.t),
+    ['HD현대일렉트릭, 사우디 수주 소식에 시간외 5% 급등', 'HD현대일렉트릭, 사우디 변압기 3천억 수주'], '마감 뒤 되짚기([특징주] 15:50)는 뺌 · 시간외 움직임은 그대로');
+  // ④ 다시 묶을 때
+  const am = (s) => kst('2026-12-04T' + s + ':00'), s16 = src.themeSince(am('16:00')), s7 = src.themeSince(am('07:40'));
+  assert.equal(src.themeDue({ at: am('09:40') }, am('16:00'), 2, 0, 0, s16), true, '16:00 — 09:40에 묶은 것은 오늘 15:30 마감 앞(마감 뒤 첫 묶음)');
+  assert.equal(src.themeDue({ at: am('09:40') }, am('16:00'), 1, 0, 0, s16), false, '몫 1번이면 아님');
+  assert.equal(src.themeDue({ at: am('15:40') }, am('16:00'), 2, 0, 0, s16), false, '마감 뒤에 묶은 것');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('07:40'), 3, 3, 1, s7), true, '07:40 — 40분 지남 · 새 기사 · 남는 몫 3번');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('07:40'), 2, 2, 1, s7), false, '몫 2번 — 장 초반 종목 분석에 남김');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('07:40'), 3, 3, 0, s7), false, '새 기사 없음');
+  assert.equal(src.themeDue({ at: am('07:01') }, am('07:40'), 3, 3, 1, s7), false, '40분 안');
+  assert.equal(src.themeDue({ at: am('09:15') }, am('09:55'), 3, 3, 1, s7), true, '장중 10시 전 — 종목 분석이 쓰고 남은 몫');
+  assert.equal(src.themeDue({ at: am('09:20') }, am('10:00'), 3, 3, 1, s7), false, '10시 — 아침 새 소식 시간이 아님');
+  assert.equal(src.themeDue({ at: kst('2026-12-05T07:00:00') }, kst('2026-12-05T07:40:00'), 3, 3, 1, s7), false, '토요일 아님');
+  assert.equal(src.themeDue({ at: kst('2026-12-05T07:00:00') }, kst('2026-12-05T08:40:00'), 0, 1, 1, s7), false, '토요일 08:40도 앞당기지 않음');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('08:30'), 0, 1, 1, s7), true, '08:30~개장 전 — 07:00 것 · 몫이 없어도 앞당겨');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('08:29'), 0, 1, 1, s7), false, '08:29');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('09:00'), 0, 1, 1, s7), false, '개장 뒤');
+  assert.equal(src.themeDue({ at: am('08:01') }, am('08:45'), 0, 1, 1, s7), false, '08:00 뒤에 묶은 것');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('08:30'), 0, 0, 1, s7), false, '앞당긴 몫도 없음');
+  assert.equal(src.themeDue({ at: am('07:00') }, am('08:30'), 0, 1, 0, s7), false, '새 기사 없음');
+  assert.equal(src.themeDue({ at: kst('2026-11-19T07:00:00') }, kst('2026-11-19T09:30:00'), 0, 1, 1, src.themeSince(kst('2026-11-19T09:30:00'))), true, '수능일(10시 개장) 09:30도 개장 전');
+  assert.deepEqual(['2026-12-04T06:59', '2026-12-04T07:00', '2026-12-04T09:59', '2026-12-04T10:00', '2026-11-19T10:59', '2026-11-19T11:00', '2026-12-05T08:00'].map((s) => src.themeAm(kst(s + ':00'))),
+    [false, true, true, false, true, false, false], '아침 새 소식 시간 — 평일 07:00 ~ 개장 1시간 뒤');
+  assert.equal(src.themeDue({ at: am('16:00') }, am('16:40'), Infinity, 0, 1, s16), true, '16:40 — 리셋 전 1시간 · 40분 지남 · 새 기사');
+  assert.equal(src.themeDue({ at: am('16:10') }, am('16:40'), Infinity, 0, 1, s16), false, '40분 안');
+  assert.equal(src.themeFresh(heads, { at: am('06:35') }), 1, '새 기사 — 06:40 계약만(06:50 Prediction은 약한 글)');
+  assert.equal(src.themeFresh(heads, null), 0);
+  // ⑤ AI 입력 — 기간과 기사 시각
+  const reply = (o) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  NET.routes = routes({ gemini: reply({ items: [{ title: '삼성전자 HBM 공급 계약', summary: '', refs: [1] }] }) }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await src.aiThemes(heads, now, 0, since);
+  const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
+  assert.ok(prompt.includes('모두 지난 국내 장 마감(12/3 15:30) 뒤에 나온 기사다') && prompt.includes('지난 국내 장에서 이미 주가가 움직인 일을 되짚는 글은 빼라'), prompt.slice(0, 700));
+  assert.ok(prompt.includes('[1] (삼성전자) 삼성전자, 4조원 규모 HBM 공급 계약 체결 [12/4 06:40]') && prompt.includes('같은 무게면 새로 나온 것부터'), '기사 시각: ' + prompt.slice(-700));
+  NET.calls = []; NET.bodies = [];
+  await src.aiThemes(heads, now);
+  assert.ok(!JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text.includes('지난 국내 장 마감('), '기간을 안 주면 그 말 없음');
+  // ⑥ 봇 — 07:41: 07:00에 묶은 것 뒤로 새 기사(07:20) → 다시 묶음(기간도 적음) · 직전 것이 07:20이면(21분 전) 안 묶음
+  const themeCalls = () => NET.bodies.filter((b, i) => isGemini(NET.calls[i]) && b.includes("'큰 소식'")).length;
+  const route = () => json(NET.bodies.at(-1).includes("'큰 소식'") ? { candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [{ title: '삼성전자 HBM 공급 계약', summary: '', refs: [1] }] }) }] } }] } : geminiOk);
+  const seed = (root, prevAt) => {
+    writeData(root, 'news.json', { '005930': { ok: true, items: [...news['005930'].items, n('삼성전자, 美 텍사스 공장 2나노 양산 시작', '2026-12-04T07:20:00'), n('삼성전자, 어제 장중 HBM 신제품 공개', '2026-12-03T11:00:00')] },
+      '000660': { ok: true, items: [n('김주선 SK하이닉스 사장, 스톡옵션 행사…4.8억원 규모 주식 취득', '2026-12-03T17:26:00'), n("삼전닉스, 2~3%대 상승…'20만전자·130만닉스' 회복", '2026-12-03T16:22:00')] } });
+    writeData(root, 'themes.json', { at: prevAt, model: 'm', items: [{ title: '어제 소식', summary: '', codes: ['005930'], refs: [{ t: '어제 기사', link: 'https://news.example.com/y', src: 'x', ms: kst('2026-12-03T13:19:00') }] }] });
+  };
+  const r = workspace();
+  seed(r, am('07:00'));
+  NET.calls = []; NET.bodies = [];
+  await pipeline(r, { gemini: route }, am('07:41'), { refreshAll: false, themes: true });
+  assert.equal(themeCalls(), 1, '07:41 — 새 기사가 있어 다시 묶음');
+  const th = read(r, 'themes.json');
+  assert.deepEqual([th.at, th.since, th.items[0].title], [am('07:41'), kst('2026-12-03T15:30:00'), '삼성전자 HBM 공급 계약'], JSON.stringify(th));
+  const inPrompt = NET.bodies.find((b, i) => isGemini(NET.calls[i]) && b.includes("'큰 소식'"));
+  assert.ok(inPrompt.includes('김주선 SK하이닉스 사장') && !inPrompt.includes('삼전닉스, 2~3%대 상승') && !inPrompt.includes('어제 장중 HBM 신제품'), '마감 뒤 되짚기·기간 앞 기사는 AI 입력에서도 뺌');
+  assert.ok(inPrompt.includes('모두 지난 국내 장 마감(12/3 15:30) 뒤에 나온 기사다'), 'AI에 기간');
+  const r2 = workspace();
+  seed(r2, am('07:20'));
+  NET.calls = []; NET.bodies = [];
+  await pipeline(r2, { gemini: route }, am('07:41'), { refreshAll: false, themes: true });
+  assert.equal(themeCalls(), 0, '21분 전에 묶었으면 안 묶음');
+  // 봇이 확인한 국내 휴장일(quotes.json closed.KR)은 건너뜀 — 12/3이 휴장이면 12/2 마감부터
+  const r3 = workspace();
+  seed(r3, am('07:00'));
+  writeData(r3, 'quotes.json', { quotes: [], closed: { KR: '2026-12-03' } });
+  await pipeline(r3, { gemini: route }, am('07:41'), { refreshAll: false, themes: true });
+  assert.equal(read(r3, 'themes.json').since, kst('2026-12-02T15:30:00'), '휴장 다음 날');
+  // 기간이 시작되기 전에 묶은 것 — 15:50엔(아침도 리셋 전 1시간도 아님 · 뉴스를 새로 받지 않는 회차) 14:00에 묶은 것이라도 오늘 15:30 마감 뒤 기사로 다시
+  const r4 = workspace();
+  writeData(r4, 'news.json', { '005930': { ok: true, items: [n('삼성전자, 장 마감 뒤 자사주 10조 소각 공시', '2026-12-04T15:35:00'), n('삼성전자, 美 공장 증설 확정', '2026-12-04T15:38:00')] },
+    '000660': { ok: true, items: [n('SK하이닉스, 장 마감 뒤 실적 예비 발표', '2026-12-04T15:40:00')] } });
+  writeData(r4, 'themes.json', { at: am('14:00'), model: 'm', items: [] });
+  NET.calls = []; NET.bodies = [];
+  await pipeline(r4, { gemini: route }, am('15:50'), { refreshAll: false, themes: true });
+  assert.equal(themeCalls(), 1, '15:50 — 장 마감 뒤 첫 묶음');
+  assert.equal(read(r4, 'themes.json').since, am('15:30'));
+  // ⑦ 화면 — 기간 앞 기사는 숨기고 남는 기사가 없는 소식은 뺌 · 머리글에 기간(오늘·어제·요일)
+  const ref = (t, at) => ({ t, link: 'https://news.example.com/' + encodeURIComponent(t), src: '테스트일보', ms: kst(at) });
+  const sh = { at: am('07:41'), items: [{ title: '삼성전자 HBM 공급 계약', summary: '', codes: ['005930'], refs: [ref('삼성전자, 4조원 규모 HBM 공급 계약 체결', '2026-12-04T06:40:00'), ref('삼성전자 장중 기사', '2026-12-03T14:00:00'),
+    { t: '시각 모르는 기사', link: 'https://news.example.com/n', src: '테스트일보' }] },
+    { title: '어제 장중 소식', summary: '', codes: ['000660'], refs: [ref('어제 장중 기사', '2026-12-03T13:19:00')] }, { title: '기사 없는 소식', summary: '', codes: ['005930'], refs: [] }] };
+  const html = g.themesHtml(sh, am('08:00'));
+  assert.ok(html.includes('>삼성전자 HBM 공급 계약<') && html.includes('4조원 규모 HBM') && html.includes('시각 모르는 기사') && !html.includes('삼성전자 장중 기사') && !html.includes('어제 장중'),
+    '기간 앞 기사 숨김(시각 모르는 기사는 그대로) · 남는 기사 없는 소식 뺌: ' + html);
+  assert.ok(html.includes('>기사 없는 소식<'), '처음부터 기사가 없던 소식(예전 파일)은 그대로');
+  assert.ok(html.includes('어제 15:30 장 마감 뒤 · AI가 기사 제목으로 묶음'), '머리글: ' + html.slice(0, 300));
+  assert.equal(g.themesHtml({ at: kst('2026-12-03T16:00:00'), items: [sh.items[1]] }, am('08:00')), '', '어제 묶은 장중 소식뿐이면 안 보임');
+  assert.ok(g.themesHtml({ at: kst('2026-12-07T07:00:00'), items: [{ ...sh.items[0], refs: [ref('주말 기사', '2026-12-06T10:00:00')] }] }, kst('2026-12-07T08:00:00')).includes('12/4(금) 15:30 장 마감 뒤'), '월요일 — 금요일 마감 뒤');
+  assert.ok(g.themesHtml({ at: am('16:05'), items: [{ ...sh.items[0], refs: [ref('마감 뒤 기사', '2026-12-04T15:50:00')] }] }, am('16:10')).includes('오늘 15:30 장 마감 뒤'), '마감 뒤 — 오늘');
+  ctx.state.data.closed = { KR: '2026-12-03' };
+  assert.ok(g.themesHtml({ at: am('07:41'), items: [sh.items[0]] }, am('08:00')).includes('12/2(수) 15:30 장 마감 뒤'), '봇이 확인한 휴장일(12/3)이면 그 앞 평일 마감부터');
+  ctx.state.data.closed = {};
+  ctx.state.data.closed = { KR: '2026-12-04' };
+  assert.ok(g.themesHtml({ at: kst('2026-12-07T07:00:00'), items: [{ ...sh.items[0], refs: [ref('목요일 밤 기사', '2026-12-03T20:00:00')] }] }, kst('2026-12-07T08:00:00')).includes('12/3(목) 15:30 장 마감 뒤'), '금요일이 휴장이면 목요일 마감 뒤');
+  ctx.state.data.closed = {};
 });
 await test('한눈에 칸(79차): 시간외 가격이 있으면 큰 숫자 앞에 "정규장"·칸 아래 띠에 애프터·프리·시간외 등락(방향 색) · 국내 개장 전은 "+0.00%" 대신 "개장 전"(평균·오른/내린 수에서도 뺌) · 장중·체결 전·정지는 그대로', async () => {
   const vm = await import('node:vm');
