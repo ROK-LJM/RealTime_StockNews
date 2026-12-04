@@ -756,6 +756,14 @@ const moveWhy = (t, names) => (names || []).some((n) => { const i = tickerAt(t, 
 // '[ET특징주]'·'[美특징주]'처럼 앞에 글자가 붙은 특징주와 '한화솔루션 2만1600원…3분기 영업흑자 전환'처럼 이름·그날 가격으로 시작하는 자동 기사(잡포스트)도 그날 거래를 전한 말(130차, 봇과 같음)
 const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|보합)|\d+(?:\.\d+)?(?:%|퍼센트)\s?대?\s?(?:상승|하락|급등|급락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%|(?:강세|약세|상승|하락|급등|급락|반등)\s*…\s*[+-]?\d+(?:\.\d+)?%\s*$/i;
 // 끝이 '…강세…3.01%'처럼 그날 등락률로 끝나는 자동 기사도 그날 거래를 전한 말(139차, 봇과 같음)
+// 앞 평일(YYYYMMDD) — 봇 scripts/util.mjs prevWeekday와 같음(토·일을 건너뜀 · 공휴일은 모름)
+function prevWeekdayYmd(ymd) {
+  const t = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8));
+  for (let k = 1; k <= 3; k++) { const d = new Date(t - k * 86400e3), w = d.getUTCDay(); if (w !== 0 && w !== 6) return d.toISOString().slice(0, 10).replace(/-/g, ''); }
+  return ymd;
+}
+// 앞 평일보다 오래된 기사는 오늘 이유가 아니다(146차, 봇과 같음 — 12/4(금) 로보티즈 -6.63%의 '왜 움직였나'가 12/2 22:41 '[종목 브리핑] 로보티즈 기관 3거래일 469억원 순매도'였다 ·
+// 뉴스는 이틀 치를 받아 와 그 앞날 기사가 섞인다 · 월요일엔 금요일·주말 기사까지)
 function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const s = Math.sign(Number(pct) || 0);
   const dir = (it) => newsDir(it, names);
@@ -764,6 +772,7 @@ function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         || (weakTitle(it.title) && !REPORT_RE.test(it.title)))) // 지난 날의 약한 글도 오늘 이유 아님 — 증권사 리포트 요약은 그대로(138차, 봇과 같음)
+      && !(day && Number.isFinite(it.pubMs) && ymd(it.pubMs) < prevWeekdayYmd(day)) // 앞 평일보다 오래된 기사는 오늘 이유 아님(146차, 봇과 같음)
       && !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day)) // 거래일이 지난 뒤엔 그 뒤에 나온 기사도 그날 이유 아님(134차, 봇과 같음 — 개장 전 '왜 움직였나'는 지난 거래일 것)
     .map((it, i) => [tier(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2] || null;
 }

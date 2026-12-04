@@ -932,9 +932,10 @@ await test('급등락 기록(moves.json): ±2% 넘은 날의 등락·이유(AI >
     assert.ok(read(r3b, 'disclosures.json')['005930'].items[0].key, '공시 자체는 주요 공시');
     assert.equal(read(r3b, 'moves.json')['005930'][0].s, 'news');
   });
-  // 뉴스도 전날부터 나온 것만 — 움직인 날보다 이틀 넘게 앞선 기사뿐이면 이유 없음
+  // 뉴스도 앞 평일부터 나온 것만(146차 — 예전엔 하루 전 날짜부터) — 움직인 날의 앞 평일보다 앞선 기사뿐이면 이유 없음
+  // (나흘 뒤 시세 — 무슨 요일에 돌려도 오늘 기사가 그날의 앞 평일보다 앞선다 · 사흘 뒤면 금요일에 돌릴 때 월요일이 되어 금요일 기사가 앞 평일 안)
   const r3c = workspace();
-  await pipeline(r3c, { ...fail, krAt: Date.now() + 3 * 1440 * MIN });
+  await pipeline(r3c, { ...fail, krAt: Date.now() + 4 * 1440 * MIN });
   assert.deepEqual(['r', 's'].map((k) => read(r3c, 'moves.json')['005930'][0][k]), ['', '']);
   // 미국 종목은 뉴욕 날짜 — 뉴욕 10/15 16:00(한국 10/16 05:00) 시세면 '20261015'
   const usAt = T('2026-10-15T20:00:00Z');
@@ -6515,6 +6516,72 @@ await test('이유(145차): 내린 날엔 방향 말 없는 홍보성 소식(출
   assert.deepEqual(byDay['20261013'], ['', ''], '내린 날의 출시 소식은 비움');
   assert.deepEqual(byDay['20261012'], ['삼성전자, 냉장·냉동 통합 솔루션 출시…콜드체인 시장 공략', 'news'], '오른 날은 그대로');
   assert.deepEqual(byDay['20261010'], ['삼성전자, 반도체 우려에 하락', 'news'], '맞는 이유는 그대로');
+});
+
+await test("이유·호재악재(146차): 이유 기사는 앞 평일부터(봇·화면 같음 — 이틀 넘게 지난 기사는 오늘 이유 아님, 월요일엔 금요일·토요일 기사도) · '우려 과도·우려 해소·우려를 불식·앞서간 우려 속 기회'는 호재('공급과잉 우려'·'불확실성 해소 필요'는 그대로)", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews, prevWeekdayYmd })`, {});
+  for (const d of ['20261204', '20261207', '20261208', '20261205', '20261206', '20261201']) assert.equal(f.prevWeekdayYmd(d), util.prevWeekday(d), '앞 평일 봇·화면 같음: ' + d);
+  const it = (title, iso) => ({ title, pubMs: T(iso), sentiment: src.tagSentiment(title) });
+  const both = (list, pct, day, names = []) => {
+    const a = src.pickReasonNews(list, pct, day, kst, names), b = f.pickReasonNews(list, pct, day, kst, names);
+    assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음: ' + list.map((x) => x.title).join(' / ') + ' @' + day);
+    return a?.title ?? null;
+  };
+  // 실제 12/4(금) — 로보티즈 -6.63%에 12/2 22:41 기사, 대덕전자 -2.42%에 12/2 17:53 기사가 화면 '왜 움직였나'에 떴다(봇 기록은 이미 안 씀)
+  const robo = it('[종목 브리핑] 로보티즈 기관 3거래일 469억원 순매도', '2026-12-02T22:41:00+09:00');
+  const daed = it('대덕전자 10%이상주주 국민연금공단, 소유 주식 수량 14만1196주 감소…소유 지분율 0.27%p 하락', '2026-12-02T17:53:00+09:00');
+  assert.equal(both([robo], -6.63, '20261204', ['로보티즈']), null, '이틀 전 기사는 오늘 이유 아님');
+  assert.equal(both([daed], -2.42, '20261204', ['대덕전자']), null, '이틀 전 기사는 오늘 이유 아님(대덕전자)');
+  assert.equal(both([robo], -6.63, '20261203', ['로보티즈']), robo.title, '다음 날(앞 평일 기사)은 그대로');
+  assert.equal(both([robo], -6.63, '20261202', ['로보티즈']), robo.title, '그날은 그대로');
+  // 월요일(12/7) — 금·토 기사는 앞 평일 안, 목요일 기사는 아님
+  const thu = it('로보티즈, 액추에이터 대규모 수주 계약', '2026-12-03T18:10:00+09:00'), fri = it('로보티즈, 휴머노이드 대규모 수주 계약', '2026-12-04T18:10:00+09:00');
+  const sat = it('로보티즈, 미국 물류사와 공급 계약 체결', '2026-12-05T09:00:00+09:00');
+  assert.equal(both([fri], 5, '20261207', ['로보티즈']), fri.title, '월요일엔 금요일 기사까지');
+  assert.equal(both([sat], 5, '20261207', ['로보티즈']), sat.title, '월요일엔 토요일 기사도');
+  assert.equal(both([thu], 5, '20261207', ['로보티즈']), null, '월요일에 목요일 기사는 아님');
+  assert.equal(both([thu, fri], 5, '20261207', ['로보티즈']), fri.title, '목요일 기사를 건너뛰고 금요일 것');
+  // 날짜를 모르는 기사·거래일 없이(애프터마켓 이유)는 그대로
+  assert.equal(both([{ title: thu.title, sentiment: thu.sentiment }], 5, '20261207', ['로보티즈']), thu.title, '날짜 모르는 기사는 그대로');
+  assert.equal(both([thu], 5, '', ['로보티즈']), thu.title, '거래일 없이는 그대로');
+  // 태그 — 우려가 지나갔다·과하다·기회라는 말은 호재(실제 제목 · 마지막은 '우려 속 기회'만 든 꼴)
+  const UP = ["[리포트 브리핑]효성중공업, '앞서간 우려 속 기회' 목표가 3,000,000원 - 키움증권", 'KB증권 “메모리 공급과잉 우려 과도”…삼성전자·SK하이닉스 반등 기대',
+    '신한證 “파두, 낸드 우려 과도…2027년 매출 6000억원 넘을 것”', "[리포트 브리핑]SK하이닉스, '실적은 우려를 불식시킬 것' 목표가 3,200,000원 - IBK투자증권",
+    "[리포트 브리핑]HD현대중공업, '실적&임단협 우려 해소, 발전엔진 수요 폭발적' 목표가 640,000원 - SK증권", "[리포트 브리핑]HD현대중공업, '피크아웃 우려를 이겨낼 조선사' 목표가 610,000원 - 유진투자증권",
+    '에이피알, 美 블랙프라이데이 ‘독주’…성장 둔화 우려 잠재운다', 'LIG D&A, 입찰 제한 집행 정지 인용…수주 공백 우려 덜고 법정 공방으로', "[특징주] 삼성전자·SK하이닉스, 코어위브 자금 우려 완화.. '상승세'",
+    '“LIG디펜스에어로스페이스, 불확실성 해소가 반등 시작”', '삼전·닉스 고점 대비 55% 급락에…KB證 "과도한 공포·반등 가능성↑"', '조선주, 수요 우려 속 기회 — 증권가'];
+  for (const t of UP) assert.equal(src.tagSentiment(t).label, '호재', '우려가 지나감·과함·기회: ' + t);
+  // 그대로 — 공급과잉 우려·아직 남은 불확실성·목표가 하향·우려만·급락 기사
+  assert.equal(src.tagSentiment('AI 투자 둔화·공급 과잉 우려에 주가 ‘반토막’…삼성전기, 10조 투자·차입금 급증 이중고').label, '악재', '공급 과잉 우려');
+  assert.equal(src.tagSentiment('[증시키워드] 골드만삭스, 삼성전자·SK하이닉스 목표가↓⋯공급과잉 우려').label, '악재', '공급과잉 우려·목표가↓');
+  assert.equal(src.tagSentiment('LIG D&A, 입찰제한 제재 불확실성 해소 필요').label, '악재', '아직 남은 불확실성');
+  assert.equal(src.tagSentiment('"LIG D&A, 입찰제한 제재 불확실성 해소 필요…목표가↓"-한국').label, '악재', '목표가 하향');
+  assert.equal(src.tagSentiment('삼성전자, 반도체 우려에 급락').label, '악재', '우려만');
+  assert.notEqual(src.tagSentiment('美 ′블루웨이브′ 후폭풍…삼성전자·SK하이닉스 동반 급락, ＂과도한 우려로 저점 도달＂ 분석도').label, '호재', '급락 기사는 호재 아님');
+  // 실제 12/4 효성중공업 -3.83% — 12/3 '앞서간 우려 속 기회' 리포트는 이제 호재라 내린 날의 이유 아님(오른 날엔 그대로)
+  const hs = it(UP[0], '2026-12-03T10:04:00+09:00');
+  assert.equal(both([hs], -3.83, '20261204', ['효성중공업']), null, '내린 날엔 좋은 리포트 아님');
+  assert.equal(both([hs], 3.83, '20261204', ['효성중공업']), hs.title, '오른 날엔 그대로');
+  // 급등락 기록(봇) — 월요일 기록에 토요일 기사(예전엔 하루 전 날짜부터라 빠졌다) · 금요일 기록에 수요일 기사는 아님
+  const rss1 = (title, iso) => (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)}, ${title} - 테스트일보</title><link>https://news.example.com/n</link><pubDate>${new Date(T(iso)).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
+  const realNow = Date.now;
+  try {
+    const mon = T('2026-12-07T03:00:00Z'), fri2 = T('2026-12-04T03:00:00Z');
+    const r1 = workspace(), r2 = workspace();
+    Date.now = () => mon + 5 * MIN; // 뉴스 받기의 '최근 2일' 기준도 그 시각으로
+    await pipeline(r1, { gemini: () => text('upstream error', 500), krAt: mon, news: rss1('대규모 수주 계약 체결', '2026-12-05T14:00:00+09:00') }, mon + 5 * MIN);
+    const m1 = read(r1, 'moves.json')['005930'][0];
+    assert.deepEqual([m1.d, m1.s], ['20261207', 'news'], '월요일 기록에 토요일 기사');
+    Date.now = () => fri2 + 5 * MIN;
+    await pipeline(r2, { gemini: () => text('upstream error', 500), krAt: fri2, news: rss1('대규모 수주 계약 체결', '2026-12-02T22:41:00+09:00') }, fri2 + 5 * MIN);
+    const m2 = read(r2, 'moves.json')['005930'][0];
+    assert.equal(m2.d, '20261204', '금요일 기록');
+    assert.notEqual(m2.s, 'news', '금요일 기록에 수요일 기사는 아님');
+  } finally { Date.now = realNow; }
 });
 
 // ---------- 정리 · 결과 ----------
