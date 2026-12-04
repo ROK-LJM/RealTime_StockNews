@@ -779,6 +779,17 @@ function vsMarket(q, indices) {
   // within(31차) — 지수가 1% 넘게 움직인 날 같은 방향으로 지수보다 1%p 넘게 더 움직이지는 않음(시장 따라 + 시장보다 덜 움직임): 시장 흐름으로 설명되는 움직임
   return { ...b, diff, same, follows: same && Math.abs(diff) < 1, within: same && Math.abs(q.changePct) < Math.abs(b.pct) + 1 }; // same — 지수가 1% 넘게 움직인 날 같은 방향(99차)
 }
+// 간밤 미국 업종(143차) — 국내 종목의 업종 대표 ETF가 간밤 ±3% 넘게 같은 방향으로 움직였으면(오늘 아침에 받은 overnight.json · 오늘 거래일 때만) 그 업종 —
+// 이유 기사가 없거나 약하면 '왜 움직였나'에 '간밤 미국 사이버보안(CIBR) +8.33% — 종목만의 이유 기사 없음'(12/4 안랩 +11%·라온시큐어 +15%·파수AI +13%가 미국 보안주 급등 다음 날이었다 ·
+// 봇 scripts/sources.mjs usSectorFor와 같은 기준)
+const US_BIG = 3;
+function usSectorOf(q, nx = typeof state === 'object' && state ? state.overnight : null, ms = Date.now()) {
+  if (!q || !q.ok || marketOf(q) !== 'KR' || !Number.isFinite(q.changePct) || !q.changePct || !nx || !Array.isArray(nx.sectors) || !Number.isFinite(nx.at)) return null;
+  const today = marketClock('Asia/Seoul', ms).day, at = Date.parse(q.asOf);
+  if (marketClock('Asia/Seoul', nx.at).day !== today || !Number.isFinite(at) || marketClock('Asia/Seoul', at).day !== today) return null;
+  return nx.sectors.filter((s) => s && Array.isArray(s.codes) && s.codes.includes(q.code) && Number.isFinite(s.pct) && Math.abs(s.pct) >= US_BIG && Math.sign(s.pct) === Math.sign(q.changePct))
+    .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct))[0] || null;
+}
 
 // 급등락 카드에 AI 종합분석이 아직 없을 때 [지금 상태, 이유] — status.json의 AI 상태 기준(키가 없으면 안내 안 함).
 // next: '12:10부터'·'곧'처럼 다음 분석 시각(순서 대기일 때)
@@ -818,9 +829,9 @@ const AI_FOLLOW_RE = /동조|동반|편승|흐름에\s*(?:따라|맞춰)/;
 const aiNoCause = (q, w, vs) => !!(w && /^AI/.test(w.src) && vs && vs.same && Math.sign(vs.diff) === Math.sign(q.changePct || 0) && Math.abs(vs.diff) >= 3 && AI_NOCAUSE_RE.test(w.text) && AI_FOLLOW_RE.test(w.text));
 function preferMarket(q, w, vs) {
   if (aiNoCause(q, w, vs)) return true;
-  if (!(vs && w && w.src === '뉴스')) return false;
-  if (vs.follows || vs.within) return weakTitle(w.text) || !w.item || newsDir(w.item, reasonNames(q)) !== Math.sign(q.changePct || 0);
-  return !!vs.same && weakTitle(w.text);
+  if (!(w && w.src === '뉴스')) return false;
+  if (vs && (vs.follows || vs.within)) return weakTitle(w.text) || !w.item || newsDir(w.item, reasonNames(q)) !== Math.sign(q.changePct || 0);
+  return !!((vs && vs.same) || usSectorOf(q)) && weakTitle(w.text); // 간밤 미국 업종이 크게 같은 방향이면 약한 기사보다 그 사실(143차)
 }
 // 정정 공시·자회사 공시 — 그날 움직임의 원인일 가능성이 낮아 이유로는 맞는 뉴스가 없을 때만(scripts/dart.mjs의 MINOR_DISC_RE와 같게)
 const MINOR_DISC_RE = /^\[(?:기재정정|첨부정정|첨부추가)\]|종속회사의주요경영사항|자회사의주요경영사항|결과보고서/; // [첨부추가]도(111차) · 자기주식 취득·처분 결과보고서도(132차, 봇과 같음)
@@ -1041,6 +1052,8 @@ function whyCell(q, vs) {
   if (w) return `${tag}<span class="src" title="${esc(w.label)}${w.day ? ` — ${esc(w.day)} 기사` : ''}">${w.src}</span>${w.day ? `<span class="muted">${esc(w.day)}</span> ` : ''}${esc(w.text)}`;
   if (vs && (vs.follows || vs.within)) return `${tag}<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)} 흐름 — 종목만의 이유 기사 없음</span>`;
   const off = q.ai === false;
+  const us = usSectorOf(q); // 간밤 미국 업종(143차) — 시장 흐름 안이 아니고 이유 기사가 없거나 약하면 그 업종의 간밤 등락(시장보다 더 움직인 줄보다 먼저)
+  if (us) return `<span class="muted">간밤 미국 ${esc(us.name)}(${esc(us.etf)}) ${fmtPct(us.pct)} — 종목만의 이유 기사 없음(${aiNoCause(q, w0, vs) ? 'AI도 뚜렷한 재료 못 찾음' : off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
   if (vs && vs.same) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}보다 ${Math.abs(vs.diff).toFixed(2)}%p 더 ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(${aiNoCause(q, w0, vs) ? 'AI도 뚜렷한 재료 못 찾음' : off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
   return `<span class="muted">아직 이유 정보가 없어요(${off ? '뉴스·공시 대기 · AI 꺼 둠' : '뉴스·공시·AI 대기'})</span>`;
 }

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, overnightDue, getOvernight, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeMorning, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeOut, themeDue, themeClean, themeMentions, againstMove, themeMorning, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
 } from './sources.mjs';
@@ -542,6 +542,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   if (!Object.values(quotesByCode).some((q) => q && q.ok)) console.warn('  ! 시세 없음 — moves.json 유지');
   else try {
     const prevMoves = readJson('moves.json');
+    // 간밤 미국(143차) — 그날 아침에 받은 overnight.json만 그날 국내 기록에 쓴다
+    const nxFile = readJson('overnight.json'), nxDay = nxFile && Number.isFinite(nxFile.at) ? ymdIn(nxFile.at, MARKET_TZ.KR) : '';
     const an = readJson('analysis.json') || {};
     const keepFrom = ymdIn(now - MOVE_KEEP_DAYS * 86400e3, MARKET_TZ.KR);
     const rank = { ai: 3, disc: 2, news: 1, mkt: 0.8 }; // 시장 흐름(32차)은 뉴스 아래·정정 공시 위
@@ -592,9 +594,13 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const mkWhy = mk ? { r: `${mk.name} ${sgnPct(mk.pct)} 흐름 — 종목만의 이유 기사 없음`, s: 'mkt' }
             : mkB ? { r: `${mkB.name} ${sgnPct(mkB.pct)}보다 ${Math.abs(q.changePct - mkB.pct).toFixed(2)}%p 더 ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음`, s: 'mkt' } : null;
           // AI 진단 끝말은 그날 등락에 맞춰(89차 — 진단은 만들 때 등락으로 맞추는데 그 뒤 등락이 줄면 '+3.31% … 급등'처럼 어긋났다) — 회차마다 다시 써서 마감 등락이 기준
+          // 간밤 미국 업종(143차, 화면 '왜 움직였나'와 같음) — 국내 종목이 시장 흐름 안(mk)이 아니고 그 업종 대표 ETF가 간밤 ±3% 넘게 같은 방향이면(그날 아침에 받은 것)
+          // 약한 기사·'시장보다 더' 줄보다 '간밤 미국 사이버보안(CIBR) +8.33% — 종목만의 이유 기사 없음'(12/4 안랩 +11%·라온시큐어 +15%가 미국 보안주 급등 다음 날이었다)
+          const us = !mk && it.market === 'KR' && nxDay === day ? usSectorFor(nxFile, it.code, q.changePct) : null;
+          const usWhy = us ? { r: `간밤 미국 ${us.name}(${us.etf}) ${sgnPct(us.pct)} — 종목만의 이유 기사 없음`, s: 'mkt' } : null;
           const why = a && a.headline && Number.isFinite(a.at) && ymdIn(a.at, tz) >= day ? { r: toneTail(a.headline, q.changePct), s: 'ai' }
-            : d ? { r: `[${d.tag || '공시'}] ${d.title}`, s: 'disc' } : n && (mk ? strongNews(n, q.changePct, names) : !(mkB && weakTitle(n.title))) ? { r: n.title, s: 'news' }
-            : mkWhy || (n ? { r: n.title, s: 'news' } : dMinor ? { r: `[${dMinor.tag || '공시'}] ${dMinor.title}`, s: 'disc' } : { r: '', s: '' });
+            : d ? { r: `[${d.tag || '공시'}] ${d.title}`, s: 'disc' } : n && (mk ? strongNews(n, q.changePct, names) : !((mkB || usWhy) && weakTitle(n.title))) ? { r: n.title, s: 'news' }
+            : usWhy || mkWhy || (n ? { r: n.title, s: 'news' } : dMinor ? { r: `[${dMinor.tag || '공시'}] ${dMinor.title}`, s: 'disc' } : { r: '', s: '' });
           const old = i >= 0 ? list[i] : null;
           // 예전에 남긴 뉴스 이유도 지금 규칙으로 다시 본다 — 시세 안내·방향이 반대인 기사(내린 날의 호재 기사 등)면
           // 지킬 만한 이유가 아니다(더 나은 게 없으면 비운다). 호재·악재 태그는 제목만으로 정해져 다시 계산해도 같다

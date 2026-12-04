@@ -4643,6 +4643,66 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
   assert.equal(f.overnightHtml({ ...D, at: at('2026-12-03T07:00:00') }, at('2026-12-04T07:30:00'), false), '', '오늘 받은 것만');
   assert.ok(appJs.includes("loadData('overnight.json', true)") && appJs.includes('${overnightHtml(state.overnight)}<div class="board-head">'), '받기·한눈에 위');
 });
+await test("왜 움직였나(143차): 국내 종목의 업종 대표 ETF가 간밤 ±3% 넘게 같은 방향이면(오늘 아침에 받은 것·오늘 거래) 이유 기사가 없거나 약할 때 '간밤 미국 사이버보안(CIBR) +8.33% — 종목만의 이유 기사 없음' · 같은 방향 기사·시장 흐름 안이면 그대로 · 반대 방향·3% 안쪽·지난날·미국 종목은 아님 · 급등락 기록도 · 봇=화면", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const a = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const b = appJs.slice(appJs.indexOf('// ---------- 데이터 지연 경고'), appJs.indexOf('// ---------- 내 종목 한눈에'));
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const now = Date.now();
+  const NX = { at: now, session: '20261203', sectors: [{ name: '사이버보안', etf: 'CIBR', pct: 8.33, codes: ['053800', '042510'] }, { name: '반도체', etf: 'SOXX', pct: 2.5, codes: ['005930'] }] };
+  const ctx = { state: { analysis: {}, news: {}, disc: {}, overnight: NX }, kstYmd, lastTimeOf: () => '' };
+  const f = vm.runInNewContext(`${top}${a}${b}${why}; ({ whyCell, usSectorOf })`, ctx);
+  const q = (code, pct, extra) => ({ code, name: code, market: 'KR', ok: true, changePct: pct, asOf: new Date(now).toISOString(), ...extra });
+  const flat = { name: '코스닥', pct: -0.66, diff: 12.05, same: false, follows: false, within: false };
+  const US_LINE = '간밤 미국 사이버보안(CIBR) +8.33% — 종목만의 이유 기사 없음';
+  // 실제 12/4 안랩 +11.39%(코스닥 -0.66%) — 이유 기사가 없으면 간밤 미국 업종
+  assert.ok(f.whyCell(q('053800', 11.39), flat).includes(US_LINE + '(AI 대기)'), '기사 없음 → 간밤 미국 업종');
+  assert.ok(f.whyCell(q('053800', 11.39, { ai: false }), flat).includes(US_LINE + '(AI 꺼 둠)'));
+  // 같은 방향 기사가 있으면 기사, 약한 글이면 간밤 미국 업종
+  ctx.state.news['053800'] = { items: [{ title: '안랩, 美 보안 위협 커지자 보안 솔루션 수요 기대에 급등', pubMs: now - 600e3, sentiment: { label: '호재', tone: 'pos' } }] };
+  assert.ok(f.whyCell(q('053800', 11.39), flat).includes('보안 솔루션 수요 기대에 급등'), '같은 방향 기사는 그대로');
+  ctx.state.news['053800'] = { items: [{ title: '안랩·라온시큐어 주가 전망, 지지선 지킬까?', pubMs: now - 600e3, sentiment: { label: '중립', tone: 'neutral' } }] };
+  assert.ok(f.whyCell(q('053800', 11.39), flat).includes(US_LINE), '약한 글보다 간밤 미국 업종');
+  ctx.state.news['053800'] = { items: [] };
+  // 시장 흐름 안이면 시장 흐름 줄 · 시장보다 더 움직였으면 간밤 미국 업종이 먼저
+  assert.ok(f.whyCell(q('053800', 3.2), { name: '코스닥', pct: 3.0, diff: 0.2, same: true, follows: true, within: true }).includes('코스닥 +3.00% 흐름'), '시장 흐름 안');
+  assert.ok(f.whyCell(q('053800', 11.39), { name: '코스닥', pct: 1.5, diff: 9.89, same: true, follows: false, within: false }).includes(US_LINE), '시장보다 더 → 간밤 미국 업종 먼저');
+  // 아닌 때
+  assert.equal(f.usSectorOf(q('053800', -2.5)), null, '반대 방향');
+  assert.equal(f.usSectorOf(q('005930', 3.0)), null, '업종이 3% 안쪽');
+  assert.equal(f.usSectorOf(q('053800', 11.39, { market: 'US' })), null, '미국 종목');
+  assert.equal(f.usSectorOf(q('053800', 11.39, { asOf: new Date(now - 2 * 864e5).toISOString() })), null, '지난 거래일 시세');
+  assert.equal(f.usSectorOf(q('053800', 11.39), { ...NX, at: now - 2 * 864e5 }), null, '지난날 받은 것');
+  assert.ok(f.whyCell(q('053800', -2.5), flat).includes('아직 이유 정보가 없어요'));
+  // 봇 급등락 기록 — 10/15 12:00, 그날 아침 overnight.json(반도체 +4.35%에 005930) · 기사 없음·지수 반대 방향
+  assert.deepEqual(src.usSectorFor(NX, '053800', 11.39)?.etf, 'CIBR');
+  assert.equal(src.usSectorFor(NX, '053800', -1), null);
+  assert.equal(src.usSectorFor(NX, '005930', 3.0), null, '봇도 3% 안쪽 업종은 아님');
+  const root = workspace();
+  writeData(root, 'overnight.json', { at: T('2026-10-14T22:30:00Z'), session: '20261014', sectors: [{ name: '반도체', etf: 'SOXX', pct: 4.35, codes: ['005930'] }], news: [] });
+  const none = () => text('<?xml version="1.0"?><rss><channel></channel></rss>');
+  await pipeline(root, { gemini: () => text('upstream error', 500), news: none, krAt: NOW_KR });
+  assert.deepEqual(read(root, 'moves.json')['005930'][0], { d: '20261015', p: 4.2, r: '간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', s: 'mkt' }, '급등락 기록');
+  const r2 = workspace();
+  writeData(r2, 'overnight.json', { at: T('2026-10-13T22:30:00Z'), session: '20261013', sectors: [{ name: '반도체', etf: 'SOXX', pct: 4.35, codes: ['005930'] }], news: [] });
+  await pipeline(r2, { gemini: () => text('upstream error', 500), news: none, krAt: NOW_KR });
+  assert.notEqual(read(r2, 'moves.json')['005930'][0].r, '간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', '지난날 받은 것은 안 씀');
+  // 약한 글뿐이면 간밤 미국 업종 · 시장 흐름 안(코스피 +4%에 +4.2%)이면 시장 흐름 줄
+  const NXF = { at: T('2026-10-14T22:30:00Z'), session: '20261014', sectors: [{ name: '반도체', etf: 'SOXX', pct: 4.35, codes: ['005930'] }], news: [] };
+  const weak = (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)} 주가 전망, 지지선 지킬까? - 테스트일보</title><link>https://news.example.com/w</link><pubDate>${new Date(Date.now() - 600e3).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
+  const r3 = workspace();
+  writeData(r3, 'overnight.json', NXF);
+  await pipeline(r3, { gemini: () => text('upstream error', 500), news: weak, krAt: NOW_KR });
+  assert.equal(read(r3, 'moves.json')['005930'][0].r, '간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', '약한 글보다 간밤 미국 업종');
+  const r4 = workspace();
+  writeData(r4, 'overnight.json', NXF);
+  writeData(r4, 'stocklist.json', { v: 2, kr: [['005930', '삼성전자', 'KOSPI', 1], ['000660', 'SK하이닉스', 'KOSPI', 2]], us: [['AAPL', '애플', 'Apple Inc.', 'NASDAQ', 1]], meta: {} }); // 상장 시장(코스피)을 알아야 시장 흐름 비교
+  await pipeline(r4, { gemini: () => text('upstream error', 500), news: none, idxPct: 4.0, krAt: NOW_KR });
+  assert.equal(read(r4, 'moves.json')['005930'][0].r, '코스피 +4.00% 흐름 — 종목만의 이유 기사 없음', '시장 흐름 안이면 시장 흐름 줄');
+});
 await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여는 날 09:00~11:00)만 · 등락 +N%·시가 대비 +N%·프리마켓 +N%(첫 체결 전·오늘 체결만) 처음 넘을 때 · 같은 종목·조건 하루 한 번 · 한 메시지로 · 기준은 config/alerts.json(이상하면 기본) · 토큰·대화 번호 없으면 안 보냄 · 보내기 실패면 기록 안 함 · 워크플로', async () => {
   const al = await import(new URL('./alerts.mjs', import.meta.url));
   const at = (s) => T(s + '+09:00');

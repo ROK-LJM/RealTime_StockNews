@@ -902,6 +902,13 @@ export async function getOvernight(now = Date.now()) {
   try { news = (await googleNews('뉴욕증시 마감', true, 1)).filter((it) => Number.isFinite(it.pubMs) && it.pubMs >= from).slice(0, 3).map((it) => ({ t: it.title, link: it.link, src: it.source, ms: it.pubMs })); } catch { /* 기사 없이 업종만 */ }
   return { at: now, session, sectors: sectors.map(({ t, ...s }) => s), news };
 }
+// 그 종목이 든 업종의 대표 ETF가 간밤 ±3% 넘게 같은 방향으로 움직였으면 그 업종(143차 — 급등락 기록·'왜 움직였나'의 사실 줄, docs/app.js usSectorOf와 같은 기준)
+export const US_BIG = 3;
+export function usSectorFor(nx, code, pct) {
+  if (!nx || !Array.isArray(nx.sectors) || !Number.isFinite(pct) || !pct) return null;
+  return nx.sectors.filter((s) => s && Array.isArray(s.codes) && s.codes.includes(code) && Number.isFinite(s.pct) && Math.abs(s.pct) >= US_BIG && Math.sign(s.pct) === Math.sign(pct))
+    .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct))[0] || null;
+}
 
 // ---------- 무료 AI(Gemini) — 핵심 뉴스/종합 분석 판단 ----------
 // GEMINI_API_KEY(저장소 Secret)가 있으면 AI가 핵심을 분석. 없거나 실패하면 null → 헤드라인 폴백.
