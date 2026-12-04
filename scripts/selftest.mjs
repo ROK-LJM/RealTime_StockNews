@@ -6391,6 +6391,85 @@ await test('봇: 코스피·코스닥 하루 종가 1년(indexhist.json — 매�
   assert.ok(!fs.existsSync(file(r2, 'indexhist.json')));
 });
 
+await test('Pages 배포 기다리기(pages-wait.mjs, 144차): 진행·대기 중인 Pages 배포만 셈(다른 워크플로·끝난 것·10분 넘게 도는 것은 아님) · wait — 끝날 때까지 최대 시간만큼 · busy — 아직 돌면 0(이번 분은 안 밂)·끝났거나 모르면 1 · 확인 실패·토큰 없음이면 안 기다림 · 워크플로가 푸시 전에 부름 · .nojekyll', async () => {
+  const pw = await import(new URL('./pages-wait.mjs', import.meta.url));
+  const now = T('2026-12-04T09:40:00+09:00');
+  const iso = (ms) => new Date(ms).toISOString();
+  const run = (o = {}) => ({ name: 'pages build and deployment', path: pw.PAGES_PATH, status: 'in_progress', created_at: iso(now - 61e3), run_started_at: iso(now - 60e3), ...o });
+  // 어떤 실행을 '배포 중'으로 보나
+  assert.equal(pw.busyPages([], now), null, '없음');
+  assert.equal(pw.busyPages(null, now), null, '목록 아님');
+  assert.ok(pw.busyPages([run()], now), '진행 중');
+  assert.ok(pw.busyPages([run({ status: 'queued' })], now), '대기 중도 — 밀면 같이 취소된다');
+  assert.equal(pw.busyPages([run({ status: 'completed' })], now), null, '끝난 것');
+  assert.equal(pw.busyPages([run({ path: '.github/workflows/update.yml' })], now), null, '다른 워크플로');
+  assert.equal(pw.busyPages([run({ run_started_at: iso(now - 11 * 60e3) })], now), null, '10분 넘게 도는 건 멈춘 것으로 — 안 기다림');
+  assert.ok(pw.busyPages([run({ run_started_at: iso(now - 9 * 60e3) })], now), '9분째는 기다림');
+  assert.ok(pw.busyPages([run({ run_started_at: null })], now), '시작 시각이 없으면 만든 시각');
+  assert.equal(pw.busyPages([run({ run_started_at: null, created_at: 'x' })], now), null, '시각을 모르면 안 기다림');
+  assert.ok(pw.busyPages([run({ status: 'completed' }), run({ status: 'queued' })], now), '목록 어디에 있든');
+  // 기다리기 — 시계·잠은 가짜(잠이 50번 넘으면 끝없는 기다림으로 실패)
+  let t, calls, naps;
+  const reset = () => { t = now; calls = 0; naps = []; };
+  const clock = () => t;
+  const sleep = async (ms) => { naps.push(ms); if (naps.length > 50) throw new Error('끝없이 기다림'); t += ms; };
+  const seq = (...lists) => async () => { const l = lists[Math.min(calls, lists.length - 1)]; calls++; if (l instanceof Error) throw l; return l; };
+  reset();
+  assert.deepEqual(await pw.waitPages({ listRuns: seq([run({ status: 'completed' })]), maxMs: 240e3, clock, sleep }), { r: 'free', waited: 0 }, '돌던 배포 없음 — 바로');
+  assert.deepEqual(naps, []);
+  reset();
+  assert.deepEqual(await pw.waitPages({ listRuns: seq([run()], [run()], []), maxMs: 240e3, clock, sleep }), { r: 'free', waited: 16e3 }, '8초마다 다시 보다가 끝나면 바로');
+  assert.equal(calls, 3);
+  reset();
+  assert.deepEqual(await pw.waitPages({ listRuns: seq([run()]), maxMs: 30e3, clock, sleep }), { r: 'timeout', waited: 30e3 }, '최대 시간까지만');
+  assert.deepEqual(naps, [8e3, 8e3, 8e3, 6e3], '마지막은 남은 만큼만');
+  reset();
+  assert.deepEqual(await pw.waitPages({ listRuns: seq([run()]), maxMs: 0, clock, sleep }), { r: 'timeout', waited: 0 }, '0초면 보기만');
+  reset();
+  assert.deepEqual(await pw.waitPages({ listRuns: seq(new Error('HTTP 502')), maxMs: 240e3, clock, sleep }), { r: 'unknown', waited: 0 }, '확인 실패 — 안 기다림');
+  reset();
+  assert.deepEqual(await pw.waitPages({ listRuns: seq([run()], new Error('timeout')), maxMs: 240e3, clock, sleep }), { r: 'unknown', waited: 8e3 }, '기다리다 실패해도 더 안 기다림');
+  // 종료 코드 — busy: 아직 돌면 0(이번엔 안 밂) · wait: 늘 0
+  assert.deepEqual(['free', 'timeout', 'unknown'].map((r) => pw.exitCodeOf('busy', r)), [1, 0, 1]);
+  assert.deepEqual(['free', 'timeout', 'unknown'].map((r) => pw.exitCodeOf('wait', r)), [0, 0, 0]);
+  // Actions 목록 받기 — 이 저장소의 Pages 배포(event=dynamic)만 · 워크플로 자체 토큰 · 시간 제한
+  const seen = [];
+  const fake = (status, body) => async (u, o) => { seen.push({ u, o }); return { ok: status === 200, status, json: async () => body }; };
+  const list = await pw.runsLister({ token: 'TKN', repo: 'ROK-LJM/RealTime_StockNews', fetchImpl: fake(200, { workflow_runs: [run()] }) })();
+  assert.equal(list.length, 1);
+  assert.equal(seen[0].u, 'https://api.github.com/repos/ROK-LJM/RealTime_StockNews/actions/runs?event=dynamic&per_page=10');
+  assert.equal(seen[0].o.headers.Authorization, 'Bearer TKN');
+  assert.ok(seen[0].o.signal, '시간 제한');
+  await assert.rejects(pw.runsLister({ token: 'TKN', repo: 'a/b', fetchImpl: fake(403, {}) })(), /403/);
+  await assert.rejects(pw.runsLister({ token: 'TKN', repo: 'a/b', fetchImpl: fake(200, { message: 'x' }) })(), /모양/);
+  // 명령 — 기본 시간(wait 240초·busy 40초) · 초를 주면 그만큼 · 토큰·저장소가 없으면 안 기다림(받지도 않음)
+  const ENV = { GITHUB_TOKEN: 'TKN', GITHUB_REPOSITORY: 'a/b' };
+  const busyRuns = () => fake(200, { workflow_runs: [run()] });
+  reset();
+  assert.deepEqual(await pw.runCli(['busy'], ENV, { fetchImpl: busyRuns(), clock, sleep }), { r: 'timeout', waited: 40e3, code: 0 }, 'busy 기본 40초 — 아직 돌면 이번엔 안 밂');
+  reset();
+  assert.deepEqual(await pw.runCli(['wait'], ENV, { fetchImpl: busyRuns(), clock, sleep }), { r: 'timeout', waited: 240e3, code: 0 }, 'wait 기본 240초 — 그래도 민다');
+  reset();
+  assert.deepEqual(await pw.runCli(['busy', '16'], ENV, { fetchImpl: busyRuns(), clock, sleep }), { r: 'timeout', waited: 16e3, code: 0 }, '초를 주면 그만큼');
+  reset();
+  assert.deepEqual(await pw.runCli(['busy'], ENV, { fetchImpl: fake(200, { workflow_runs: [] }), clock, sleep }), { r: 'free', waited: 0, code: 1 }, '돌던 배포 없음 — 민다');
+  reset();
+  assert.deepEqual(await pw.runCli(['busy'], ENV, { fetchImpl: fake(500, {}), clock, sleep }), { r: 'unknown', waited: 0, code: 1 }, 'API 실패 — 민다');
+  reset(); seen.length = 0;
+  assert.deepEqual(await pw.runCli(['busy'], {}, { fetchImpl: busyRuns(), clock, sleep }), { r: 'unknown', waited: 0, code: 1 }, '토큰 없음(로컬) — 민다');
+  assert.deepEqual(await pw.runCli(['wait'], { GITHUB_TOKEN: 'TKN' }, { fetchImpl: busyRuns(), clock, sleep }), { r: 'unknown', waited: 0, code: 0 }, '저장소 이름 없음');
+  assert.equal(seen.length, 0, '받지도 않음');
+  // 워크플로 — 권한(읽기만) · 정규 회차는 커밋 뒤 푸시 전에 기다림 · 아침 눈금은 아직 돌면 그 분은 건너뛰고 끝에서 꼭 민다 · 토큰은 푸시하는 두 단계에만
+  const yml = fs.readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(yml, /^permissions:\n  contents: write\n(?:  #.*\n)?  actions: read\n/m, 'actions: read 권한');
+  assert.match(yml, /git commit -m "data: [^\n]*\n(?:\s*#[^\n]*\n)*\s*node scripts\/pages-wait\.mjs wait 240 \|\| true\n(?:\s*#[^\n]*\n)*\s*for i in 1 2 3 4 5; do/, '정규 회차 — 커밋 뒤 푸시 전에 기다림');
+  assert.match(yml, /^ {10}pending=0\n {10}for n in \$\(seq 1 22\); do/m, '처음엔 밀 것 없음');
+  assert.match(yml, /git commit -q -m "data\(개장\): [^\n]*"; pending=1; fi\n\s*if \[ "\$pending" = 0 \]; then continue; fi\n\s*if node scripts\/pages-wait\.mjs busy 40; then continue; fi\n\s*for i in 1 2 3; do\n\s*if git pull -q --rebase --autostash origin main && git push -q origin HEAD:main; then pending=0; break; fi/, '아침 눈금 — 아직 돌면 이번 분은 건너뜀');
+  assert.match(yml, /\n {10}done\n {10}if \[ "\$pending" = 1 \]; then\n {12}node scripts\/pages-wait\.mjs wait 120 \|\| true\n {12}for i in 1 2 3; do\n {14}if git pull -q --rebase --autostash origin main && git push -q origin HEAD:main; then break; fi/, '끝에서 못 민 커밋을 꼭 민다');
+  assert.equal((yml.match(/GITHUB_TOKEN: \$\{\{ github\.token \}\}/g) || []).length, 2, '토큰은 푸시하는 두 단계에만');
+  assert.ok(fs.existsSync(new URL('../docs/.nojekyll', import.meta.url)), 'Jekyll 빌드 건너뜀(배포가 짧아지게)');
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

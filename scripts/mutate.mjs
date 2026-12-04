@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const PAGES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const S = 'scripts/sources.mjs', F = 'scripts/fetch.mjs', B = 'scripts/aibudget.mjs', W = 'scripts/watchlist-apply.mjs', U = 'scripts/util.mjs';
-const D = 'scripts/dart.mjs', C = 'scripts/calendar.mjs', A = 'docs/app.js', CJ = 'docs/calendar.js', BU = 'scripts/burst.mjs', Y = '.github/workflows/update.yml', AL = 'scripts/alerts.mjs', AT = '.github/workflows/alert-test.yml', RV = 'docs/review.js', RH = 'docs/review.html', CS = 'docs/style.css';
+const D = 'scripts/dart.mjs', C = 'scripts/calendar.mjs', A = 'docs/app.js', CJ = 'docs/calendar.js', BU = 'scripts/burst.mjs', Y = '.github/workflows/update.yml', AL = 'scripts/alerts.mjs', AT = '.github/workflows/alert-test.yml', RV = 'docs/review.js', RH = 'docs/review.html', CS = 'docs/style.css', PW = 'scripts/pages-wait.mjs';
 const R = String.raw;
 
 // [이름, 파일, 찾을 글(그 파일에 정확히 한 번), 바꿀 글]
@@ -349,6 +349,28 @@ const MUTANTS = [
   ["[지수 핵심 폭] 개장 전 분석도 맞춤", A, " || kst(aiAt).slice(11, 16) < '09:00') return s;", ") return s;"],
   ["[지수 핵심 폭] 화면에 안 씀", A, "${esc(plainEnd(coreMag(ai.summary, mags, b.reason.aiAt)))}", "${esc(plainEnd(ai.summary))}"],
   ["[지수 핵심 폭] 다른 지수 안 맞춤", A, "  const mags = briefs.map((x) => [x.name, x.changePct]);", "  const mags = briefs.slice(0, 1).map((x) => [x.name, x.changePct]);"],
+  // ---------- 144차 — 앞 커밋의 Pages 배포가 끝나기 전에 밀지 않기(12/4 GitHub가 느릴 때 1분 푸시가 배포를 모두 취소) ----------
+  ["[144 배포 기다리기] 대기 중인 배포 안 셈", PW, "'queued', 'in_progress'", "'in_progress'"],
+  ["[144 배포 기다리기] 멈춘 배포도 기다림", PW, "Number.isFinite(t) && now - t < stuckMs", "Number.isFinite(t)"],
+  ["[144 배포 기다리기] 시각 모르면 기다림", PW, "return Number.isFinite(t) && now - t < stuckMs;", "return !Number.isFinite(t) || now - t < stuckMs;"],
+  ["[144 배포 기다리기] 다른 워크플로도 셈", PW, "r.path !== PAGES_PATH || ", ""],
+  ["[144 배포 기다리기] 확인 실패에도 기다림", PW, "catch { return { r: 'unknown', waited: clock() - t0 }; }", "catch { runs = [{ path: PAGES_PATH, status: 'in_progress', created_at: new Date(clock()).toISOString() }]; }"],
+  ["[144 배포 기다리기] 최대 시간 넘겨 잠", PW, "await sleep(Math.min(pollMs, left));", "await sleep(pollMs);"],
+  ["[144 배포 기다리기] busy 종료 코드 거꾸로", PW, "(r === 'timeout' ? 0 : 1)", "(r === 'timeout' ? 1 : 0)"],
+  ["[144 배포 기다리기] wait도 종료 코드 1", PW, "(r === 'timeout' ? 0 : 1) : 0)", "(r === 'timeout' ? 0 : 1) : 1)"],
+  ["[144 배포 기다리기] busy 기본 시간 240초", PW, "DEFAULT_SEC = { wait: 240, busy: 40 }", "DEFAULT_SEC = { wait: 240, busy: 240 }"],
+  ["[144 배포 기다리기] 초 무시", PW, "Number.isFinite(sec) && sec >= 0 ? sec : DEFAULT_SEC[mode]", "DEFAULT_SEC[mode]"],
+  ["[144 배포 기다리기] 토큰 없어도 받음", PW, "token && repo ? await waitPages", "repo || token ? await waitPages"],
+  ["[144 배포 기다리기] Pages 배포만 받지 않음", PW, "actions/runs?event=dynamic&per_page=10", "actions/runs?per_page=10"],
+  ["[144 배포 기다리기] 응답 실패 그대로 씀", PW, "if (!res.ok) throw new Error(`Actions 목록 ${res.status}`);", ""],
+  ["[144 배포 기다리기] 정규 회차 안 기다림", Y, "          node scripts/pages-wait.mjs wait 240 || true\r\n", ""],
+  ["[144 배포 기다리기] 아침 눈금 안 기다림", Y, "            if node scripts/pages-wait.mjs busy 40; then continue; fi\r\n", ""],
+  ["[144 배포 기다리기] 끝에서 안 밂", Y, "          if [ \"$pending\" = 1 ]; then", "          if false; then"],
+  ["[144 배포 기다리기] 밀고 나서 그대로 남음", Y, "then pending=0; break; fi", "then break; fi"],
+  ["[144 배포 기다리기] 커밋해도 밀 것 없음", Y, "; pending=1; fi", "; fi"],
+  ["[144 배포 기다리기] 처음부터 밀 것 있음", Y, "          pending=0\r\n          for n in", "          pending=1\r\n          for n in"],
+  ["[144 배포 기다리기] 권한 없음", Y, "  actions: read\r\n", ""],
+  ["[144 배포 기다리기] 아침 토큰 안 넘김", Y, "          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}\r\n          GITHUB_TOKEN: ${{ github.token }}\r\n", "          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}\r\n"],
   // ---------- 143차 — '왜 움직였나'·급등락 기록: 이유 기사가 없거나 약하면 간밤 미국 업종(±3% 같은 방향) 사실 줄 ----------
   ["[143 간밤 업종 화면] 줄 없음", A, "  if (us) return `<span class=\"muted\">간밤 미국 ${esc(us.name)}", "  if (false) return `<span class=\"muted\">간밤 미국 ${esc(us.name)}"],
   ["[143 간밤 업종 화면] 3% 기준 없음", A, "Number.isFinite(s.pct) && Math.abs(s.pct) >= US_BIG && Math.sign(s.pct) === Math.sign(q.changePct))", "Number.isFinite(s.pct) && Math.sign(s.pct) === Math.sign(q.changePct))"],

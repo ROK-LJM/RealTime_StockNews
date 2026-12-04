@@ -12,6 +12,8 @@ on:
 # 데이터 JSON을 저장소에 커밋해야 하므로 쓰기 권한 필요
 permissions:
   contents: write
+  # 푸시 전에 앞 커밋의 Pages 배포가 아직 도는지 본다(144차 — scripts/pages-wait.mjs, 읽기만)
+  actions: read
 
 # 동시 실행 방지
 concurrency:
@@ -56,6 +58,9 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
 
       - name: 변경분 커밋 & 푸시
+        env:
+          # 앞 커밋의 Pages 배포가 아직 도는지 보는 데만 쓴다(144차 — 이 워크플로 자체 토큰 · actions: read)
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -65,6 +70,9 @@ jobs:
             exit 0
           fi
           git commit -m "data: $(date -u +%FT%TZ)"
+          # 앞 커밋의 Pages 배포가 아직 돌면 끝날 때까지(최대 4분) 기다렸다가 민다 — 배포 중에 밀면 GitHub가 그 배포를 취소한다(144차 —
+          # 12/4 GitHub가 느려 배포가 2~6분 걸리자 1분마다 오는 푸시가 배포를 모두 취소해 사이트가 09:33에서 40분 넘게 멈췄다)
+          node scripts/pages-wait.mjs wait 240 || true
           # 종목 목록(stocklist.yml)·종목 편집(watchlist.yml)·사람도 main에 커밋하므로, 겹쳐서 푸시가 거절되면
           # 최신 main에 다시 얹어 재시도한다(서로 다른 파일이라 보통 충돌 없음). 그래도 안 되면 이번 회차는 건너뛰고
           # 다음 회차가 새로 만든다 — 회차 실패로 표시하지 않고 경고만 남긴다.
@@ -87,16 +95,29 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
+          # 144차 — 앞 커밋의 Pages 배포가 40초 기다려도 아직 돌면 이번 분은 밀지 않고(밀면 그 배포가 취소된다) 다음 분에 함께 민다.
+          # 그래서 밀 커밋이 남았는지(pending)를 따로 센다 — 못 민 커밋은 끝에서 배포가 끝나길(최대 2분) 기다렸다가 꼭 민다(다음 회차는 최신 main에서 시작)
+          pending=0
           for n in $(seq 1 22); do
             node scripts/burst.mjs || break
             node scripts/alerts.mjs
             git add docs/data state
-            if git diff --staged --quiet; then continue; fi
-            git commit -q -m "data(개장): $(date -u +%FT%TZ)"
+            if ! git diff --staged --quiet; then git commit -q -m "data(개장): $(date -u +%FT%TZ)"; pending=1; fi
+            if [ "$pending" = 0 ]; then continue; fi
+            if node scripts/pages-wait.mjs busy 40; then continue; fi
+            for i in 1 2 3; do
+              if git pull -q --rebase --autostash origin main && git push -q origin HEAD:main; then pending=0; break; fi
+              git rebase --abort 2>/dev/null || true
+              sleep 2
+            done
+          done
+          if [ "$pending" = 1 ]; then
+            node scripts/pages-wait.mjs wait 120 || true
             for i in 1 2 3; do
               if git pull -q --rebase --autostash origin main && git push -q origin HEAD:main; then break; fi
               git rebase --abort 2>/dev/null || true
               sleep 2
             done
-          done
+          fi
