@@ -686,6 +686,11 @@ const LISTING_RE = /(ELW|ETN|ETF|리츠|스팩)[^…]{0,30}상장|신규\s*상�
 const SPORTS_RE = /(?<!지)배구|V-?리그|KOVO|K리그|범실|블로킹|서브\s?리시브|승점|\d연승|\d연패|홈\s?개막전|홈경기|원정경기|\[(?:IS\s[^\]]*|게임노트)\]|\d\s?(?:대|-|:)\s?\d\s*(?:완승|완패|완파|승리|패배|격파|일축|역전)|라이온즈|트윈스|이글스|베어스|타이거즈|자이언츠|랜더스|히어로즈|다이노스|스코어\s?예측|승리\s?확률/;
 // 스포츠 기사(SPORTS_RE)·'우승'·[사진]·[포토] 사진 기사도 이유 아님(103차 — '삼성 우승 기념? …주가 급락에 개미들 풍자'·'[사진]현대건설 조던, '대각선 공격'')
 const CSR_RE = new RegExp(/인버스|관람|수상(?!한)|김장|동반성장|추모|우수상|프로젝트상|경진|기부|후원|봉사|성금|장학금|헌혈|연탄|사회공헌|이웃\s*사랑|나눔\s*(?:행사|활동|캠페인)|공채|(?:신입|경력|하반기|상반기)\s?(?:사원\s?)?채용|채용\s?(?:공고|설명회|박람회)|인턴\s?(?:모집|채용)|화합\s?(?:행사|목적)|축구\s?교실|공연\s?관람|직업\s?훈련|산학\s?협력|인재\s?양성|브랜드\s?평판|^(?=.*\$[A-Z]{1,5}\b).*\b(?:Stock|Shares?|Stake|Position|Holdings?)\b/.source + String.raw`|우승|\[(?:사진|포토)\]|` + SPORTS_RE.source);
+// 홍보성 소식(출시·공동 개발·업무협약·MOU·맞손·제휴·개발 착수·인증 획득·특허·론칭·기술 이전)은 방향 말이 없으면 내린 날의 이유가 아니다(145차, 봇과 같음 —
+// 11/30 LG생활건강 -5.94%에 '…콜라겐 출시', 12/4 로보티즈 -4.64%에 '…휴머노이드 학습 데이터 공동 구축') · 무산·지연·논란 말이 붙으면 그대로 · 오른 날은 그대로
+const PR_RE = /출시|공동\s?(?:구축|개발|연구|마케팅|진출|사업)|업무\s?협약|협약\s?(?:체결|맺)|MOU|양해각서|맞손|손잡|손\s잡|파트너십|제휴|개발\s?(?:착수|완료|성공)|인증\s?(?:획득|취득)|특허\s?(?:취득|등록|획득)|론칭|런칭|기술\s?이전/;
+const PR_STOP_RE = /중단|종료|해지|해제|지연|연기|철회|무산|결렬|불발|취소|실패|좌초|백지화|논란|소송|의혹|우려|리스크|경고|부진|적자|손실/;
+const prNews = (t) => PR_RE.test(t) && !PR_STOP_RE.test(t);
 // '반등 열쇠·조건·가능성·기대·여부·시도·신호·불씨…'의 반등은 전망 말이라 오름 말로 세지 않는다(135차, 봇과 같음)
 const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
 // '…2.80% 조정'·'조정세'·'조정 국면'도 내림 말('목표가 상향 조정'처럼 방향이 붙은 조정은 아님)
@@ -756,7 +761,7 @@ function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
-  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s)
+  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         || (weakTitle(it.title) && !REPORT_RE.test(it.title)))) // 지난 날의 약한 글도 오늘 이유 아님 — 증권사 리포트 요약은 그대로(138차, 봇과 같음)
       && !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day)) // 거래일이 지난 뒤엔 그 뒤에 나온 기사도 그날 이유 아님(134차, 봇과 같음 — 개장 전 '왜 움직였나'는 지난 거래일 것)

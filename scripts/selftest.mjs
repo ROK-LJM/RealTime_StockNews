@@ -2042,7 +2042,10 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   // 실제 제목(2026-10-22) — LG전자우 -3.62%
   const good = it('LG전자, 스마트팩토리 사업 공공 인프라로 확대…2년 만에 수주 1조 돌파', 14, 'pos');
   const plain = it("LG전자, 수자원공사와 맞손…시화조력발전소에 'AI' 심는다", 12);
-  assert.equal(pick([good, plain], -3.62, ['LG전자']), plain.title, '내린 날: 방향 말 없는 호재 기사는 이유 아님');
+  // 145차부터 방향 말 없는 홍보성 소식('…와 맞손')도 내린 날의 이유가 아니다 — 호재 기사를 빼는지는 홍보성이 아닌 중립 기사와 함께 본다
+  assert.equal(pick([good, plain], -3.62, ['LG전자']), null, '내린 날: 방향 말 없는 호재 기사도, 홍보성 맞손 소식(145차)도 이유 아님');
+  const calm = it('LG전자, 스마트팩토리 사업 점검', 11);
+  assert.equal(pick([good, calm], -3.62, ['LG전자']), calm.title, '내린 날: 방향 말 없는 호재 기사는 이유 아님');
   assert.equal(pick([good], -3.62, ['LG전자']), null, '그것뿐이면 이유 없음');
   assert.equal(pick([plain, good], 3.62, ['LG전자']), good.title, '오른 날: 같은 방향(호재) 기사를 더 최근의 중립 기사보다 먼저');
   // 현대차 -3.55% — 더 최근의 중립 기사보다 '추락' 기사
@@ -6468,6 +6471,50 @@ await test('Pages 배포 기다리기(pages-wait.mjs, 144차): 진행·대기 �
   assert.match(yml, /\n {10}done\n {10}if \[ "\$pending" = 1 \]; then\n {12}node scripts\/pages-wait\.mjs wait 120 \|\| true\n {12}for i in 1 2 3; do\n {14}if git pull -q --rebase --autostash origin main && git push -q origin HEAD:main; then break; fi/, '끝에서 못 민 커밋을 꼭 민다');
   assert.equal((yml.match(/GITHUB_TOKEN: \$\{\{ github\.token \}\}/g) || []).length, 2, '토큰은 푸시하는 두 단계에만');
   assert.ok(fs.existsSync(new URL('../docs/.nojekyll', import.meta.url)), 'Jekyll 빌드 건너뜀(배포가 짧아지게)');
+});
+
+await test('이유(145차): 내린 날엔 방향 말 없는 홍보성 소식(출시·공동 구축·업무협약·MOU·맞손·인증 획득…)을 이유로 안 씀(봇·화면 같음) · 무산·지연·논란 말이 붙으면·방향 말이 있으면·오른 날은 그대로 · 지난 급등락 기록도 비움', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const f = vm.runInNewContext(block + '; ({ pickReasonNews })', { state: { analysis: {}, news: {}, disc: {} }, kstYmd });
+  const day = '20261204', at = T('2026-12-04T10:09:00+09:00');
+  const it = (title) => ({ title, pubMs: at, sentiment: src.tagSentiment(title) });
+  const both = (list, pct, names = []) => {
+    const a = src.pickReasonNews(list, pct, day, kstYmd, names), b = f.pickReasonNews(list, pct, day, kstYmd, names);
+    assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음: ' + list.map((x) => x.title).join(' / '));
+    return a?.title ?? null;
+  };
+  // 실제 제목 — 11/30 LG생활건강 -5.94% · 12/4 로보티즈 -4.64%(그날 기사 그대로)
+  const PR = ['LG생활건강, ‘플라셀 나이트 콜라겐’ 출시…저분자 어린연어콜라겐펩타이드 최대 함량', '무빈·로보티즈, 휴머노이드 학습 데이터 공동 구축',
+    '라이다 모션 데이터 무빈, 로보티즈와 휴머노이드 학습용 데이터 MOU', 'GS건설, 현대건설·현대ENG와 건설로봇 도입 ‘맞손’',
+    '해수부·한화오션, 거제 바다숲 조성 업무협약', 'LIG D&A, NATO 품질보증시스템(AQAP-2110) 인증 획득', '한화에어로스페이스, 1만파운드급 항공엔진 개발 착수…국산 엔진 기술 자립 가속',
+    "에이피알, 첫 EBD 의료기기 '메디큐브 맥스트리' 론칭", 'LS머트리얼즈·LS일렉트릭, 순간 전력 변동 대응 기술 공동 개발'];
+  for (const t of PR) {
+    assert.equal(src.tagSentiment(t).tone, 'neutral', '방향 말 없는 홍보성: ' + t);
+    assert.equal(both([it(t)], -4.64), null, '내린 날엔 이유 아님: ' + t);
+    assert.equal(both([it(t)], 4.64), t, '오른 날은 그대로: ' + t);
+    assert.equal(both([it(t), it('반도체 업황 점검')], -3), '반도체 업황 점검', '다른 기사가 있으면 그것: ' + t);
+  }
+  // 무산·지연·논란 말이 붙으면 내린 날의 이유가 될 수 있다 · 방향 말이 있으면 그 방향대로 · 홍보 말이 없으면 그대로
+  for (const t of ['로보티즈, 휴머노이드 공동 개발 중단', '에이피알, 의료기기 출시 지연', 'MOU 체결 논란', '에이피알, 기기 출시 일정 해지 통보']) assert.equal(both([it(t)], -4.64), t, '무산·지연: ' + t);
+  assert.equal(both([it('로보티즈, MOU 소식에도 하락')], -4.64), '로보티즈, MOU 소식에도 하락', '내림 말이 있으면 그대로');
+  assert.equal(both([it('로보티즈, 휴머노이드 데이터 MOU에 상승')], -4.64), null, '오름 말은 원래대로 반대 방향이라 빠짐');
+  assert.equal(both([it('로보티즈, 휴머노이드 학습 데이터 점검')], -4.64), '로보티즈, 휴머노이드 학습 데이터 점검', '홍보 말 없음');
+  assert.equal(both([it(PR[1])], 0), PR[1], '보합(0%)은 그대로');
+  // 급등락 기록 — 지난날 내린 날의 홍보성 이유는 비운다(오른 날의 것·다른 이유는 그대로)
+  const root = workspace();
+  writeData(root, 'moves.json', { '005930': [
+    { d: '20261013', p: -5.94, r: 'LG생활건강, ‘플라셀 나이트 콜라겐’ 출시…저분자 어린연어콜라겐펩타이드 최대 함량', s: 'news' },
+    { d: '20261012', p: 4.1, r: '삼성전자, 냉장·냉동 통합 솔루션 출시…콜드체인 시장 공략', s: 'news' },
+    { d: '20261010', p: -2.5, r: '삼성전자, 반도체 우려에 하락', s: 'news' },
+  ] });
+  await pipeline(root, { krAt: NOW_KR });
+  const byDay = Object.fromEntries(read(root, 'moves.json')['005930'].map((x) => [x.d, [x.r, x.s]]));
+  assert.deepEqual(byDay['20261013'], ['', ''], '내린 날의 출시 소식은 비움');
+  assert.deepEqual(byDay['20261012'], ['삼성전자, 냉장·냉동 통합 솔루션 출시…콜드체인 시장 공략', 'news'], '오른 날은 그대로');
+  assert.deepEqual(byDay['20261010'], ['삼성전자, 반도체 우려에 하락', 'news'], '맞는 이유는 그대로');
 });
 
 // ---------- 정리 · 결과 ----------
