@@ -780,8 +780,10 @@ const moveWhy = (t, names) => (names || []).some((n) => { const i = tickerAt(t, 
 // 급락': 입력이 11/24 '…원자력발전주 동반 강세…'·'…6.49% 상승'·'…'불기둥'…원전주 견인'뿐이었다). day는 그 시장의 거래일(yyyymmdd) · 시세 말이 없는 지난 기사는 그대로
 // '[ET특징주]'·'[美특징주]'처럼 앞에 글자가 붙은 특징주와 '한화솔루션 2만1600원…3분기 영업흑자 전환'처럼 이름·그날 가격으로 시작하는 자동 기사(잡포스트)도 그날 거래를 전한 말
 // (130차 — 12/1 효성중공업 +2.43%의 이유가 11/30 '[ET특징주]효성중공업, … 협업 소식에 상승세', 한화솔루션 +3.46%가 11/30 '한화솔루션 2만1600원…3분기 영업흑자 전환'이었다)
+// 154차 — '…134% 폭등'·'주가 폭락'과 주간 급등 종목 꼭지 '[이주의 Bull기둥]'도 그날 거래를 전한 말(12/7 엑스게이트 +0.95%의 '왜 움직였나'가 12/5 'AI ‘보안 공포’에
+// 엑스게이트 일주일 새 134% 폭등 [이주의 Bull기둥]'이었다 · 11/20~12/7 뉴스 제목 '…% 폭등·폭락' 17건, '[이주의 Bull기둥]' 2건)
 const pastMove = (it, tz, day) => Number.isFinite(it.pubMs) && ymdIn(it.pubMs, tz) < day && PAST_MOVE_RE.test(it.title);
-export const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|보합)|\d+(?:\.\d+)?(?:%|퍼센트)\s?대?\s?(?:상승|하락|급등|급락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%|(?:강세|약세|상승|하락|급등|급락|반등)\s*…\s*[+-]?\d+(?:\.\d+)?%\s*$/i;
+export const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|bull\s?기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|폭등|폭락|보합)|\d+(?:\.\d+)?(?:%|퍼센트)\s?대?\s?(?:상승|하락|급등|급락|폭등|폭락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%|(?:강세|약세|상승|하락|급등|급락|반등)\s*…\s*[+-]?\d+(?:\.\d+)?%\s*$/i;
 // 끝이 '…강세…3.01%'처럼 그날 등락률로 끝나는 자동 기사(매일경제 '…증권사 목표가 상향에 강세…3.01%'·'…증권사 발표에 강세…4.32%')도 그날 거래를 전한 말
 // (139차 — 12/3 로보티즈 +2.03%의 이유가 12/2 '로보티즈, 증권사 목표가 상향에 강세…3.01%'였다 · 10/20~12/3 제목 4건)
 // 134차 — 그 거래일이 지난 뒤(개장 전·주말)엔 그날 뒤에 나온 기사를 그날 이유로 쓰지 않는다: 개장 전·주말엔 시세가 지난 거래일 것이라 급등락 기록의 그날 이유가 다음 날 기사로
@@ -1089,6 +1091,8 @@ export async function aiCoreNews(name, changePct, headlines, now = Date.now(), o
     .map((it) => { const h = headlines[(parseInt(it.index, 10) || 0) - 1]; return h ? { title: h.title, source: h.source, time: h.time, link: h.link, why: String(it.why || '') } : null; })
     .filter(Boolean).slice(0, 3);
   if (!items.length) return null;
+  const bad = inventedEvent([parsed.summary, ...items.map((x) => x.why)].join(' '), prompt); // 입력에 없는 큰 사건(154차)
+  if (bad) { console.log(`    ${name} AI 핵심 버림 — 입력에 없는 '${bad}': ${parsed.summary}`); return null; }
   return { summary: String(parsed.summary || ''), items, model: r.model };
 }
 
@@ -1140,6 +1144,16 @@ const STATE_KO = { OPEN: '장중', CLOSE: '장 마감', PREOPEN: '개장 전' };
 // 배경지식 금지(70차, 종합분석·한 줄 진단) — 위에 없는 사건을 모델이 아는 지난 일로 채우지 않게. 지금 연·월을 밝혀 배경지식이 지금과 다를 수 있음을 알린다
 // (11/13 HD현대에너지솔루션 '트럼프 당선 이후 신재생에너지 정책 불확실성'(뉴스·공시 없음) · 11/09 안랩 '정치 테마주로서의 강한 모멘텀' · 11/07 플러그파워 '대선 이후 위험자산 선호')
 const outsideRule = (now) => { const d = new Date(now + 9 * 3600e3); return `위에 없는 사건·소식(선거·정권·정책 변화·실적·테마 등)을 배경지식으로 끌어와 원인으로 쓰지 말 것 — 네가 아는 일은 지금(${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월)과 다를 수 있다.`; };
+
+// 154차 — 입력(지시문)에 없는 큰 사건(계엄·탄핵·쿠데타·내란·전쟁·테러·교전·폭격·공습·침공)을 쓴 AI 결과는 버린다(다음 회차에 다시 · 종합분석·한 줄 진단·
+// 지수 AI 핵심·애프터마켓 이유·큰 소식). 배경지식 금지(위 70차) 지시에도 12/4 16:00 LS ELECTRIC -9.48%·16:10 SK하이닉스 -6.28% 종합분석이 '비상계엄 선포에 따른
+// 코스피 급락…'이었다 — 그날 기사·공시·시장 줄 어디에도 '계엄'이 없었다(2024년 12월 3일 계엄을 날짜로 끌어온 것). 6월 이후 AI 결과에 이런 말이 나온 9번 중
+// 6번은 입력 제목에 그 말이 있어 그대로('이란 전쟁 우려에…' 등) · '무역·관세·환율·통화·가격·기술·반도체·칩·AI·패권·수주·인재·요금 전쟁'은 경쟁을 빗댄 말이라 아님
+export const BIG_EVENT_RE = /계엄|탄핵|쿠데타|내란|(?<!(?:무역|관세|환율|통화|가격|기술|반도체|칩|AI|패권|수주|인재|요금)\s?)전쟁|테러|교전|폭격|공습|침공/g;
+export function inventedEvent(text, prompt) {
+  const src = String(prompt ?? '');
+  return (String(text ?? '').match(BIG_EVENT_RE) || []).find((w) => !src.includes(w)) || null;
+}
 
 // 과거 일봉에서 기간별 등락·고점대비 위치를 뽑아 분석 입력으로 쓴다.
 // 6개월 종가에 지금 가격을 끝값으로(44차, docs/app.js liveSeries와 같은 규칙) — 그날 봉이 있으면 바꾸고 없으면 덧붙임. 개장 전·첫 체결 전·날짜를 모르면 그대로
@@ -1264,7 +1278,7 @@ export async function aiStockAnalysis({ quote, news, flow, history, disclosures,
   const r = await geminiJSON(prompt);
   const parsed = r?.json;
   if (!parsed || !parsed.headline) return null;
-  return {
+  const a = {
     headline: String(parsed.headline).trim().replace(/[.。]+$/, '').slice(0, 140), // 끝 마침표는 뗀다(74차 — '…급등.')
     summary: String(parsed.summary || ''),
     factors: Array.isArray(parsed.factors) ? parsed.factors.map((x) => String(x)).filter(Boolean).slice(0, 4) : [],
@@ -1272,6 +1286,9 @@ export async function aiStockAnalysis({ quote, news, flow, history, disclosures,
     model: r.model,
     ...(mk ? { mkt: mk.name } : {}), // 화면 면책 문구의 근거에 '시장'
   };
+  const bad = inventedEvent([a.headline, a.summary, ...a.factors, a.outlook].join(' '), prompt); // 입력에 없는 큰 사건(154차 — 12/4 '비상계엄 선포에 따른 코스피 급락…')
+  if (bad) { console.log(`    종합분석 버림(${quote.code} — 입력에 없는 '${bad}'): ${a.headline}`); return null; }
+  return a;
 }
 
 // 한 줄 진단 묶음(60차) — 아직 그날 진단이 없는 종목 여럿을 AI 호출 1번에 묶어 종목마다 '오늘 왜 움직였나' 한 문장만 받는다(화면 'AI 간단').
@@ -1317,7 +1334,11 @@ export async function aiStockBriefs(list, now = Date.now()) {
   const out = {};
   for (const x of got) {
     const row = rows[(parseInt(x && x.no, 10) || 0) - 1], h = String((x && x.headline) || '').trim().replace(/[.。]+$/, ''); // 끝 마침표 뗌(74차)
-    if (row && h && !out[row.quote.code]) out[row.quote.code] = { headline: h.slice(0, 120), model: r.model };
+    if (row && h && !out[row.quote.code]) {
+      const bad = inventedEvent(h, prompt); // 입력에 없는 큰 사건(154차)
+      if (bad) console.log(`    한 줄 진단 버림(${row.quote.code} — 입력에 없는 '${bad}'): ${h}`);
+      else out[row.quote.code] = { headline: h.slice(0, 120), model: r.model };
+    }
   }
   return out;
 }
@@ -1501,7 +1522,7 @@ export async function aiThemes(heads, now = Date.now(), ahead = 0, since = null)
   for (const x of got) {
     const refs = [...new Set((Array.isArray(x && x.refs) ? x.refs : []).map((n) => parseInt(n, 10)).filter((n) => n >= 1 && n <= heads.length))];
     const { title, summary } = themeClean(x && x.title, x && x.summary); // 주가 움직임 말은 떼거나 비움(93차)
-    if (title && refs.length) items.push({ title: title.slice(0, 40), summary: summary.slice(0, 160), refs });
+    if (title && refs.length && !inventedEvent(`${title} ${summary}`, prompt)) items.push({ title: title.slice(0, 40), summary: summary.slice(0, 160), refs }); // 입력에 없는 큰 사건(154차)은 버림
     if (items.length >= THEME_MAX) break;
   }
   return { items, model: r.model };
@@ -1601,7 +1622,11 @@ export async function aiExtBriefs(movers, heads, now = Date.now()) {
   const out = {};
   for (const x of got) {
     const no = parseInt(x && x.no, 10) || 0, row = rows[no - 1], h = String(x && x.headline || '').trim().replace(/[.。]+$/, ''); // 끝 마침표 뗌(74차와 같음)
-    if (row && h && !out[row.q.code]) out[row.q.code] = { headline: h.slice(0, 120), model: r.model };
+    if (row && h && !out[row.q.code]) {
+      const bad = inventedEvent(h, prompt); // 입력에 없는 큰 사건(154차)
+      if (bad) console.log(`    애프터 이유 버림(${row.q.code} — 입력에 없는 '${bad}'): ${h}`);
+      else out[row.q.code] = { headline: h.slice(0, 120), model: r.model };
+    }
   }
   return out;
 }
@@ -1671,6 +1696,8 @@ export function freshCause(heads, ai, aiAt, pct, now = Date.now()) {
 export const INDEX_AI_MIN_INTERVAL_MS = 90 * 60 * 1000;
 // 153차 — 판단 뒤 이만큼(%p) 더 움직이면 90분 안이어도 다시(장중) · 텔레그램 지수 급변 알림의 기본 폭과 같음
 export const INDEX_JUMP_PCT = 1.5;
+// 그날(한국 날짜) 국내 정규장 개장 시각(ms — 수능일 등은 krHours) · 154차
+export const krOpenAt = (ms) => { const d = new Date(ms + 9 * 3600e3); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 9 * 3600e3 + krHours(ms)[0] * 60e3; };
 // open: 국내 시장이 열려 있는지(기본은 시계 기준 장 시간 — 호출부가 시세의 '마감' 상태로 휴장일을 반영해 넘긴다)
 // 검색어·방향 구간 — 보합(±1% 안쪽)은 장중엔 '장중' 기사, 장 밖엔 '증시 마감' 기사(67차 — 장중에 '증시 마감'을 찾으면 어제 마감 기사만 나왔다)
 export function indexQuery(name, changePct, open) {
@@ -1709,8 +1736,13 @@ export async function getIndexReason(name, changePct, prev = null, now = Date.no
     // 150차 — 판단 뒤에 새 원인 기사가 나오면 90분 안이어도 15분 뒤부터 다시(장중·급등락일 때만 · 한도 2번까지 앞당김). 다시 판단하면 aiAt이 지금이 되어
     // 그 기사로 또 부르지 않는다(그 뒤에 나온 새 원인 기사만) · 부르지 못하면(한도 대기) 다음 회차에 다시
     const cause = open && dir !== 'flat' && ai && aiAt != null && now - aiAt >= INDEX_CAUSE_GAP_MS ? freshCause(items, ai, aiAt, changePct, now) : null;
+    // 154차 — 장중 급등락(±1% 넘게)인데 지금 방향의 판단이 오늘 개장 뒤 것이 아니면(그날 첫 판단 · 방향이 바뀌어 지난 판단을 버린 때 · 지난 장 판단을 이어 쓰는 때) 한도를
+    // 2번까지 앞당겨 부른다(INDEX_CAUSE_AHEAD — 150차 새 원인 기사와 같은 몫). 12/7(월) 09:15 코스피·코스닥 +1%대: 금요일 급락 판단을 버렸지만 시간 배분 몫이
+    // 0이라(월요일 아침은 한도일이 미국 일요일이라 미국 장 몫이 없어 09:15 몫이 2번뿐인데 07:01·08:31 큰 소식이 먼저 씀) 코스피는 보합이 된 09:20에야, 코스닥은
+    // 09:25 회차에도 판단이 없었다 · 하루 총량은 그대로(앞당긴 만큼 뒤 몫에서 갚음)
+    const first = open && dir !== 'flat' && !(ai && aiAt >= krOpenAt(now));
     if (!ai || closeRedo || (aiSig !== sig && !recent && !settled) || cause) {
-      const fresh = await aiCoreNews(name, changePct, items, now, open, cause ? { ahead: INDEX_CAUSE_AHEAD, fresh: cause, since: aiAt } : {});
+      const fresh = await aiCoreNews(name, changePct, items, now, open, cause ? { ahead: INDEX_CAUSE_AHEAD, fresh: cause, since: aiAt } : first ? { ahead: INDEX_CAUSE_AHEAD } : {});
       if (fresh) { ai = fresh; aiAt = now; aiSig = sig; aiQuery = q; aiPct = changePct; }
     }
     return { dir, query: q, headlines: items.slice(0, 4), ai, aiAt, aiSig, aiQuery, aiPct: Number.isFinite(aiPct) ? aiPct : null };

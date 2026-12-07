@@ -2365,7 +2365,8 @@ await test('개장 전 예상 지수(35차): 08:55 전 값은 어제 종가·0%�
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
   const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
   const f = vm.runInNewContext(block + '; ({ briefLook })', {});
-  const look = (p, st, c = p) => JSON.parse(JSON.stringify(f.briefLook(p, st ? { marketStatus: st, changePct: c } : undefined)));
+  // 154차 — 꼬리표 색(tagCls)은 분석 시각을 안 넘기면 등락 색과 같음(아래 기대값엔 빼고 견줌)
+  const look = (p, st, c = p) => { const o = JSON.parse(JSON.stringify(f.briefLook(p, st ? { marketStatus: st, changePct: c } : undefined))); assert.equal(o.tagCls, o.dirCls, '꼬리표 색 = 등락 색'); delete o.tagCls; return o; };
   assert.deepEqual(look(-8.21, 'PREOPEN'), { est: true, dirCls: 'flat', cardCls: '', arrow: '▼', label: '지난 장 핵심' }, '예상 지수');
   assert.deepEqual(look(0, 'PREOPEN'), { est: false, dirCls: 'flat', cardCls: '', arrow: '–', label: '지난 장 핵심' }, '개장 전 0%');
   assert.deepEqual(look(-2, 'OPEN'), { est: false, dirCls: 'down', cardCls: 'brief-down', arrow: '▼', label: '급락 핵심 이유' });
@@ -2408,7 +2409,7 @@ await test('지수 핵심 폭(100차): AI 핵심 속 두 지수 이름 바로 �
   // 화면 배너 — 두 지수 등락으로 맞춰 그린다
   const rb = appJs.slice(appJs.indexOf('function coreMag('), appJs.indexOf('const isNarrow = '));
   const el = { innerHTML: '', querySelectorAll: () => [] };
-  const ctx = { $: () => el, state: { market: { indices: [] }, briefOpen: new Map() }, briefLook: () => ({ est: false, dirCls: 'down', cardCls: 'brief-down', arrow: '▼', label: '급락 핵심 이유' }),
+  const ctx = { $: () => el, state: { market: { indices: [] }, briefOpen: new Map() }, briefLook: () => ({ est: false, dirCls: 'down', tagCls: 'down', cardCls: 'brief-down', arrow: '▼', label: '급락 핵심 이유' }),
     fmtAiTime: () => '14:20', extLink: (l, t) => t, isNarrow: () => false, flowWhen: () => '', fmtFlow: String, dirClass: () => 'down', fmtPct: String, esc: (x) => String(x), EST_TIP: '' };
   const pe = appJs.slice(appJs.indexOf('function plainEnd('), appJs.indexOf('\n}', appJs.indexOf('function plainEnd(')) + 2);
   const g = vm.runInNewContext(pe + '\n' + rb + '; ({ renderBriefs })', ctx);
@@ -6973,7 +6974,7 @@ await test('지수 원인 빨리(150차): 원인 말(따옴표 말·發·소식�
   const rb = appJs.slice(appJs.indexOf('function coreMag('), appJs.indexOf('const isNarrow = '));
   const pe = appJs.slice(appJs.indexOf('function plainEnd('), appJs.indexOf('\n}', appJs.indexOf('function plainEnd(')) + 2);
   const el = { innerHTML: '', querySelectorAll: () => [] };
-  const ctx = { $: () => el, state: { market: { indices: [] }, briefOpen: new Map() }, briefLook: () => ({ est: false, dirCls: 'down', cardCls: 'brief-down', arrow: '▼', label: '급락 핵심 이유' }),
+  const ctx = { $: () => el, state: { market: { indices: [] }, briefOpen: new Map() }, briefLook: () => ({ est: false, dirCls: 'down', tagCls: 'down', cardCls: 'brief-down', arrow: '▼', label: '급락 핵심 이유' }),
     fmtAiTime: () => '12:20', extLink: (l, t) => `<a>${t}</a>`, isNarrow: () => false, flowWhen: () => '', fmtFlow: String, dirClass: () => 'down', fmtPct: String, esc: (y) => String(y), EST_TIP: '',
     newsTime: () => '12:50', srcName: (s) => `[${s}]` };
   const g = vm.runInNewContext(dirSrc + '\n' + pe + '\n' + rb + '; ({ renderBriefs })', ctx);
@@ -7385,6 +7386,143 @@ await test('새 공시·단독 띠(153차, 화면 — 시안 B \'한눈에\' 위
   assert.ok(appJs.includes('${overnightHtml(state.overnight)}${newWireHtml()}<div class="board-head">'), '간밤 미국 아래 · 한눈에 제목 위');
   const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8');
   assert.ok(/\.nw \{[^}]*border: 1px solid var\(--line\)[^}]*border-radius: 10px/.test(css) && !/\.nw \{[^}]*(?:gradient|background:)/.test(css), '간밤 미국 칸과 같은 테두리 상자(바탕색·그라데이션 없음)');
+});
+await test('지난 장 머리(154차, 화면 — 12/7 아침 점검): 장중인데 AI 핵심이 오늘 개장 전 판단이면(12/7 09:01 코스피 +1.91%에 12/4 15:25 \'…급락세\') 꼬리표는 \'지난 장 핵심\'·색 없음 · 등락 숫자·카드 색은 오늘 것 · 개장 뒤 판단·장 밖·AI 없음은 그대로 · 수능일은 10시 개장 기준', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const kday = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
+  const f = vm.runInNewContext(block + '; ({ briefLook })', { krHours: (ms) => (kday(ms) === '2026-11-19' ? [600, 990] : [540, 930]) });
+  const at = (hm, d = '2026-12-07') => T(`${d}T${hm}:00+09:00`), FRI = at('15:25', '2026-12-04');
+  const look = (p, st, aiAt, now = at('09:01')) => JSON.parse(JSON.stringify(f.briefLook(p, { marketStatus: st, changePct: p }, aiAt, now)));
+  assert.deepEqual(look(1.91, 'OPEN', FRI), { est: false, dirCls: 'up', tagCls: 'flat', cardCls: 'brief-up', arrow: '▲', label: '지난 장 핵심' }, '12/7 09:01 — 금요일 판단');
+  assert.deepEqual(look(-2.3, 'OPEN', FRI), { est: false, dirCls: 'down', tagCls: 'flat', cardCls: 'brief-down', arrow: '▼', label: '지난 장 핵심' }, '같은 방향이어도(금 내림 → 월 내림)');
+  assert.deepEqual([look(1.91, 'OPEN', at('08:40')).label, look(1.91, 'OPEN', at('08:40')).tagCls], ['지난 장 핵심', 'flat'], '오늘 개장 전 판단');
+  assert.deepEqual(look(1.91, 'OPEN', at('09:15'), at('09:20')), { est: false, dirCls: 'up', tagCls: 'up', cardCls: 'brief-up', arrow: '▲', label: '상승 핵심 이유' }, '개장 뒤 판단');
+  assert.deepEqual(look(1.91, 'OPEN', null), { est: false, dirCls: 'up', tagCls: 'up', cardCls: 'brief-up', arrow: '▲', label: '상승 핵심 이유' }, 'AI 없음(대표 헤드라인)');
+  assert.deepEqual(look(-1.2, 'CLOSE', FRI, at('16:00')), { est: false, dirCls: 'down', tagCls: 'down', cardCls: 'brief-down', arrow: '▼', label: '하락 핵심 이유' }, '장 밖은 그대로(휴장일 낮에 지난 장 판단)');
+  assert.equal(look(0, 'PREOPEN', FRI, at('08:50')).label, '지난 장 핵심', '개장 전은 예전처럼');
+  assert.equal(look(1.5, 'OPEN', at('09:30', '2026-11-19'), at('10:05', '2026-11-19')).label, '지난 장 핵심', '수능일(10:00 개장) 09:30 판단은 개장 전');
+  assert.equal(look(1.5, 'OPEN', at('10:01', '2026-11-19'), at('10:05', '2026-11-19')).label, '상승 핵심 이유', '수능일 10:01 판단은 오늘');
+  // 배너 — 실제 briefLook으로 그림: 꼬리표 색 없음·등락 숫자와 카드는 오늘 색 · AI가 없으면 분석 시각을 안 봄
+  const rb = appJs.slice(appJs.indexOf('function coreMag('), appJs.indexOf('const isNarrow = '));
+  const pe = appJs.slice(appJs.indexOf('function plainEnd('), appJs.indexOf('\n}', appJs.indexOf('function plainEnd(')) + 2);
+  const el = { innerHTML: '', querySelectorAll: () => [] };
+  const ctx = { $: () => el, state: { market: { indices: [{ name: '코스피', currency: 'KRW', marketStatus: 'OPEN', changePct: 1.91 }] }, briefOpen: new Map() }, briefLook: f.briefLook,
+    fmtAiTime: () => '12. 04. 15:25', extLink: (l, t) => t, isNarrow: () => false, flowWhen: () => '', fmtFlow: String, dirClass: () => 'up', fmtPct: String, esc: (x) => String(x), EST_TIP: '', newsTime: () => '', srcName: String, titleDir: () => 0 };
+  const g = vm.runInNewContext(pe + '\n' + rb + '; ({ renderBriefs })', ctx);
+  const AI = { summary: '매도 사이드카 발동 속 급락세', items: [{ title: '기사', link: 'https://news.example.com/1' }] };
+  const br = (ai, aiAt) => ({ key: '코스피', name: '코스피', changePct: 1.91, reason: { ai, aiAt, headlines: [{ title: '기사', link: 'https://news.example.com/1', source: 's' }] } });
+  g.renderBriefs([br(AI, FRI)], at('09:01'));
+  assert.ok(el.innerHTML.includes('<span class="brief-tag flat">지난 장 핵심</span>') && el.innerHTML.includes('<span class="brief-chg up-c">') && el.innerHTML.includes('<div class="brief brief-up">'), el.innerHTML.slice(0, 700));
+  g.renderBriefs([br(AI, at('09:15'))], at('09:20'));
+  assert.ok(el.innerHTML.includes('<span class="brief-tag up">상승 핵심 이유</span>'), '개장 뒤 판단');
+  g.renderBriefs([br(AI, at('10:01', '2026-11-19'))], at('10:05', '2026-11-19'));
+  assert.ok(el.innerHTML.includes('<span class="brief-tag up">상승 핵심 이유</span>'), '화면 시각(그리는 때)으로 견줌 — 수능일 10:01 판단');
+  g.renderBriefs([br(null, FRI)], at('09:01'));
+  assert.ok(el.innerHTML.includes('<span class="brief-tag up">상승 핵심 이유</span>'), 'AI가 없으면 분석 시각을 안 봄');
+});
+await test('지수 첫 판단 앞당김(154차, 봇 — 12/7 아침 점검): 장중 ±1% 넘게 움직이는데 지금 방향의 판단이 오늘 개장 뒤 것이 아니면(첫 판단·방향이 바뀜(오늘 판단이 있었어도)·지난 장 판단 이어 씀) 한도 2번까지 앞당김 — 12/7(월) 09:15 시간 배분 몫 0이던 것 · 보합·장 밖·오늘 판단의 보통 다시 판단은 기다림 · 개장 시각(수능일)', async () => {
+  src.resetState();
+  const at = (hm, d = '2026-12-07') => T(`${d}T${hm}:00+09:00`);
+  assert.equal(src.krOpenAt(at('09:15')), at('09:00'));
+  assert.equal(src.krOpenAt(at('00:30')), at('09:00'), '한국 날짜(UTC로는 전날)');
+  assert.equal(src.krOpenAt(at('23:50')), at('09:00'));
+  assert.equal(src.krOpenAt(at('10:05', '2026-11-19')), at('10:00', '2026-11-19'), '수능일 10시 개장');
+  const NOW = at('09:15');
+  const models = src.aiModels(), b0 = bud.startBudget(null, NOW), cap = Math.floor(bud.capacity(b0, models) * b0.fraction);
+  assert.equal(cap, Math.floor(bud.capacity(b0, models) * 45 / 1260), '월요일 09:15 몫 = 하루 몫 × 45/1260(한도일이 미국 일요일 — 국내 장 몫뿐)');
+  const H = [{ title: '코스피, 美 반도체 훈풍에 1%대 상승 출발', pubMs: at('09:05'), source: 's', link: 'https://news.example.com/1' }];
+  const FRI = { dir: 'down', query: '코스피 급락 이유', ai: { summary: '매도 사이드카 발동 속 급락세', items: [{ title: 'x', why: 'w' }], model: 'm' }, aiAt: at('15:25', '2026-12-04'), aiSig: '-5|x', aiQuery: '코스피 급락 이유', aiPct: -5.01 };
+  const go = async (o = {}) => {
+    NET.routes = routes(); NET.calls = []; NET.bodies = []; NET.blocked = [];
+    src.setAiBudget({ ...b0, used: { [models[0]]: cap + (o.extra ?? 0) }, out: {} });
+    const r = await src.getIndexReason('코스피', o.pct ?? 1.3, o.prev === undefined ? FRI : o.prev, o.now ?? NOW, o.open ?? true, { items: o.items || H });
+    return { r, n: NET.calls.filter((u) => isGemini(u)).length };
+  };
+  const x = await go();
+  assert.deepEqual([x.n, x.r.dir, x.r.aiAt], [1, 'up', NOW], '방향이 바뀌어 금요일 판단을 버림 — 몫이 없어도 부름');
+  assert.equal((await go({ prev: null })).n, 1, '그날 첫 판단');
+  assert.equal((await go({ pct: -2.3, items: [{ ...H[0], title: '코스피 2%대 하락 출발…외국인 매도' }] })).n, 1, '같은 방향 — 금요일 판단을 이어 쓰던 때도');
+  assert.equal((await go({ extra: 2 })).n, 0, '앞당김 2번을 다 쓰면 기다림');
+  assert.equal((await go({ pct: 0.5 })).n, 0, '보합(±1% 안쪽)은 기다림');
+  assert.equal((await go({ open: false, now: at('16:10') })).n, 0, '장 밖은 기다림');
+  const MON = { dir: 'up', query: '코스피 급등 이유', ai: { summary: '반도체 훈풍에 상승', items: [{ title: 'y', why: 'w' }], model: 'm' }, aiAt: at('09:20'), aiSig: '1|y', aiQuery: '코스피 급등 이유', aiPct: 1.2 };
+  assert.equal((await go({ prev: MON, now: at('11:00') })).n, 0, '오늘 개장 뒤 판단이 있으면 보통 다시 판단(90분 지남·기사 바뀜)은 기다림');
+  assert.equal((await go({ prev: MON, now: at('11:00'), pct: -1.3, items: [{ ...H[0], title: '코스피, 외국인 매도에 1%대 하락 전환', pubMs: at('10:50') }] })).n, 1, '오늘 판단이 있었어도 방향이 바뀌면(상승 → 하락) 앞당김');
+  src.setAiBudget(null);
+});
+await test('지어낸 큰 사건(154차, 봇 — 12/7 아침 점검): AI 결과에 입력에 없는 계엄·탄핵·전쟁·테러 같은 큰 사건 말이 있으면 버림(12/4 16:00 LS ELECTRIC -9.48% \'비상계엄 선포에 따른 코스피 급락…\') — 종합분석(진단·요인)·한 줄 진단·지수 AI 핵심(요약·근거 이유)·애프터 이유·큰 소식(이름·요약) · 입력에 있으면·\'무역 전쟁\' 같은 빗댄 말은 그대로', async () => {
+  for (const w of ['계엄', '탄핵', '쿠데타', '내란', '전쟁', '테러', '교전', '폭격', '공습', '침공']) assert.equal(src.inventedEvent(`${w} 여파에 급락`, '뉴스: 수주 공시'), w, w);
+  assert.equal(src.inventedEvent('비상계엄 선포에 따른 코스피 급락과 단기 급등에 따른 차익 실현 매물 출회로 급락', '뉴스: [Hot 종목 체크] LS일렉트릭, 美 AIDC 단납기 배전 수주로 내년 실적 고성장할까'), '계엄', '12/4 LS ELECTRIC');
+  assert.equal(src.inventedEvent('미국·이란 간 지정학적 긴장 고조 — 이란 전쟁 변수', '뉴스: HD현대중공업·HD한국조선해양 2%대 하락…미국·이란 전쟁 변수 속 조선주 약세'), null, '입력에 있으면 그대로(11/11 조선주)');
+  assert.equal(src.inventedEvent('비상계엄 해제 여파', '뉴스: 비상계엄령 선포 뒤 코스피 급락'), null, "입력의 '계엄령'에 든 계엄");
+  for (const t of ['미중 무역 전쟁 우려', '관세전쟁 격화', '반도체 전쟁 속 수혜', 'AI 패권 전쟁', 'AI 전쟁', '가격 전쟁에 마진 악화', '인재 전쟁']) assert.equal(src.inventedEvent(t, ''), null, `빗댄 말: ${t}`);
+  assert.equal(src.inventedEvent('중동 전쟁 확전에 유가 급등', ''), '전쟁');
+  assert.equal(src.inventedEvent('이란 전쟁에 이어 계엄까지', '뉴스: 이란 전쟁 우려'), '계엄', '입력에 있는 말 다음의 없는 말');
+  assert.deepEqual([src.inventedEvent('', 'x'), src.inventedEvent(null, null), src.inventedEvent('수주 공시에 상승', '')], [null, null, null]);
+  // AI 받기
+  src.resetState(); src.setAiBudget(null);
+  const reply = (o) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  const ask = async (o, fn) => { NET.routes = routes({ gemini: reply(o) }); NET.calls = []; NET.bodies = []; NET.blocked = []; return fn(); };
+  const now = T('2026-12-04T16:00:00+09:00');
+  const nw = (title) => ({ title, pubMs: T('2026-12-04T10:00:00+09:00'), link: 'https://news.example.com/' + encodeURIComponent(title), source: '테스트일보' });
+  // 종합분석 — 진단·요인
+  const quote = { ok: true, code: '010120', market: 'KR', name: 'LS ELECTRIC', price: 100000, changePct: -9.48, high: 110000, low: 99000, marketStatus: 'CLOSE', asOf: '2026-12-04T15:30:00+09:00' };
+  const NEWS = { ok: true, items: [nw('[Hot 종목 체크] LS일렉트릭, 美 AIDC 단납기 배전 수주로 내년 실적 고성장할까')] };
+  const SA = (h, extra = {}) => ({ headline: h, summary: '코스피가 5.01% 하락하며 매도 사이드카가 발동되는 등 투자 심리가 위축', factors: ['차익 실현'], outlook: '변동성 유의', ...extra });
+  const analyze = (news = NEWS) => src.aiStockAnalysis({ quote, news, flow: null, history: null, disclosures: null, schedule: [], now });
+  assert.equal(await ask(SA('비상계엄 선포에 따른 코스피 급락과 차익 실현 매물 출회로 급락'), analyze), null, '종합분석 — 진단');
+  assert.equal(await ask(SA('시장 급락과 차익 실현 매물로 급락', { factors: ['전쟁 리스크 재점화'] }), analyze), null, "종합분석 — 요인(6/29 '전쟁 리스크 등 지정학적 불확실성')");
+  const legit = await ask(SA('비상계엄 선포 여파에 급락'), () => analyze({ ok: true, items: [nw('정부, 비상계엄 선포…여야 긴급 회동')] }));
+  assert.equal(legit && legit.headline, '비상계엄 선포 여파에 급락', '입력 기사에 있으면 그대로');
+  assert.equal((await ask(SA('시장 급락과 차익 실현 매물로 급락'), analyze))?.headline, '시장 급락과 차익 실현 매물로 급락', '큰 사건 말이 없으면 그대로');
+  // 한 줄 진단 — 그 종목만 버림
+  const row = (code, pct, title) => ({ quote: { code, name: code, market: 'KR', changePct: pct, asOf: '2026-12-04T15:30:00+09:00' }, news: { items: title ? [nw(title)] : [] } });
+  let got = await ask({ items: [{ no: 1, headline: '비상계엄 여파에 급락' }, { no: 2, headline: '오픈AI 성장 둔화 우려에 하락' }, { no: 3, headline: '이란 전쟁 우려에 하락' }] },
+    () => src.aiStockBriefs([row('000001', -6), row('000002', -4, '오픈AI 성장 둔화 우려에 반도체주 하락 전환'), row('000003', -3, '이란 전쟁 우려에 조선주 약세')], now));
+  assert.deepEqual(Object.keys(got || {}), ['000002', '000003'], '한 줄 진단 — 입력에 없는 계엄만 버림');
+  // 지수 AI 핵심 — 요약·근거 이유
+  const heads = [{ title: "코스피 장중 5400 반납…'오픈AI 매출부진'에 하락 전환", pubMs: T('2026-12-04T12:50:00+09:00'), source: 'yna', link: 'https://news.example.com/k1' }];
+  const core = (o) => ask(o, () => src.aiCoreNews('코스피', -5.01, heads, now, false));
+  assert.equal(await core({ summary: '비상계엄 선포 여파로 코스피 급락', items: [{ index: 1, why: 'w' }] }), null, '지수 AI 핵심 — 요약');
+  assert.equal(await core({ summary: '오픈AI 매출 부진 우려에 코스피 급락', items: [{ index: 1, why: '전쟁 위기 고조' }] }), null, '지수 AI 핵심 — 근거 이유');
+  assert.equal((await core({ summary: '오픈AI 매출 부진 우려에 코스피 급락', items: [{ index: 1, why: '원인 기사' }] }))?.summary, '오픈AI 매출 부진 우려에 코스피 급락', '그대로');
+  // 애프터마켓 이유
+  const xNow = T('2026-11-17T22:20:00Z'), close = '2026-11-17T21:00:00Z';
+  const xItems = [{ code: 'NVDA', name: '엔비디아', market: 'US' }];
+  const xq = { ok: true, code: 'NVDA', name: '엔비디아', market: 'US', currency: 'USD', marketStatus: 'CLOSE', changePct: -0.44, asOf: close, ext: { session: 'post', price: 1, change: 0.1, changePct: 3.09, at: xNow - 5 * MIN } };
+  const mv = src.extMovers(xItems, { NVDA: xq }, xNow);
+  const xHeads = src.extHeads(xItems, { NVDA: { items: [{ title: 'Instant view: Nvidia earnings beat estimates; attention turns to call', pubMs: xNow - 10 * MIN }] } }, T(close), xNow);
+  got = await ask({ items: [{ no: 1, headline: '중동 전쟁 우려 속 실적 호조로 상승' }] }, () => src.aiExtBriefs(mv, xHeads, xNow));
+  assert.deepEqual(JSON.parse(JSON.stringify(got)), {}, '애프터 이유 — 버림');
+  got = await ask({ items: [{ no: 1, headline: '실적이 예상을 웃돌아 상승' }] }, () => src.aiExtBriefs(mv, xHeads, xNow));
+  assert.equal(got && got.NVDA && got.NVDA.headline, '실적이 예상을 웃돌아 상승', '애프터 이유 — 그대로');
+  // 큰 소식 — 이름·요약
+  const tNow = T('2026-11-19T16:00:00+09:00');
+  const tn = (title, h) => ({ title, pubMs: tNow - h * 3600e3, link: 'https://news.example.com/' + encodeURIComponent(title), source: '테스트일보' });
+  const tItems = [{ code: '042660', name: '한화오션', market: 'KR' }, { code: '005930', name: '삼성전자', market: 'KR' }];
+  const tNews = { '042660': { items: [tn('한화오션, VLCC 2척 추가 수주…올해 누적 11조원 돌파', 2), tn('한화오션, 초대형 원유운반선 2척 수주…3642억원 규모', 3)] }, '005930': { items: [tn('삼성전자, 美 테일러 공장 2나노 양산 돌입', 1)] } };
+  const tHeads = src.themeHeads(tItems, tNews, tNow);
+  got = await ask({ items: [{ title: '중동 전쟁 확전 우려', summary: '확전 우려로 조선주가 주목받았다', refs: [1, 2] }, { title: '방산 수요 확대 기대', summary: '테러 위협이 커지며 방산 수요가 늘 것이란 기대', refs: [3] },
+    { title: '한화오션, 초대형 원유운반선 2척 수주', summary: '한화오션이 VLCC 2척을 추가 수주', refs: [1, 2] }] }, () => src.aiThemes(tHeads, tNow));
+  assert.deepEqual(got.items.map((y) => y.title), ['한화오션, 초대형 원유운반선 2척 수주'], '큰 소식 — 이름(전쟁)·요약(테러)에 입력에 없는 사건이면 버림');
+});
+await test('지난 시세 말 더함(154차, 봇·화면 — 12/7 아침 점검): \'…134% 폭등\'·\'주가 폭락\'·\'[이주의 Bull기둥]\'도 그날 거래를 전한 말 — 12/7 엑스게이트 이유가 12/5 \'…일주일 새 134% 폭등 [이주의 Bull기둥]\'이던 것 · 봇·화면 같음', async () => {
+  const P = (t) => src.PAST_MOVE_RE.test(t);
+  assert.equal(P('AI ‘보안 공포’에 엑스게이트 일주일 새 134% 폭등 [이주의 Bull기둥]'), true);
+  assert.equal(P('인텔 주가 20% 폭락…삼성전자·SK하이닉스까지'), true, "'…% 폭락'");
+  assert.equal(P('레인보우로보틱스, 증시 급락 속 30% ‘껑충’… [이주의 Bull기둥]'), true, "'[이주의 Bull기둥]'만");
+  assert.equal(P('[이주의 bull 기둥] 로보티즈'), true, '띄어 쓰거나 소문자');
+  assert.equal(P('삼성전자 주가 폭등…외국인 매수 몰려'), true, "'주가 폭등'");
+  assert.equal(P('폭등 예고…증권가 2027년 전망'), false, '숫자·주가 없는 폭등은 아님');
+  assert.equal(P('엑스게이트, AI 보안 공포 수혜 기대'), false);
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const PAST_MOVE_RE = (\/.+\/i);/)[1], String(src.PAST_MOVE_RE), '화면 = 봇');
+  // 이유 고르기 — 12/7(월) 엑스게이트 +2.5%: 지난 토요일 시세 기사는 오늘 이유 아님
+  const ymd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const XG = { title: 'AI ‘보안 공포’에 엑스게이트 일주일 새 134% 폭등 [이주의 Bull기둥]', pubMs: T('2026-12-05T18:00:00+09:00') };
+  assert.equal(src.pickReasonNews([XG], 2.5, '20261207', ymd, ['엑스게이트']), null, '지난 시세 기사는 이유 아님');
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });

@@ -399,7 +399,7 @@ function renderBriefs(briefs, now = Date.now()) {
   const mags = briefs.map((x) => [x.name, x.changePct]); // AI 핵심 속 두 지수의 등락 폭을 지금 등락으로(100차)
   el.innerHTML = briefs.map((b) => {
     const pct = b.changePct ?? 0;
-    const { est, dirCls, cardCls, arrow, label } = briefLook(pct, (state.market?.indices || []).find((i) => i && i.currency === 'KRW' && i.name === b.name));
+    const { est, dirCls, tagCls, cardCls, arrow, label } = briefLook(pct, (state.market?.indices || []).find((i) => i && i.currency === 'KRW' && i.name === b.name), b.reason && b.reason.ai ? b.reason.aiAt : null, now);
     const ai = b.reason && b.reason.ai;
     let reasonBlock;
     if (ai && ai.items && ai.items.length) {
@@ -436,7 +436,7 @@ function renderBriefs(briefs, now = Date.now()) {
       <div class="brief-head">
         <span class="brief-name">${esc(b.name)}</span>
         <span class="brief-chg ${dirCls}-c"${est ? ` title="${EST_TIP}"` : ''}>${est ? '<span class="est">예상</span> ' : ''}${arrow} ${fmtPct(pct)}</span>
-        <span class="brief-tag ${dirCls}">${label}</span>
+        <span class="brief-tag ${tagCls}">${label}</span>
       </div>
       ${reasonBlock}
       ${flowHtml}
@@ -599,11 +599,15 @@ function avgPct(list) {
 const expIdx = (i) => !!(i && i.marketStatus === 'PREOPEN' && Number.isFinite(i.changePct) && i.changePct !== 0);
 const EST_TIP = '9시 개장 전 동시호가 주문으로 계산한 예상 지수 — 개장이 가까울수록 맞고 실제 시가와 다를 수 있어요';
 // 지수 핵심 이유 머리 — 개장 전엔 이유가 지난 장 판단이라 '지난 장 핵심'·색 없음. 예상 지수면 '예상'을 붙인다
-function briefLook(pct, idx) {
+// 154차 — 장중인데 AI 핵심이 오늘 개장 전 판단이면(aiAt — 개장 뒤 첫 정규 회차 전이나 몫이 없어 지난 장 판단을 이어 쓸 때) 머리도 '지난 장 핵심'·꼬리표 색 없음(tagCls) —
+// 등락 숫자·카드 색은 오늘 것 그대로. 12/7 09:01 코스피 +1.91%가 '상승 핵심 이유' 아래 12/4 15:25 분석 '…매도 사이드카 발동 속 급락세'였다(코스닥도 12/4 14:40)
+function briefLook(pct, idx, aiAt = null, now = Date.now()) {
   const pre = !!(idx && idx.marketStatus === 'PREOPEN');
+  const k = (ms) => new Date(ms + 9 * 3600e3), day = (ms) => k(ms).toISOString().slice(0, 10);
+  const old = !!(idx && idx.marketStatus === 'OPEN') && Number.isFinite(aiAt) && aiAt > 0 && (day(aiAt) !== day(now) || k(aiAt).getUTCHours() * 60 + k(aiAt).getUTCMinutes() < krHours(now)[0]);
   const dirCls = pre || !pct ? 'flat' : pct < 0 ? 'down' : 'up';
-  return { est: expIdx(idx), dirCls, cardCls: dirCls === 'flat' ? '' : `brief-${dirCls}`, arrow: pct > 0 ? '▲' : pct < 0 ? '▼' : '–',
-    label: pre ? '지난 장 핵심' : pct <= -2 ? '급락 핵심 이유' : pct <= -1 ? '하락 핵심 이유' : pct >= 2 ? '급등 핵심 이유' : pct >= 1 ? '상승 핵심 이유' : '오늘의 핵심' }; // ±2% 넘어야 급락·급등(106차 — 98차 분위기 문구와 같은 기준)
+  return { est: expIdx(idx), dirCls, tagCls: old ? 'flat' : dirCls, cardCls: dirCls === 'flat' ? '' : `brief-${dirCls}`, arrow: pct > 0 ? '▲' : pct < 0 ? '▼' : '–',
+    label: pre || old ? '지난 장 핵심' : pct <= -2 ? '급락 핵심 이유' : pct <= -1 ? '하락 핵심 이유' : pct >= 2 ? '급등 핵심 이유' : pct >= 1 ? '상승 핵심 이유' : '오늘의 핵심' }; // ±2% 넘어야 급락·급등(106차 — 98차 분위기 문구와 같은 기준)
 }
 // 같은 시장 지수(market.json의 기호) — '한눈에' 시장 머리에 내 종목 평균과 나란히(예상 지수면 exp)
 const BENCH = { KR: [['^KS11', '코스피'], ['^KQ11', '코스닥']], US: [['^GSPC', 'S&P 500'], ['^IXIC', '나스닥']] };
@@ -781,7 +785,8 @@ const moveWhy = (t, names) => (names || []).some((n) => { const i = tickerAt(t, 
 // 지난 기사는 오늘 움직임과 방향이 같을 때만(방향을 모르면 아님 — 그 다음엔 11/19 '두산퓨얼셀·대덕전자·효성 코스피200 편입…내달 11일 반영'이 -10.73%의 이유였다).
 // 그날 거래를 전한 말: [특징주]·[마감분석]·장중·장 초반·애프터마켓·프리마켓·시간외·'주가 약세'·'…% 하락'·'2.18%↓'·'7만7600원 약세'·'500원 내린'(11/19 기사들)
 // '[ET특징주]'·'[美특징주]'처럼 앞에 글자가 붙은 특징주와 '한화솔루션 2만1600원…3분기 영업흑자 전환'처럼 이름·그날 가격으로 시작하는 자동 기사(잡포스트)도 그날 거래를 전한 말(130차, 봇과 같음)
-const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|보합)|\d+(?:\.\d+)?(?:%|퍼센트)\s?대?\s?(?:상승|하락|급등|급락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%|(?:강세|약세|상승|하락|급등|급락|반등)\s*…\s*[+-]?\d+(?:\.\d+)?%\s*$/i;
+// 154차 — '…134% 폭등'·'주가 폭락'·'[이주의 Bull기둥]'(주간 급등 종목 꼭지)도 그날 거래를 전한 말(12/7 엑스게이트 +0.95%의 이유가 12/5 '…일주일 새 134% 폭등 [이주의 Bull기둥]')
+const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|bull\s?기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|폭등|폭락|보합)|\d+(?:\.\d+)?(?:%|퍼센트)\s?대?\s?(?:상승|하락|급등|급락|폭등|폭락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%|(?:강세|약세|상승|하락|급등|급락|반등)\s*…\s*[+-]?\d+(?:\.\d+)?%\s*$/i;
 // 끝이 '…강세…3.01%'처럼 그날 등락률로 끝나는 자동 기사도 그날 거래를 전한 말(139차, 봇과 같음)
 // 앞 평일(YYYYMMDD) — 봇 scripts/util.mjs prevWeekday와 같음(토·일을 건너뜀 · 공휴일은 모름)
 function prevWeekdayYmd(ymd) {
