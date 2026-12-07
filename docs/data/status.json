@@ -1,1 +1,1 @@
-{"ai":{"state":"ok","model":"gemini-3.1-flash-lite","used":54,"cap":56},"budget":{"day":"2026-12-06","used":{"gemini-2.5-flash-lite":16,"gemini-3.5-flash-lite":19,"gemini-3.1-flash-lite":19},"out":{"gemini-2.5-flash-lite":"quota"}},"dart":"ok"}
+{"ai":{"state":"wait","model":"gemini-3.1-flash-lite","used":54,"cap":56,"next":1796626380000},"budget":{"day":"2026-12-06","used":{"gemini-2.5-flash-lite":16,"gemini-3.5-flash-lite":19,"gemini-3.1-flash-lite":19},"out":{"gemini-2.5-flash-lite":"quota"}},"dart":"ok"}
