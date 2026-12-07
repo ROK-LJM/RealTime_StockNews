@@ -876,9 +876,16 @@ function aiFresh(q, a) {
 // 한화솔루션 -6.59%의 이유가 '지금이 한화솔루션(KRX:009830)을 살펴볼 적기일까요?', LS ELECTRIC -9.35%의 이유가 '…LS ELECTRIC '잭팟' 터지나'였다)
 // AI가 '뚜렷한 재료 없이 시장 흐름에 동조'라고 했는데 지수와 같은 방향으로 3%p 넘게 더 움직였으면 그 말이 맞지 않아 시장 흐름과 더 움직인 폭으로(127차 —
 // 11/30 샌즈랩 +10.21%(코스닥 +3.89%)의 이유가 '코스닥 강세 속 샌즈랩, 뚜렷한 재료 없이 시장 흐름에 동조하며 상승'이었다) · 시장보다 덜 움직였거나 원인을 말한 진단은 그대로
+// 157차 — 시장 따라 말에 '흐름 따라'('에' 없이 — AI 지시문의 본보기 말이라 가장 흔함)·'연동'도. 지수가 1% 넘게 같은 방향이 아닌 날에도 시장 말(시장·지수·코스피…)로
+// 따라갔다고 했는데 지수가 보합(±0.5% 안 — 지수 핵심의 보합과 같음)·반대이거나 지수보다 3%p 넘게 더 움직였으면 그 말이 맞지 않아 지수와 견준 사실로(12/7 11:05
+// OCI홀딩스 -6.14%(코스피 +0.84%)의 이유가 '뚜렷한 재료 없이 시장 흐름 따라 급락'이었다 — 10:30 코스피 -0.77%(그때도 지수보다 7.32%p 더) 때의 한 줄 진단이 코스피가
+// 오름으로 돌아선 뒤에도 남음 · 11/19 12:55 HD현대에너지솔루션 -2.27%(코스피 -0.07%)도 11:40 코스피 -1% 때의 '…시장 흐름 따라 하락') · 업종·테마를 따라갔다는 말은 그대로
 const AI_NOCAUSE_RE = /(?:뚜렷한|특별한|별다른|개별)\s*(?:개별\s*)?(?:재료|호재|악재|이유|모멘텀|소식)\s*(?:없이|없는|부재)/;
-const AI_FOLLOW_RE = /동조|동반|편승|흐름에\s*(?:따라|맞춰)/;
-const aiNoCause = (q, w, vs) => !!(w && /^AI/.test(w.src) && vs && vs.same && Math.sign(vs.diff) === Math.sign(q.changePct || 0) && Math.abs(vs.diff) >= 3 && AI_NOCAUSE_RE.test(w.text) && AI_FOLLOW_RE.test(w.text));
+const AI_FOLLOW_RE = /동조|동반|편승|연동|흐름\s*(?:에\s*)?(?:따라|맞춰)/;
+const AI_MKT_RE = /시장|지수|증시|코스피|코스닥|나스닥|S&P|다우/, AI_PEER_RE = /업종|섹터|테마|업황|관련주|동종/;
+const aiNoCause = (q, w, vs) => !!(w && /^AI/.test(w.src) && vs && AI_NOCAUSE_RE.test(w.text) && AI_FOLLOW_RE.test(w.text)
+  && (vs.same ? Math.sign(vs.diff) === Math.sign(q.changePct || 0) && Math.abs(vs.diff) >= 3
+    : AI_MKT_RE.test(w.text) && !AI_PEER_RE.test(w.text) && (Math.abs(vs.pct) < 0.5 || Math.sign(vs.pct) !== Math.sign(q.changePct || 0) || Math.abs(vs.diff) >= 3)));
 function preferMarket(q, w, vs) {
   if (aiNoCause(q, w, vs)) return true;
   if (!(w && w.src === '뉴스')) return false;
@@ -1107,6 +1114,8 @@ function whyCell(q, vs) {
   const us = usSectorOf(q); // 간밤 미국 업종(143차) — 시장 흐름 안이 아니고 이유 기사가 없거나 약하면 그 업종의 간밤 등락(시장보다 더 움직인 줄보다 먼저)
   if (us) return `<span class="muted">간밤 미국 ${esc(us.name)}(${esc(us.etf)}) ${fmtPct(us.pct)} — 종목만의 이유 기사 없음(${aiNoCause(q, w0, vs) ? 'AI도 뚜렷한 재료 못 찾음' : off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
   if (vs && vs.same) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}보다 ${Math.abs(vs.diff).toFixed(2)}%p 더 ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(${aiNoCause(q, w0, vs) ? 'AI도 뚜렷한 재료 못 찾음' : off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
+  // 지수가 1% 넘게 같은 방향이 아닌 날 AI가 '재료 없이 시장 따라'라고 했는데 맞지 않으면(157차) — 지수와 같은 방향(보합 포함)이면 더 움직인 폭, 반대면 '…와 달리'
+  if (aiNoCause(q, w0, vs)) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}${Math.sign(vs.pct) === Math.sign(q.changePct) ? `보다 ${Math.abs(vs.diff).toFixed(2)}%p 더` : '와 달리'} ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)</span>`;
   return `<span class="muted">아직 이유 정보가 없어요(${off ? '뉴스·공시 대기 · AI 꺼 둠' : '뉴스·공시·AI 대기'})</span>`;
 }
 // 애프터·프리마켓 줄의 이유 칸(85차) — '애프터'·'프리' 표시 + 이유(AI 애프터마켓 진단 → 마감 뒤 같은 방향 기사, extReason) · 없으면 '아직 이유 정보가 없어요'(AI를 꺼 둔 종목은 'AI 꺼 둠' — 99차)

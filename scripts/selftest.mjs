@@ -7572,6 +7572,49 @@ await test('뒤집는 말(155차, 봇·화면 — 12/7 지수 급변 알림): \'
     headlines: [hd('코스피 상승세 7거래일 만에 제동…외국인 매도', '09:50'), hd('코스피, 장중 상승폭 반납…외인 매도', '09:45')] };
   assert.deepEqual(Array.from(f.newerHeads(r, -1.22, at('10:02'), ''), (y) => y.title), ['코스피 상승세 7거래일 만에 제동…외국인 매도', '코스피, 장중 상승폭 반납…외인 매도'], '내린 날에도 빠지지 않음');
 });
+await test("AI '재료 없이 시장 따라'(157차, 화면 — 12/7 11:05 OCI홀딩스 -6.14%·코스피 +0.84%에 '뚜렷한 재료 없이 시장 흐름 따라 급락'): '흐름 따라'('에' 없이)·'연동'도 시장 따라 말 · 지수가 1% 넘게 같은 방향이 아닌 날에도 시장 말로 따라갔다는데 지수가 반대면 '코스피 +0.84%와 달리 하락', 보합(±0.5% 안)이거나 같은 방향 작은 지수보다 3%p 넘게 더면 '…보다 N%p 더' + '종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)' · 같은 방향 3%p 안쪽·반대라고 한 진단·업종을 함께 말함·시장 말 없는 '동반'·원인을 말함·선방은 그대로", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const fmt = appJs.slice(appJs.indexOf('function fmtPct('), appJs.indexOf('function dirClass('));
+  const escFn = appJs.slice(appJs.indexOf('function esc('), appJs.indexOf('\n', appJs.indexOf('function esc(')));
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const ctx = { state: { analysis: {}, news: {}, disc: {} }, kstYmd };
+  const f = vm.runInNewContext(fmt + '\n' + escFn + '\n' + block + '\n' + why + '; ({ whyCell, vsMarket })', ctx);
+  const cell = (pct, h, ks, kq, exch) => {
+    ctx.state.analysis.S = { headline: h, at: Date.now() }; ctx.state.news.S = { items: [] };
+    const x = { code: 'S', name: '종목', market: 'KR', exch, ok: true, changePct: pct, asOf: new Date().toISOString() };
+    return f.whyCell(x, f.vsMarket(x, [{ symbol: '^KS11', changePct: ks }, { symbol: '^KQ11', changePct: kq }]));
+  };
+  const TAIL = ' — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)';
+  // 실제 '왜 움직였나'(10/20~12/7 한 시간마다 · 로컬 git 기록) — 지수가 1% 넘게 같은 방향이 아닌 날 · 지수가 1% 넘게 같은 방향(127차)도 '흐름 따라'·'연동'
+  for (const [pct, h, ks, kq, exch, want] of [
+    [-6.14, '뚜렷한 재료 없이 시장 흐름 따라 급락', 0.84, 0.51, 'KOSPI', '코스피 +0.84%와 달리 하락'], // 12/7 11:05 OCI홀딩스
+    [4.48, '뚜렷한 재료 없이 시장 흐름 따라 상승', 0.84, 0.51, 'KOSDAQ', '코스닥 +0.51%보다 3.97%p 더 상승'], // 12/7 11:05 휴림로봇
+    [-9.13, '뚜렷한 재료 없이 시장 전반의 약세 심리에 동조하며 하락', 0.3, 0.78, 'KOSDAQ', '코스닥 +0.78%와 달리 하락'], // 11/26 16:10 뷰티스킨
+    [2.85, '뚜렷한 재료 없이 시장 흐름 따라 상승', -0.32, 0.2, 'KOSPI', '코스피 -0.32%와 달리 상승'], // 11/16 09:55 HD현대에너지솔루션
+    [-2.2, '뚜렷한 재료 없이 시장 흐름 따라 하락', 0.7, 0.1, 'KOSPI', '코스피 +0.70%와 달리 하락'], // 반대면 3%p 안쪽이어도
+    [-2.27, '뚜렷한 재료 없이 시장 흐름 따라 하락', -0.07, 0.1, 'KOSPI', '코스피 -0.07%보다 2.20%p 더 하락'], // 11/19 12:55 HD현대에너지솔루션 — 보합이면 3%p 안쪽이어도
+    [17.97, '뚜렷한 재료 없이 시장 흐름 따라 급등', 2.1, 4.88, 'KOSDAQ', '코스닥 +4.88%보다 13.09%p 더 상승'], // 11/24 09:55 유진로봇
+    [-5.94, '뚜렷한 재료 없이 코스닥 시장 약세에 연동된 하락', -0.5, -1.05, 'KOSDAQ', '코스닥 -1.05%보다 4.89%p 더 하락'], // 11/17 12:55 샌즈랩
+  ]) {
+    const c = cell(pct, h, ks, kq, exch);
+    assert.ok(c.includes(want + TAIL) && !c.includes(h), `${h} ${pct}: ${c}`);
+  }
+  // 그대로 — 같은 방향 작은 지수보다 3%p 안쪽 · 반대라고 한 진단 · 업종을 함께 말함 · 시장 말 없는 '동반' · 원인을 말함 · 시장보다 덜 움직였다고 함
+  for (const [pct, h, ks] of [
+    [-2.5, '뚜렷한 재료 없이 시장 흐름 따라 하락', -0.6],
+    [-3.2, '뚜렷한 재료 없이 시장 흐름과 반대로 하락', 0.8],
+    [-3.2, '뚜렷한 재료 없이 반도체 업종과 시장 약세에 동반 하락', 0.8],
+    [5.1, '뚜렷한 재료 없이 거래량 동반 급등', 0.2],
+    [-6.2, '외국인 매도세에 시장 흐름 따라 급락', 0.8],
+    [-2.4, '뚜렷한 재료 없이 시장 흐름 대비 선방하며 하락', -3.5],
+  ]) {
+    const c = cell(pct, h, ks, 0, 'KOSPI');
+    assert.ok(c.includes(h) && !c.includes('AI도 뚜렷한 재료 못 찾음'), `${h} ${pct}: ${c}`);
+  }
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
