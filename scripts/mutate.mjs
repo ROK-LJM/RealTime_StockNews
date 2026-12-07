@@ -1479,7 +1479,12 @@ const MUTANTS = [
   ["[방향] 미미 호재·악재 낱말 없음", S, "'눈물', '미미',", "'눈물',"],
   // ---------- 43차 — 뉴스 기간 · 지금 가격 끝값 ----------
   ["[뉴스 기간] 늘 2일", F, "(it) => getNews(withEn(it), newsDays(it))", "(it) => getNews(withEn(it))"],
-  ["[뉴스 기간] 상한 없음", F, "return Math.min(5, Math.max(2, 2 + dn(now) - dn(at)));", "return Math.max(2, 2 + dn(now) - dn(at));"],
+  ["[뉴스 기간] 상한 없음", F, "return Math.min(5, Math.max(2, base, last));", "return Math.max(2, base, last);"],
+  ["[뉴스 기간] 마지막 거래일 안 봄", F, "return Math.min(5, Math.max(2, base, last));", "return Math.min(5, Math.max(2, base));"],
+  // 156차 — 월요일엔 시세 시각이 오늘이어도 금요일 기사까지(앞 평일까지 날 수 + 1)
+  ["[156 뉴스 기간] 앞 평일 안 봄(예전 2일)", F, "return Math.min(5, Math.max(2, base, last));", "return Math.min(5, Math.max(2, last));"],
+  ["[156 뉴스 기간] +1 빠짐", F, "base = 1 + dn(today) - dn(prevWeekday(today));", "base = dn(today) - dn(prevWeekday(today));"],
+  ["[156 뉴스 기간] 앞 평일 대신 어제", F, "base = 1 + dn(today) - dn(prevWeekday(today));", "base = 1 + 1;"],
   ["[뉴스 기간] 봇이 기간 안 씀", S, "? await googleNews(`${base} 주가`, true, days,", "? await googleNews(`${base} 주가`, true, 2,"],
   ["[끝값] 그날 봉 그대로", A, "const cut = lastDay === day ? closes.length - 1 : closes.length;", "const cut = closes.length;"],
   ["[끝값] 개장 전에도 덧붙임", A, " || q.marketStatus === 'PREOPEN' || pendingOf(q)) return { closes, dates };", ") return { closes, dates };"],

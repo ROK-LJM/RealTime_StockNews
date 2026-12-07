@@ -356,11 +356,15 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   try {
     // 뉴스 기간(43차) — 그 종목의 마지막 거래일(시세 시각의 그 시장 날짜)부터: 같은 날이면 2일, 하루 지날 때마다 1일씩(최대 5일).
     // 예전엔 늘 2일이라 일요일 저녁·월요일 아침(뉴욕은 일요일 저녁)에 마지막 등락이 난 금요일 장중 기사가 검색에서 빠졌다
+    // 156차 — 앞 평일(월요일엔 금요일) 기사도 다 들어오게 '앞 평일까지 날 수 + 1'(월요일 4일 · 화~금 2일)보다 짧지 않게 — 이유 고르기의 창(앞 평일부터, 146차)과
+    // 같다. 월요일엔 넥스트레이드 프리마켓(08:00~)부터 시세 시각이 오늘이라 2일(토요일부터)이 되어 금요일 기사가 빠졌다(12/7 10:30 국내 43종목 중 12종목이 뉴스
+    // 0~1건 — 11/9~12/7 월요일 10:30마다 7~12종목, 다른 평일 1~7종목 · 그때 금요일 기사를 합쳤다면 월요일 1~5종목 · 평균 3.4~4.6건 → 6.2~6.7건)
     const newsDays = (it) => {
       const q = quotesByCode[it.code], at = q && q.ok ? +new Date(q.asOf) : NaN;
-      if (!Number.isFinite(at)) return 2;
-      const tz = MARKET_TZ[it.market] || MARKET_TZ.US, dn = (ms) => { const s = ymdIn(ms, tz); return Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)) / 864e5; };
-      return Math.min(5, Math.max(2, 2 + dn(now) - dn(at)));
+      const tz = MARKET_TZ[it.market] || MARKET_TZ.US, dn = (s) => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)) / 864e5;
+      const today = ymdIn(now, tz), base = 1 + dn(today) - dn(prevWeekday(today));
+      const last = Number.isFinite(at) ? 2 + dn(today) - dn(ymdIn(at, tz)) : 2;
+      return Math.min(5, Math.max(2, base, last));
     };
     await collect('news', '뉴스', 'news.json', (v) => isObj(v) && v.ok === true && Array.isArray(v.items), (it) => getNews(withEn(it), newsDays(it)), news);
     const anyNews = Object.values(news).some((n) => n && n.items && n.items.length);

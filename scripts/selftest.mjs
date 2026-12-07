@@ -2703,7 +2703,7 @@ await test('이유(42차): "미미" 평가는 악재 · "‘이것’을 봐라"
     assert.equal(pick([t, '가나 업황 점검'], 6, ['가나']), '가나 업황 점검', '맨 뒤: ' + t);
   assert.equal(pick(['[특징주] 가나 신공장 착공에 강세', '가나 업황 점검'], 6, ['가나']), '[특징주] 가나 신공장 착공에 강세', '사실을 전하는 꼭지는 그대로');
 });
-await test('뉴스 기간·지금 가격 끝값(43차): 뉴스는 마지막 거래일 기준(같은 날 2일 · 하루 지날 때마다 +1 · 최대 5일) · 기간 수익률·예측·차트는 그날 봉 대신 지금 가격(개장 전·첫 체결 전은 그대로)', async () => {
+await test('뉴스 기간·지금 가격 끝값(43차): 뉴스는 마지막 거래일 기준(같은 날 2일 · 하루 지날 때마다 +1 · 최대 5일 · 156차: 월요일엔 시세 시각이 오늘이어도 금요일 기사까지 4일) · 기간 수익률·예측·차트는 그날 봉 대신 지금 가격(개장 전·첫 체결 전은 그대로)', async () => {
   const days = () => NET.calls.filter((u) => /news\.google\.com/.test(u)).map((u) => new URL(u).searchParams.get('q')).filter((q) => /삼성전자 주가/.test(q)).map((q) => (q.match(/when:(\d)d/) || [])[1]);
   const r1 = workspace();
   await pipeline(r1, { krAt: NOW_KR });
@@ -2717,6 +2717,17 @@ await test('뉴스 기간·지금 가격 끝값(43차): 뉴스는 마지막 거�
   const r4 = workspace();
   await pipeline(r4, { krAt: NOW_KR, krStatus: 'CLOSE' }, NOW_KR + 6 * 1440 * MIN);
   assert.deepEqual([...new Set(days())], ['5'], '엿새가 지나도 5일(상한)');
+  // 156차 — 월요일엔 시세 시각이 오늘이어도(장중 · 넥스트레이드 프리마켓 08:00~의 시세 시각) 금요일 기사까지: 앞 평일까지 날 수 + 1 = 4일
+  const MON = NOW_KR + 4 * 1440 * MIN; // 10/19(월) 12:00
+  const r5 = workspace();
+  await pipeline(r5, { krAt: MON }, MON);
+  assert.deepEqual([...new Set(days())], ['4'], '월요일 장중이면 4일(금요일 기사까지 — 예전 2일은 토요일부터)');
+  const r6 = workspace();
+  await pipeline(r6, { krAt: MON - 211 * MIN, krStatus: 'PREOPEN' }, MON - 211 * MIN);
+  assert.deepEqual([...new Set(days())], ['4'], '월요일 개장 전 — 시세 시각이 오늘 08:29(넥스트레이드 프리마켓)여도 4일');
+  const r7 = workspace();
+  await pipeline(r7, { krAt: MON + 1440 * MIN }, MON + 1440 * MIN);
+  assert.deepEqual([...new Set(days())], ['2'], '화요일 장중은 그대로 2일');
   // 화면 — 그날 봉은 지금 가격으로, 없으면 덧붙임
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
