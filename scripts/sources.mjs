@@ -1148,6 +1148,24 @@ export function toneTail(h, pct) {
   const t = Math.abs(pct) >= 1 ? s.replace(/(?<!(?:코스피|코스닥|나스닥|지수|장중|한때)\s?)(?<![\d.])\d{1,2}%대(\s*(?:급등|급락|상승|하락|강세|약세)세?)$/, (m, tail) => `${Math.floor(Math.abs(pct))}%대${tail}`) : s;
   return Math.abs(pct) < 5 ? t.replace(/급(등|락)(세)?$/, (m, a, b) => (a === '등' ? '상승' : '하락') + (b || '')) : t;
 }
+// AI '뚜렷한 재료 없이 시장 흐름 따라'인데 같은 시장 지수와 맞지 않으면(158차 — 급등락 기록, 화면 '왜 움직였나'의 127·157차 aiNoCause와 같음 · 자체 테스트가 비교):
+// 지수가 1% 넘게 같은 방향인 날 지수보다 3%p 넘게 더 움직였거나, 그 밖의 날 시장 말(시장·지수·코스피…)로 따라갔다는데 지수가 보합(±0.5% 안)·반대이거나
+// 3%p 넘게 더 움직였으면 그 말 대신 지수와 견준 사실 줄(noCauseLine) · 업종·테마를 함께 말하면 그대로. ix — 같은 시장 지수 { name, pct }
+export const AI_NOCAUSE_RE = /(?:뚜렷한|특별한|별다른|개별)\s*(?:개별\s*)?(?:재료|호재|악재|이유|모멘텀|소식)\s*(?:없이|없는|부재)/;
+export const AI_FOLLOW_RE = /동조|동반|편승|연동|흐름\s*(?:에\s*)?(?:따라|맞춰)/;
+export const AI_MKT_RE = /시장|지수|증시|코스피|코스닥|나스닥|S&P|다우/, AI_PEER_RE = /업종|섹터|테마|업황|관련주|동종/;
+export function aiNoCauseOf(text, pct, ix) {
+  const t = String(text ?? '');
+  if (!ix || !Number.isFinite(ix.pct) || !Number.isFinite(pct) || !AI_NOCAUSE_RE.test(t) || !AI_FOLLOW_RE.test(t)) return false;
+  const diff = Math.round((pct - ix.pct) * 100) / 100, same = Math.abs(ix.pct) >= 1 && Math.sign(pct) === Math.sign(ix.pct);
+  return same ? Math.sign(diff) === Math.sign(pct) && Math.abs(diff) >= 3
+    : AI_MKT_RE.test(t) && !AI_PEER_RE.test(t) && (Math.abs(ix.pct) < 0.5 || Math.sign(ix.pct) !== Math.sign(pct) || Math.abs(diff) >= 3);
+}
+// 그때 이유 — 지수와 같은 방향(보합 포함)이면 '코스피 -0.07%보다 2.20%p 더 하락', 반대면 '코스피 +0.84%와 달리 하락' + ' — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)'
+export function noCauseLine(pct, ix) {
+  const sg = (p) => `${p >= 0 ? '+' : ''}${p.toFixed(2)}%`, diff = Math.round((pct - ix.pct) * 100) / 100;
+  return `${ix.name} ${sg(ix.pct)}${Math.sign(ix.pct) === Math.sign(pct) ? `보다 ${Math.abs(diff).toFixed(2)}%p 더` : '와 달리'} ${pct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)`;
+}
 // 시세의 장 상태 → AI 입력의 말(61차 한 줄 진단·66차 종합분석) — 장중 종목에 '마감했다'고 쓰지 않게
 const STATE_KO = { OPEN: '장중', CLOSE: '장 마감', PREOPEN: '개장 전' };
 // 배경지식 금지(70차, 종합분석·한 줄 진단) — 위에 없는 사건을 모델이 아는 지난 일로 채우지 않게. 지금 연·월을 밝혀 배경지식이 지금과 다를 수 있음을 알린다

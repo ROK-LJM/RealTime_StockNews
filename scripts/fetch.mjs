@@ -17,6 +17,7 @@ import {
   getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
+  aiNoCauseOf, noCauseLine,
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
@@ -615,7 +616,12 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           // 약한 기사·'시장보다 더' 줄보다 '간밤 미국 사이버보안(CIBR) +8.33% — 종목만의 이유 기사 없음'(12/4 안랩 +11%·라온시큐어 +15%가 미국 보안주 급등 다음 날이었다)
           const us = !mk && it.market === 'KR' && nxDay === day ? usSectorFor(nxFile, it.code, q.changePct) : null;
           const usWhy = us ? { r: `간밤 미국 ${us.name}(${us.etf}) ${sgnPct(us.pct)} — 종목만의 이유 기사 없음`, s: 'mkt' } : null;
-          const why = a && a.headline && Number.isFinite(a.at) && ymdIn(a.at, tz) >= day ? { r: toneTail(a.headline, q.changePct), s: 'ai' }
+          // AI '재료 없이 시장 흐름 따라'인데 지수와 맞지 않으면(158차, 화면 '왜 움직였나'와 같음) 그 말 대신 지수와 견준 사실 — 간밤 미국 업종이 크게 같은 방향이면 그것(143차).
+          // 12/7 OCI홀딩스 기록이 10:31부터 '코스피 -1.48%보다 7.63%p 더 하락 — …'에서 AI 한 줄 진단 '뚜렷한 재료 없이 시장 흐름 따라 급락'(순위가 높아)으로 바뀌어
+          // 코스피가 오름으로 돌아선 뒤에도 남았다
+          const aiDay = a && a.headline && Number.isFinite(a.at) && ymdIn(a.at, tz) >= day, aiNc = aiDay && aiNoCauseOf(a.headline, q.changePct, ix);
+          const why = aiNc ? usWhy || { r: noCauseLine(q.changePct, ix), s: 'mkt' }
+            : aiDay ? { r: toneTail(a.headline, q.changePct), s: 'ai' }
             : d ? { r: `[${d.tag || '공시'}] ${d.title}`, s: 'disc' } : n && (mk ? strongNews(n, q.changePct, names) : !((mkB || usWhy) && weakTitle(n.title))) ? { r: n.title, s: 'news' }
             : usWhy || mkWhy || (n ? { r: n.title, s: 'news' } : dMinor ? { r: `[${dMinor.tag || '공시'}] ${dMinor.title}`, s: 'disc' } : { r: '', s: '' });
           const old = i >= 0 ? list[i] : null;
@@ -629,7 +635,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const oldItemD = old && old.s === 'disc' ? (disclosures[it.code]?.items || []).find((x) => x && x.title && cut(`[${x.tag || '공시'}] ${x.title}`) === old.r) : null;
           const oldDiscOk = !(old && old.s === 'disc' && (discDir(String(old.r ?? '').replace(/^\[[^\]]*\]\s*/, '')) === -Math.sign(q.changePct) || (oldItemD && oldItemD.date < discFrom)));
           const oldMktOk = !(old && old.s === 'mkt' && !mk); // 시장 흐름 이유는 지금도 시장 흐름 안일 때만(32차 — 시장보다 더 움직이면 그 폭의 새 이유로, 99차)
-          const oldRank = old && oldDiscOk && oldMktOk && !(old.s === 'news' && !oldNewsOk) ? rankOf(old) : 0;
+          const oldAiOk = !(old && old.s === 'ai' && aiNoCauseOf(old.r, q.changePct, ix)); // 예전에 남긴 AI 이유도 지금 지수와 맞지 않는 '재료 없이 시장 따라'면 안 지킨다(158차)
+          const oldRank = old && oldDiscOk && oldMktOk && oldAiOk && !(old.s === 'news' && !oldNewsOk) ? rankOf(old) : 0;
           const keep = old && oldRank > rankOf(why);
           const entry = { d: day, p: Math.round(q.changePct * 100) / 100, r: cut(String(keep ? old.r : why.r)), s: keep ? old.s : why.s };
           if (i >= 0) list[i] = entry; else list.push(entry);

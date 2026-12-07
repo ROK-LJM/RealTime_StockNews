@@ -7615,6 +7615,65 @@ await test("AI '재료 없이 시장 따라'(157차, 화면 — 12/7 11:05 OCI�
     assert.ok(c.includes(h) && !c.includes('AI도 뚜렷한 재료 못 찾음'), `${h} ${pct}: ${c}`);
   }
 });
+await test("급등락 기록 AI '재료 없이 시장 따라'(158차, 봇 — 12/7 OCI홀딩스 기록이 10:31부터 '코스피 -1.48%보다 7.63%p 더 하락 — …'에서 '뚜렷한 재료 없이 시장 흐름 따라 급락'으로 바뀌어 코스피가 오른 뒤에도 남음): 화면 '왜 움직였나'(127·157차)와 같은 판단·같은 사실 줄 · 예전에 남긴 그 AI 이유도 안 지킴 · 간밤 미국 업종이 크게 같은 방향이면 그것 · 지수와 같은 방향 3%p 안쪽이면 AI 진단 그대로 · 화면 = 봇", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  for (const k of ['AI_NOCAUSE_RE', 'AI_FOLLOW_RE']) assert.equal(appJs.match(new RegExp(`const ${k} = (\\/.+\\/);`))[1], String(src[k]), '화면 = 봇 ' + k);
+  assert.equal(appJs.match(/const AI_MKT_RE = (\/.+?\/), AI_PEER_RE = (\/.+\/);/).slice(1).join(' '), `${src.AI_MKT_RE} ${src.AI_PEER_RE}`, '화면 = 봇 AI_MKT_RE·AI_PEER_RE');
+  // 화면 whyCell(aiNoCause)과 봇 aiNoCauseOf·noCauseLine — 같은 판단·같은 줄(157차 표 · 그대로인 것)
+  const fmt = appJs.slice(appJs.indexOf('function fmtPct('), appJs.indexOf('function dirClass('));
+  const escFn = appJs.slice(appJs.indexOf('function esc('), appJs.indexOf('\n', appJs.indexOf('function esc(')));
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const ctx = { state: { analysis: {}, news: {}, disc: {} }, kstYmd };
+  const f = vm.runInNewContext(fmt + '\n' + escFn + '\n' + block + '\n' + why + '; ({ whyCell, vsMarket })', ctx);
+  let hit = 0;
+  for (const [pct, h, ks, kq, exch] of [
+    [-6.14, '뚜렷한 재료 없이 시장 흐름 따라 급락', 0.84, 0.51, 'KOSPI'], [4.48, '뚜렷한 재료 없이 시장 흐름 따라 상승', 0.84, 0.51, 'KOSDAQ'],
+    [-9.13, '뚜렷한 재료 없이 시장 전반의 약세 심리에 동조하며 하락', 0.3, 0.78, 'KOSDAQ'], [2.85, '뚜렷한 재료 없이 시장 흐름 따라 상승', -0.32, 0.2, 'KOSPI'],
+    [-2.2, '뚜렷한 재료 없이 시장 흐름 따라 하락', 0.7, 0.1, 'KOSPI'], [-2.27, '뚜렷한 재료 없이 시장 흐름 따라 하락', -0.07, 0.1, 'KOSPI'],
+    [17.97, '뚜렷한 재료 없이 시장 흐름 따라 급등', 2.1, 4.88, 'KOSDAQ'], [-5.94, '뚜렷한 재료 없이 코스닥 시장 약세에 연동된 하락', -0.5, -1.05, 'KOSDAQ'],
+    [10.21, '코스닥 강세 속 샌즈랩, 뚜렷한 재료 없이 시장 흐름에 동조하며 상승', 6.21, 3.89, 'KOSDAQ'],
+    [-2.5, '뚜렷한 재료 없이 시장 흐름 따라 하락', -0.6, 0, 'KOSPI'], [-3.2, '뚜렷한 재료 없이 시장 흐름과 반대로 하락', 0.8, 0, 'KOSPI'],
+    [-3.2, '뚜렷한 재료 없이 반도체 업종과 시장 약세에 동반 하락', 0.8, 0, 'KOSPI'], [5.1, '뚜렷한 재료 없이 거래량 동반 급등', 0.2, 0, 'KOSPI'],
+    [-6.2, '외국인 매도세에 시장 흐름 따라 급락', 0.8, 0, 'KOSPI'], [-2.4, '뚜렷한 재료 없이 시장 흐름 대비 선방하며 하락', -3.5, 0, 'KOSPI'],
+    [6.5, '코스닥 강세 속 샌즈랩, 뚜렷한 재료 없이 시장 흐름에 동조하며 상승', 6.21, 3.89, 'KOSDAQ'], [2.5, '코스피 급등에 동조했으나 뚜렷한 재료 없이 상승폭 제한', 6.21, 3.89, 'KOSPI'],
+  ]) {
+    ctx.state.analysis.S = { headline: h, at: Date.now() }; ctx.state.news.S = { items: [] };
+    const x = { code: 'S', name: '종목', market: 'KR', exch, ok: true, changePct: pct, asOf: new Date().toISOString() };
+    const c = f.whyCell(x, f.vsMarket(x, [{ symbol: '^KS11', changePct: ks }, { symbol: '^KQ11', changePct: kq }]));
+    const ix = exch === 'KOSPI' ? { name: '코스피', pct: ks } : { name: '코스닥', pct: kq }, bot = src.aiNoCauseOf(h, pct, ix);
+    assert.equal(bot, c.includes('AI도 뚜렷한 재료 못 찾음'), `판단 화면 = 봇: ${h} ${pct} — ${c}`);
+    if (bot) { hit++; assert.ok(c.includes(src.noCauseLine(pct, ix)), `줄 화면 = 봇: ${c} / ${src.noCauseLine(pct, ix)}`); }
+  }
+  assert.equal(hit, 9, '바꾸는 것 9개');
+  assert.equal(src.aiNoCauseOf('뚜렷한 재료 없이 시장 흐름 따라 급락', -6.14, null), false, '지수를 모르면 아님');
+  // 봇 급등락 기록(10/15 12:00 · 삼성전자는 코스피) — AI가 그 진단을 냈을 때
+  const nc = (h) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: '테스트 요약', items: [{ index: 1, why: '핵심 재료' }], headline: h, factors: ['요인1'], outlook: '관전 포인트' }) }] } }] });
+  const none = () => text('<?xml version="1.0"?><rss><channel></channel></rss>');
+  const mv = (r) => read(r, 'moves.json')['005930'][0];
+  const DROP = '뚜렷한 재료 없이 시장 흐름 따라 급락';
+  const list = { v: 2, kr: [['005930', '삼성전자', 'KOSPI', 1], ['000660', 'SK하이닉스', 'KOSPI', 2]], us: [['AAPL', '애플', 'Apple Inc.', 'NASDAQ', 1]], meta: {} }; // 상장 시장(같은 시장 지수)
+  const workspaceL = () => { const r = workspace(); writeData(r, 'stocklist.json', list); return r; };
+  const r1 = workspaceL();
+  await pipeline(r1, { gemini: nc(DROP), news: none, krAt: NOW_KR, idxPct: 0.84, krPct: { '005930': -6.14, '000660': 0.3 } });
+  assert.deepEqual(mv(r1), { d: '20261015', p: -6.14, r: '코스피 +0.84%와 달리 하락 — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)', s: 'mkt' }, '지수 반대');
+  // 예전에 남긴 그 AI 이유(순위가 높아 그대로 남던 것)도 안 지킴 · 지수 보합
+  const r2 = workspaceL();
+  writeData(r2, 'moves.json', { '005930': [{ d: '20261015', p: -8.09, r: DROP, s: 'ai' }] });
+  await pipeline(r2, { gemini: nc(DROP), news: none, krAt: NOW_KR, idxPct: -0.07, krPct: { '005930': -2.27, '000660': 0.3 } });
+  assert.deepEqual([mv(r2).r, mv(r2).s], ['코스피 -0.07%보다 2.20%p 더 하락 — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)', 'mkt'], '예전 AI 이유 · 지수 보합');
+  // 지수와 같은 방향 3%p 안쪽이면 AI 진단 그대로
+  const r3 = workspaceL();
+  await pipeline(r3, { gemini: nc(DROP), news: none, krAt: NOW_KR, idxPct: -6, krPct: { '005930': -8, '000660': 0.3 } });
+  assert.deepEqual([mv(r3).r, mv(r3).s], [DROP, 'ai'], '같은 방향 3%p 안쪽');
+  // 간밤 미국 업종이 크게 같은 방향이면 그것(143차 — 코스피 -1.2%에 +4.2%, 그날 아침 반도체 +4.35%)
+  const r4 = workspaceL();
+  writeData(r4, 'overnight.json', { at: T('2026-10-14T22:30:00Z'), session: '20261014', sectors: [{ name: '반도체', etf: 'SOXX', pct: 4.35, codes: ['005930'] }], news: [] });
+  await pipeline(r4, { gemini: nc('뚜렷한 재료 없이 시장 흐름 따라 상승'), news: none, krAt: NOW_KR });
+  assert.deepEqual([mv(r4).r, mv(r4).s], ['간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', 'mkt'], '간밤 미국 업종 먼저');
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
