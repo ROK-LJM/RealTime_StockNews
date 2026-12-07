@@ -7524,6 +7524,43 @@ await test('지난 시세 말 더함(154차, 봇·화면 — 12/7 아침 점검)
   const XG = { title: 'AI ‘보안 공포’에 엑스게이트 일주일 새 134% 폭등 [이주의 Bull기둥]', pubMs: T('2026-12-05T18:00:00+09:00') };
   assert.equal(src.pickReasonNews([XG], 2.5, '20261207', ymd, ['엑스게이트']), null, '지난 시세 기사는 이유 아님');
 });
+await test('뒤집는 말(155차, 봇·화면 — 12/7 지수 급변 알림): \'상승폭 반납\'·\'상승세 … 제동·꺾여·주춤\'·\'반등 실패\'·\'연승 마침표\'는 내림, \'하락폭·낙폭 만회·회복\'·\'하락세 멈춰\'·\'연패 탈출\'은 오름 — 그 말 속 상승·하락은 세지 않음(12/7 09:40 코스피 급변 알림에서 \'코스피, 장중 상승폭 반납…美 FOMC·CPI 앞두고 경계감 여전\'이 반대 방향으로 빠지던 것) · 이름 뒤 10자에서 끊긴 뒤집는 말도 끝까지 · \'상승분 일부 반납\'·상승폭 축소·하락폭 확대·연속 상승 마감은 그대로 · 화면 \'분석 뒤 새 기사\'도 · 화면 = 봇', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const s0 = appJs.indexOf('function nameDir(');
+  const g = vm.runInNewContext(appJs.slice(appJs.indexOf('const UP_RE = '), s0) + appJs.slice(s0, appJs.indexOf('\n}', s0) + 2) + '; ({ nameDir })', {});
+  const both = (t, names = []) => { const b = src.nameDir(t, names); assert.equal(g.nameDir(t, names), b, `화면 = 봇: ${t} ${names}`); return b; };
+  for (const t of ['코스피, 장중 상승폭 반납…美 FOMC·CPI 앞두고 경계감 여전', '[마켓 프리뷰] 코스피 상승세 7거래일 만에 제동…AI 우려 재부각', '코스닥, 장중 상승분 반납하고 0.66% 하락 마감',
+    '코스피, 7거래일만에 상승세 꺾여...5% 급락 마감', '[특징주] 삼성SDI, 수조원대 LFP 배터리 수주에도 3.24% 하락…코스피 급락에 상승분 반납', '11월 2주차 안랩 주가 주중 상승분 반납',
+    '현대건설 주가 주간 상승분 반납 후 급락 마감', '코스피, 반등에 실패…외국인 매도 지속', '삼성전자 7연승 행진 마침표', '코스닥 랠리에 제동…2차전지 차익 실현', "SK하이닉스 상승세 '주춤'"])
+    assert.equal(both(t), -1, '내림: ' + t);
+  for (const t of ['코스닥, 장 초반 하락폭 만회…2차전지 반등', '코스피, 낙폭 모두 회복하고 5200선', 'SK하이닉스 5거래일 하락세 멈춰', '현대차 4연패 탈출'])
+    assert.equal(both(t), 1, '오름: ' + t);
+  for (const [t, d] of [['삼성SDI 47만8,500원으로 마감…장 초반 고점 뒤 상승분 일부 반납', 1], ['코스피 7거래일 연속 상승 마감', 1], ['코스피 상승폭 축소…외국인 매도', 1], ['코스닥 하락폭 확대', -1],
+    ['코스피, 낙폭 일부 만회하며 2% 하락 마감', -1], ['코스피 반등 기대…외인 매수 나설까?', 0], ['MASGA 기대에 치솟더니 상승분 모두 반납…한화오션 다시 평가받나', 0], ['원화 약세 진정에 외국인 매수', 0]])
+    assert.equal(both(t), d, '그대로·둘 다: ' + t);
+  // 여러 종목 — 이름 뒤 10자에서 끊긴 뒤집는 말도 끝까지
+  assert.equal(both('코스피, 장중 상승폭 반납…美 FOMC·CPI 앞두고 경계감 여전', ['코스피']), -1, "이름 뒤 10자 ', 장중 상승폭 반'에서 끊기면 오름이 됐다");
+  assert.equal(both('코스피, 상승폭 반납하고 5200선으로…코스닥은 0.9% 오름세', ['코스피']), -1);
+  assert.equal(both('코스피, 상승폭 반납하고 5200선으로…코스닥은 0.9% 오름세', ['코스닥']), 1);
+  assert.equal(both('코스피 5거래일 연속 상승… 외국인 3641억원 사들인 SK하이닉스 상승폭 반납', ['SK하이닉스']), -1);
+  assert.equal(both('코스피 5거래일 연속 상승… 외국인 3641억원 사들인 SK하이닉스 상승폭 반납', ['코스피']), 1);
+  // 지수 급변 알림 기사 — 12/7 09:40 코스피 30분 새 -1.6%p(09:41 회차의 실제 제목)
+  const al = await import(new URL('./alerts.mjs', import.meta.url));
+  const at = (hm) => T(`2026-12-07T${hm}:00+09:00`);
+  const hd = (title, hm) => ({ title, source: '테스트일보', pubMs: at(hm), link: 'https://news.example.com/' + hm.replace(':', '') });
+  const R = { headlines: [hd('[속보] 코스피, 외인 매도세에 장중 하락 전환', '09:31'), hd('코스피, 장중 상승폭 반납…美 FOMC·CPI 앞두고 경계감 여전', '09:26'),
+    hd('"코스피 단기 반등 어려워…엔비디아 리스크·AI 수익화 우려"', '09:02'), hd('코스피 반등 기대…외인, 반도체 매수 다시 나설까?', '08:36')] };
+  assert.deepEqual(al.jumpHeads(R, { key: 'KOSPI', name: '코스피', d: -1.6 }, at('09:40')).map((x) => x.title),
+    ['[속보] 코스피, 외인 매도세에 장중 하락 전환', '코스피, 장중 상승폭 반납…美 FOMC·CPI 앞두고 경계감 여전'], "'상승폭 반납'은 급락과 같은 방향");
+  // 화면 '분석 뒤 새 기사' — 내린 날 '상승세 … 제동'·'상승폭 반납'은 반대 방향이 아님
+  const code = appJs.slice(appJs.indexOf('const UP_RE = '), appJs.indexOf('\n', appJs.indexOf('const titleDir = '))) + '\n'
+    + appJs.slice(appJs.indexOf('const CAUSE_HINT_RE = '), appJs.indexOf('function renderBriefs('));
+  const f = vm.runInNewContext(code + '; ({ newerHeads })', {});
+  const r = { ai: { summary: '미국 FOMC와 CPI를 앞둔 경계감 속에서 코스피가 보합세', items: [] }, aiAt: at('09:35'),
+    headlines: [hd('코스피 상승세 7거래일 만에 제동…외국인 매도', '09:50'), hd('코스피, 장중 상승폭 반납…외인 매도', '09:45')] };
+  assert.deepEqual(Array.from(f.newerHeads(r, -1.22, at('10:02'), ''), (y) => y.title), ['코스피 상승세 7거래일 만에 제동…외국인 매도', '코스피, 장중 상승폭 반납…외인 매도'], '내린 날에도 빠지지 않음');
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

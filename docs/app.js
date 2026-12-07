@@ -728,15 +728,21 @@ const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반�
 const DOWN_RE = /하락|(?<!(?:원화|달러|엔화|유로)\s?)약세|급락|↓|내림|내려|내린|내렸|떨어|폭락|하한가|신저가|주춤|추락|증발|반토막|휘청|무너|붕괴|곤두박질|주저앉|미끄러|뒷걸음|고꾸라|털썩|빠졌|밀려(?!들)|밀린|[\d.]+%\s*조정|조정\s*(?:국면|장세|세|받)/;
 // 'ㆍ'·'・'도 가운뎃점으로 세고, 꼭지 뒤에 이름만 늘어놓은 모음('[유통가 오늘] 코웨이ㆍ이랜드이츠ㆍLG생활건강')도 나열(127차 — 11/30 LG생활건강 -5.94%의 이유가 이 제목이었다)
 const roundupTitle = (t) => ((t.match(/[,，]/g) || []).length >= 3 && /등\s*$/.test(t)) || /^\[오늘의\s?[^\]]*\]/.test(t) || (t.match(/[·ㆍ・]/g) || []).length >= 3 || /^\[[^\]]+\]\s*[^\s·ㆍ・,]+(?:\s?[·ㆍ・,]\s?[^\s·ㆍ・,]+){2,}\s*$/.test(t); // 'A·B·C·D 강세'도 나열(41차)
-const titleDir = (t) => (UP_RE.test(t) ? 1 : 0) - (DOWN_RE.test(t) ? 1 : 0); // 1 오름 말만 · -1 내림 말만 · 0 둘 다·없음
+// 155차 — 방향을 뒤집는 말(봇과 같음): '상승폭(분) 반납'·'상승세(랠리·연승) … 제동·꺾여·멈춰·주춤·마침표'·'반등 실패'는 내림, '하락폭(분)·낙폭 만회·회복'·'하락세(연패) … 멈춰·진정·탈출'은
+// 오름 — 그 말 속 '상승·하락'은 세지 않는다(12/7 '[마켓 프리뷰] 코스피 상승세 7거래일 만에 제동…AI 우려 재부각'이 오름 말로 읽혀 내린 날 '분석 뒤 새 기사'에서 반대 방향으로 빠짐)
+const FLIP_DOWN_RE = /(?:상승|급등|오름)(?:분|폭)\s?(?:을\s?|도\s?)?(?:모두\s?|다\s?)?반납|(?:상승세|오름세|상승\s?랠리|랠리|상승\s?행진|연승)\s?(?:[가에를는]\s?)?(?:[^\s…·,]+\s){0,2}['‘’"“”]?(?:제동|멈춰|멈췄|멈춤|멈춘|꺾여|꺾였|꺾인|꺾이|주춤|마침표|끝나|끝났|끊겨|끊겼|끊긴)|반등\s?(?:에\s?)?(?:실패|무산)/g;
+const FLIP_UP_RE = /(?:하락|급락|낙)(?:분|폭)\s?(?:을\s?|도\s?)?(?:모두\s?|다\s?)?(?:만회|회복)|(?:하락세|내림세|하락\s?행진|연패)\s?(?:[가에를는]\s?)?(?:[^\s…·,]+\s){0,2}['‘’"“”]?(?:제동|멈춰|멈췄|멈춤|멈춘|꺾여|꺾였|꺾인|꺾이|마침표|끝나|끝났|끊겨|끊겼|끊긴|진정|탈출)/g;
+const titleDir = (t) => { const s = String(t), r = s.replace(FLIP_DOWN_RE, ' ').replace(FLIP_UP_RE, ' '); return (s.search(FLIP_UP_RE) >= 0 || UP_RE.test(r) ? 1 : 0) - (s.search(FLIP_DOWN_RE) >= 0 || DOWN_RE.test(r) ? 1 : 0); }; // 1 오름 말만 · -1 내림 말만 · 0 둘 다·없음(뒤집는 말 먼저 — 155차)
+// 이름 뒤 10자 — 그 안에서 시작한 뒤집는 말은 끝까지 본다(155차, 봇과 같음)
+const segAfter = (t, at) => { const w = t.slice(at, at + 40); let end = 10; for (const re of [FLIP_DOWN_RE, FLIP_UP_RE]) for (const m of w.matchAll(re)) if (m.index < 10) end = Math.max(end, m.index + m[0].length); return w.slice(0, end); };
 // 그 종목의 방향 — 한 제목에 여러 종목이면('[특징주] 삼성전자 '상승' SK하이닉스 1%대 '하락'') 종목 이름 바로 뒤 10자 안의
 // 오름·내림 말로, 없으면 제목 전체로 판단
 function nameDir(t, names) {
   for (const n of names || []) {
     const i = n ? t.indexOf(n) : -1;
     if (i < 0) continue;
-    const seg = t.slice(i + n.length, i + n.length + 10);
-    const d = (UP_RE.test(seg) ? 1 : 0) - (DOWN_RE.test(seg) ? 1 : 0);
+    const seg = segAfter(t, i + n.length); // 그 안에서 시작한 뒤집는 말은 끝까지(155차)
+    const d = titleDir(seg);
     if (d) return d;
     // 10자 안에 없으면 그 이름이 든 절(…·...·쉼표·쌍반점까지)에서 — 'A·B·C 휘청...D·E는 상승'의 A는 내림(36차)
     const rest = t.slice(i + n.length), cut = rest.search(/\.\.\.|…|,|;/);
