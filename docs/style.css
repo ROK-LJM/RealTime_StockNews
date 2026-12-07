@@ -347,6 +347,18 @@ input::placeholder { color: var(--muted); }
   .nx-t td.sec { width: 74px; }
   .nx-t td.pc { width: 58px; }
 }
+/* 새 공시·단독(153차 — 시안 B '한눈에' 위 한 줄 띠): AI가 큰 소식으로 묶기 전의 주요 공시·[단독] 기사 · 간밤 미국 칸과 같은 테두리 상자 */
+.nw { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; line-height: 1.6; }
+.nw .lab { margin-right: 8px; font-weight: 700; }
+.nw .lab .muted { margin-left: 4px; font-size: 12px; font-weight: 400; }
+.nw .tm { margin-right: 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nw .it.fresh .tm { color: var(--text); font-weight: 700; }
+.nw a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line-2); }
+.nw a:hover { border-bottom-color: currentColor; }
+.nw .nsrc { margin-left: 5px; color: var(--muted); font-size: 12px; }
+.nw .sep { margin: 0 7px; color: var(--muted); }
+.nw-more { margin-left: 8px; font-size: 12px; }
+@media (max-width: 720px) { .nw { padding: 8px 10px; font-size: 13px; } }
 .themes { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .theme { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .theme:last-child { border-bottom: 0; padding-bottom: 0; }

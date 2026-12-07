@@ -1242,6 +1242,43 @@ function themesHtml(th, now = Date.now()) {
     </div>`).join('');
   return `<div class="themes"><div class="why-head">큰 소식 <span class="muted">${esc(themeSinceLabel(since, now))} 장 마감 뒤 · AI가 기사 제목으로 묶음 · ${esc(fmtAiTime(th.at))}</span></div>${rows}</div>`;
 }
+// ---------- 새 공시·단독(153차) ----------
+// 12/4 사용자 요청 — 시안 B('한눈에' 위 한 줄 띠)를 고름. AI가 '큰 소식'으로 묶기 전에 들어온 내 종목 주요 공시·'[단독]' 기사를 바로 보여 준다(큰 소식은 약 3시간마다·
+// 아침엔 40분마다 묶어, 그 사이에 들어온 장 마감 뒤 공시·단독은 카드를 열어야 보였다). 기간은 큰 소식과 같고(지난 국내 장 마감 뒤 — themeSince), 그중 마지막으로 묶을 때
+// AI에게 넘기지 않은 것만(themes.json firsts — 넘긴 것은 큰 소식에 나오거나 작은 일이라 빠짐 · firsts가 없던 예전 파일은 묶은 시각(at) 뒤의 것).
+// 고르기는 봇 sources.mjs firstNews와 같음(텔레그램 '장 마감 뒤 새 소식'): 공시는 봇이 처음 본 시각·주요 공시만(정정·첨부·결과보고서·자회사 공시 뺌), 기사는 '[단독]'만
+// (원 가격·상한가 든 시세 글·사회공헌·시세 안내 뺌), 같은 제목은 하나로. 새것부터 PC 5건·휴대폰 3건(넘으면 '외 N건'), 30분 안에 들어온 것은 시각을 진하게
+const EXCL_RE = /\[단독\]/, EXCL_PRICE_RE = /\d[\d,.]*\s*(?:만\s*)?(?:\d[\d,.]*\s*)?원|[상하]한가/;
+const NW_SHOW = 5, NW_SHOW_NARROW = 3, NW_FRESH_MS = 30 * 60e3;
+function firstNews(items, news, disc, from, now) {
+  const by = new Map();
+  for (const it of items || []) {
+    if (!it || !it.code) continue;
+    for (const x of (disc && disc[it.code] && Array.isArray(disc[it.code].items) ? disc[it.code].items : [])) {
+      if (!x || !x.key || !x.title || !x.no || !Number.isFinite(x.seen) || x.seen < from || x.seen > now || MINOR_DISC_RE.test(x.title)) continue;
+      const id = `D:${x.no}`;
+      if (!by.has(id)) by.set(id, { id, t: `[공시] ${it.name || it.code} ${x.title}`, ms: x.seen, link: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${x.no}`, src: 'DART', codes: [it.code] });
+    }
+    for (const n of (news && news[it.code] && Array.isArray(news[it.code].items) ? news[it.code].items : [])) {
+      if (!n || !n.title || !EXCL_RE.test(n.title) || EXCL_PRICE_RE.test(n.title) || CSR_RE.test(n.title) || priceOnly(n.title)) continue;
+      if (!Number.isFinite(n.pubMs) || n.pubMs < from || n.pubMs > now + 3600e3) continue;
+      const t = String(n.title).replace(/\s+/g, ' ').trim(), id = `N:${t}`, h = by.get(id);
+      if (h) { if (!h.codes.includes(it.code)) h.codes.push(it.code); continue; }
+      by.set(id, { id, t, ms: n.pubMs, link: n.link || '', src: n.source || '', codes: [it.code] });
+    }
+  }
+  return [...by.values()].sort((a, b) => a.ms - b.ms || (a.id < b.id ? -1 : 1));
+}
+function newWireHtml(ms = Date.now(), narrow = isNarrow()) {
+  const since = themeSince(ms, state.data?.closed?.KR || ''), th = state.themes;
+  const at = th && Number.isFinite(th.at) ? th.at : 0, firsts = th && Array.isArray(th.firsts) ? new Set(th.firsts) : null;
+  const list = firstNews((state.data && state.data.quotes) || [], state.news, state.disc, since, ms)
+    .filter((x) => (firsts ? !firsts.has(x.id) : x.ms > at)).sort((a, b) => b.ms - a.ms);
+  if (!list.length) return '';
+  const show = narrow ? NW_SHOW_NARROW : NW_SHOW;
+  const items = list.slice(0, show).map((x) => `<span class="it${ms - x.ms < NW_FRESH_MS ? ' fresh' : ''}"><span class="tm">${esc(newsTime({ pubMs: x.ms }))}</span>${extLink(x.link, x.t)}<span class="nsrc">${esc(srcName(x.src))}</span></span>`).join('<span class="sep">·</span>');
+  return `<div class="nw"><span class="lab">새 공시·단독<span class="muted">큰 소식에 묶기 전</span></span>${items}${list.length > show ? `<span class="nw-more muted">외 ${list.length - show}건</span>` : ''}</div>`;
+}
 // ---------- 아침 흐름(122차) ----------
 // 11/27 사용자 요청 — 아침 단타에 '오르고 있는 게 어떤 건지'를 한 표로(시안 A '표'를 고름). 평일 08:00~10:00(늦게 여는 날은 09:00~11:00)에만 '한눈에' 제목 아래:
 // 국내 첫 체결 뒤엔 지금 등락 순으로 시가 대비·고가 대비(지금이 고가면 '고가' — 치솟았다 밀린 종목이 보인다), 첫 체결 전(9시 전)엔 넥스트레이드 프리마켓 등락 순으로
@@ -1359,7 +1396,7 @@ function renderBoard(groups, closed, measures) {
     </button>`;
   }).join('');
   const more = movers.length > show && !state.whyAll ? `<button type="button" class="why-more" data-why="all">${movers.length - show}줄 더 보기<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>` : '';
-  el.innerHTML = `${overnightHtml(state.overnight)}<div class="board-head"><h2 id="boardTitle">오늘 내 종목 한눈에</h2>
+  el.innerHTML = `${overnightHtml(state.overnight)}${newWireHtml()}<div class="board-head"><h2 id="boardTitle">오늘 내 종목 한눈에</h2>
       <span class="board-hint">진한 색일수록 크게 움직임 · 누르면 그 종목 카드로</span></div>${amHtml(groups)}
     <div class="board-mkts">${mkts}</div>
     <div class="why">

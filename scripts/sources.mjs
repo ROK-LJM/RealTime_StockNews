@@ -709,8 +709,8 @@ const DOWN_RE = /하락|(?<!(?:원화|달러|엔화|유로)\s?)약세|급락|↓
 const roundupTitle = (t) => ((t.match(/[,，]/g) || []).length >= 3 && /등\s*$/.test(t)) || /^\[오늘의\s?[^\]]*\]/.test(t) || (t.match(/[·ㆍ・]/g) || []).length >= 3 || /^\[[^\]]+\]\s*[^\s·ㆍ・,]+(?:\s?[·ㆍ・,]\s?[^\s·ㆍ・,]+){2,}\s*$/.test(t); // 'A·B·C·D 강세'도 나열(41차)
 const titleDir = (t) => (UP_RE.test(t) ? 1 : 0) - (DOWN_RE.test(t) ? 1 : 0); // 1 오름 말만 · -1 내림 말만 · 0 둘 다·없음
 // 그 종목의 방향 — 한 제목에 여러 종목이면('[특징주] 삼성전자 '상승' SK하이닉스 1%대 '하락'') 종목 이름 바로 뒤 10자 안의
-// 오름·내림 말로, 없으면 제목 전체로 판단
-function nameDir(t, names) {
+// 오름·내림 말로, 없으면 제목 전체로 판단 · 153차 — 텔레그램 지수 급변 알림의 기사 방향도(지수 이름으로 — alerts.mjs jumpHeads)
+export function nameDir(t, names) {
   for (const n of names || []) {
     const i = n ? t.indexOf(n) : -1;
     if (i < 0) continue;
@@ -1389,7 +1389,8 @@ export function themeRecap(title, krItems) {
     }
   return false;
 }
-const inKrRegular = (ms) => { const d = new Date(ms + 9 * 3600e3), w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes(), [o, c] = krHours(ms); return w >= 1 && w <= 5 && m >= o && m < c; };
+// 국내 정규장 시간인가(평일 · krHours — 휴장일은 모름) · 153차 — 텔레그램 '장 마감 뒤 새 소식'(alerts.mjs)도 씀(장중에 나온 소식은 안 보냄)
+export const inKrRegular = (ms) => { const d = new Date(ms + 9 * 3600e3), w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes(), [o, c] = krHours(ms); return w >= 1 && w <= 5 && m >= o && m < c; };
 // 입력 기사 — 종목마다 기사 기간(since — 기본 최근 48시간, 봇은 themeSince) 안의 기사에서 원인 아닌 기사(CSR)·시세 안내(priceOnly)를 빼고, 같은 제목은 하나로(걸린 종목을 모음).
 // 여러 종목에 걸린 것 먼저, 그다음 약한 글(나열·전망·물음·리포트 요약 — weakTitle)은 뒤로, 최신순으로 THEME_HEADS개까지(147차 — 90개: 70개일 땐 12/4 07:00 입력이
 // 밤사이 미국 영어 기사('Prediction: Nvidia Stock…'·'Is SpaceX a Millionaire-Maker Stock…' 같은 해설 포함)로 차서 12/3 16:02 'LG전자, TV 사업 중국에 넘긴다…'가 밀려났다)
@@ -1428,6 +1429,33 @@ export function themeHeads(items, news, now, since = now - 48 * 3600e3, disc = n
   return [...by.values()].filter((h) => inKrRegular(h.ms) || !themeRecap(h.t, h.codes.map((c) => kr.get(c)).filter(Boolean)))
     .sort((a, b) => b.codes.length - a.codes.length || firstHand(b) - firstHand(a) || weakTitle(a.t) - weakTitle(b.t) || b.ms - a.ms).slice(0, THEME_HEADS);
 }
+// 먼저 알린 소식(153차, 12/4 사용자 요청 — 텔레그램 '장 마감 뒤 새 소식'·화면 '새 공시·단독' 띠): from 뒤에 들어온 내 종목 주요 공시와 '[단독]' 기사.
+// 공시는 봇이 처음 본 시각(seen)으로, 큰 소식 입력(themeHeads)과 같은 주요 공시만(정정·첨부·결과보고서·자회사 공시와 처음 본 시각을 모르는 것은 뺌).
+// 기사는 '[단독]'만 — 원 가격·상한가가 든 시세 글('[단독] 휴림로봇 5720원 상한가 직행…')·사회공헌·시세 안내는 뺌. 같은 제목은 하나로(걸린 종목을 모음).
+// id는 공시 'D:접수번호'·기사 'N:제목'(텔레그램 보낸 기록 · themes.json firsts와 같은 꼴). 시각순(오래된 것부터). 화면 docs/app.js firstNews와 같음
+export function firstNews(items, news, disc, from, now) {
+  const by = new Map();
+  for (const it of items || []) {
+    if (!it || !it.code) continue;
+    for (const x of (disc && disc[it.code] && Array.isArray(disc[it.code].items) ? disc[it.code].items : [])) {
+      if (!x || !x.key || !x.title || !x.no || !Number.isFinite(x.seen) || x.seen < from || x.seen > now || MINOR_DISC_RE.test(x.title)) continue;
+      const id = `D:${x.no}`;
+      if (!by.has(id)) by.set(id, { id, t: `[공시] ${it.name || it.code} ${x.title}`, ms: x.seen, link: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${x.no}`, src: 'DART', codes: [it.code] });
+    }
+    for (const n of (news && news[it.code] && Array.isArray(news[it.code].items) ? news[it.code].items : [])) {
+      if (!n || !n.title || !EXCL_RE.test(n.title) || EXCL_PRICE_RE.test(n.title) || CSR_RE.test(n.title) || priceOnly(n.title)) continue;
+      if (!Number.isFinite(n.pubMs) || n.pubMs < from || n.pubMs > now + 3600e3) continue;
+      const t = String(n.title).replace(/\s+/g, ' ').trim(), id = `N:${t}`, h = by.get(id);
+      if (h) { if (!h.codes.includes(it.code)) h.codes.push(it.code); continue; }
+      by.set(id, { id, t, ms: n.pubMs, link: n.link || '', src: n.source || '', codes: [it.code] });
+    }
+  }
+  return [...by.values()].sort((a, b) => a.ms - b.ms || (a.id < b.id ? -1 : 1));
+}
+// 큰 소식을 묶을 때 AI에게 넘긴 공시·'[단독]'(153차 — themes.json firsts): 화면 띠는 여기 없는 것만 '큰 소식에 묶기 전'으로 보여 준다(묶은 시각보다 발행 시각이
+// 앞서도 늦게 들어와 넘기지 않은 기사는 띠에 남는다 — 구글 뉴스는 10분~1시간씩 늦게 오기도 한다). id는 firstNews와 같은 꼴
+export const themeFirsts = (heads) => (Array.isArray(heads) ? heads : []).filter((h) => h && firstHand(h))
+  .map((h) => (h.src === 'DART' ? `D:${(String(h.link).match(/rcpNo=(\d+)/) || [])[1] || ''}` : `N:${h.t}`));
 // 국내 종목의 영어 이름(94차 — 큰 소식 관련 종목) — 검색 목록(stocklist.json)엔 국내 영문명이 없어 지금 보유 종목 중 영어 기사에 나올 만한 것만 적었다
 // (새로 넣은 국내 종목은 한글 이름·별칭으로만 찾는다). 'Samsung' 혼자는 삼성전자 — 계열사 이름이 이어지면(Samsung SDI·Electro-Mechanics·E&A·Biologics…) 아님.
 // LS ELECTRIC·YG PLUS처럼 이름이 로마자인 종목은 이름 그대로 찾힌다
@@ -1641,6 +1669,8 @@ export function freshCause(heads, ai, aiAt, pct, now = Date.now()) {
 //  · 새로 부르다 실패·보류되면 이전 판단을 유지하고, aiAt(분석 시각)을 남겨 화면에 '몇 시 분석'으로 보여준다.
 // 재사용은 이전에 AI가 '성공'했을 때만. 실패(null)까지 재사용하면 한도가 풀려도 다시 시도하지 않는다.
 export const INDEX_AI_MIN_INTERVAL_MS = 90 * 60 * 1000;
+// 153차 — 판단 뒤 이만큼(%p) 더 움직이면 90분 안이어도 다시(장중) · 텔레그램 지수 급변 알림의 기본 폭과 같음
+export const INDEX_JUMP_PCT = 1.5;
 // open: 국내 시장이 열려 있는지(기본은 시계 기준 장 시간 — 호출부가 시세의 '마감' 상태로 휴장일을 반영해 넘긴다)
 // 검색어·방향 구간 — 보합(±1% 안쪽)은 장중엔 '장중' 기사, 장 밖엔 '증시 마감' 기사(67차 — 장중에 '증시 마감'을 찾으면 어제 마감 기사만 나왔다)
 export function indexQuery(name, changePct, open) {
@@ -1666,7 +1696,10 @@ export async function getIndexReason(name, changePct, prev = null, now = Date.no
     // 137차 — 보합(±1%) 안에서도 판단 때와 방향이 뒤집혀 0.5%p 넘게 움직였으면 90분 안이어도 다시(12/2 13:45 코스닥 +0.75%에 만든 '…코스닥 지수가 0.75% 상승세'가
     // 오전 상승분을 다 내준 15:10 -0.19%에도 남았다 — 등락 1% 구간이 달라져도 90분 안이면 다시 쓰던 탓) · ±0.2%처럼 0 언저리의 작은 흔들림은 그대로
     const flipped = Number.isFinite(aiPct) && Math.sign(changePct) !== Math.sign(aiPct) && Math.abs(changePct - aiPct) >= 0.5;
-    const recent = ai && aiAt != null && now - aiAt >= 0 && now - aiAt < INDEX_AI_MIN_INTERVAL_MS && !flipped;
+    // 153차 — 장중에 판단 때보다 1.5%p 넘게 더 움직였으면(같은 방향 구간 안 — 12/4 코스피 -2%대에 만든 판단이 -4%대까지 남던 것) 90분 안이어도 다시.
+    // 텔레그램 지수 급변 알림(alerts.mjs)이 그때 판단을 붙이고, 그 뒤 새 판단은 '[지수 급변 원인]'으로 한 번 더 보낸다
+    const jumped = open && Number.isFinite(aiPct) && Math.abs(changePct - aiPct) >= INDEX_JUMP_PCT;
+    const recent = ai && aiAt != null && now - aiAt >= 0 && now - aiAt < INDEX_AI_MIN_INTERVAL_MS && !flipped && !jumped;
     const settled = !open && sigMove(aiSig) === sigMove(sig); // 장 밖(휴장 포함) + 등락 그대로 → 뉴스만 바뀜
     // 장이 끝나면 다른 검색어(보합의 '장중')로 만든 판단을 마감 기사로 한 번 다시(73차) — 오늘 날짜에 제목에 '마감'이 든 기사가 나온 뒤에만(마감 직후엔
     // 어제 마감 기사뿐일 수 있다). 11/13 코스피 -0.98%: 15:25 '장중' 기사로 만든 '…코스피가 하락세로 돌아섰습니다'가 등락 구간이 그대로라 마감 뒤·주말 내내 남았다.
