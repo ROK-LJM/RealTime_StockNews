@@ -17,7 +17,7 @@ import {
   getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
-  aiNoCauseOf, noCauseLine,
+  aiNoCauseOf, noCauseLine, PROMO_RE,
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
@@ -496,7 +496,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     }
     console.log(`  · 종합분석 대상 ${movers.length}건 — 신규 호출 ${calls}건${briefed ? `(한 줄 진단 묶음 1번 — ${briefed}종목)` : ''}, 다음 회차로 미룸 ${deferred + waited}건${waited ? `(한도 배분 대기 ${waited})` : ''}${kept ? ` · 2% 아래로 내려간 그날 진단 ${kept}건 유지` : ''}`);
     // 지금 등락과 반대 방향으로 끝맺은 진단은 남기지 않는다(96차 — 저장된 것도: 11/20 안랩 -4.16%에 '…동반 상승 기대감으로 관심 집중'). 없으면 다음 회차에 다시
-    for (const [c, d] of Object.entries(analysis)) { const q = quotesByCode[c]; if (d && q && q.ok && againstMove(d.headline, q.changePct)) { console.log(`    진단 버림(${c} ${q.changePct}% — 방향 반대): ${d.headline}`); delete analysis[c]; } }
+    // 고객 행사·경품·ESG 평가를 원인으로 쓴 진단도 남기지 않는다(159차 — 12/7 SK텔레콤 +4.70% '여행 일정 등록 고객 대상 포인트 제공 이벤트로 상승' · 그런 기사는 이제 AI에 넘기지 않음)
+    for (const [c, d] of Object.entries(analysis)) { const q = quotesByCode[c]; if (d && q && q.ok && againstMove(d.headline, q.changePct)) { console.log(`    진단 버림(${c} ${q.changePct}% — 방향 반대): ${d.headline}`); delete analysis[c]; } else if (d && PROMO_RE.test(String(d.headline ?? ''))) { console.log(`    진단 버림(${c} — 고객 행사·ESG 평가가 원인): ${d.headline}`); delete analysis[c]; } }
     write('analysis.json', analysis);
   } catch (e) { console.error('  ✗ 종합분석 실패 — analysis.json 유지:', e.message); }
 
@@ -627,7 +628,10 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const old = i >= 0 ? list[i] : null;
           // 예전에 남긴 뉴스 이유도 지금 규칙으로 다시 본다 — 시세 안내·방향이 반대인 기사(내린 날의 호재 기사 등)면
           // 지킬 만한 이유가 아니다(더 나은 게 없으면 비운다). 호재·악재 태그는 제목만으로 정해져 다시 계산해도 같다
-          const oldItem = old && { title: String(old.r ?? ''), sentiment: tagSentiment(old.r) };
+          // 받은 뉴스 목록에 그 기사가 있으면 기사 날짜까지 다시 본다(159차 — 111차 지난 공시와 같음: 지난 날의 약한 글(138차)·앞 평일보다 오래된 기사(146차)면 안 지킴 ·
+          // 12/7 삼성E&A +3.63% 기록에 12/4 해설 연재 '[💸이 기업은 어떻게 돈을 버는가?] …'가 남던 것). 목록에 없으면 예전처럼 제목만으로
+          const oldNews = old && old.s === 'news' ? (news[it.code]?.items || []).find((x) => x && x.title && Number.isFinite(x.pubMs) && cut(String(x.title)) === old.r) : null;
+          const oldItem = old && { title: String(old.r ?? ''), sentiment: tagSentiment(old.r), ...(oldNews ? { pubMs: oldNews.pubMs } : {}) };
           const oldNewsOk = old && old.s === 'news' && !!pickReasonNews([oldItem], q.changePct, day, (ms) => ymdIn(ms, tz), names)
             && !(mk && !strongNews(oldItem, q.changePct, names)) // 시장 흐름 안이면 방향을 말하는 기사만 지킨다(32차)
             && !(mkB && weakTitle(oldItem.title)); // 같은 방향으로 더 움직였으면 나열·전망 글·물음 제목은 안 지킨다(99차)
@@ -635,7 +639,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const oldItemD = old && old.s === 'disc' ? (disclosures[it.code]?.items || []).find((x) => x && x.title && cut(`[${x.tag || '공시'}] ${x.title}`) === old.r) : null;
           const oldDiscOk = !(old && old.s === 'disc' && (discDir(String(old.r ?? '').replace(/^\[[^\]]*\]\s*/, '')) === -Math.sign(q.changePct) || (oldItemD && oldItemD.date < discFrom)));
           const oldMktOk = !(old && old.s === 'mkt' && !mk); // 시장 흐름 이유는 지금도 시장 흐름 안일 때만(32차 — 시장보다 더 움직이면 그 폭의 새 이유로, 99차)
-          const oldAiOk = !(old && old.s === 'ai' && aiNoCauseOf(old.r, q.changePct, ix)); // 예전에 남긴 AI 이유도 지금 지수와 맞지 않는 '재료 없이 시장 따라'면 안 지킨다(158차)
+          const oldAiOk = !(old && old.s === 'ai' && (aiNoCauseOf(old.r, q.changePct, ix) || PROMO_RE.test(String(old.r ?? '')))); // 예전에 남긴 AI 이유도 지금 지수와 맞지 않는 '재료 없이 시장 따라'(158차)·고객 행사·ESG 평가가 원인(159차)이면 안 지킨다
           const oldRank = old && oldDiscOk && oldMktOk && oldAiOk && !(old.s === 'news' && !oldNewsOk) ? rankOf(old) : 0;
           const keep = old && oldRank > rankOf(why);
           const entry = { d: day, p: Math.round(q.changePct * 100) / 100, r: cut(String(keep ? old.r : why.r)), s: keep ? old.s : why.s };

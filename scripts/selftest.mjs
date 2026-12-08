@@ -2208,7 +2208,7 @@ await test('스포츠 기사(103차): 현대건설 여자배구단·삼성 라�
   const SPORTS = ['또 서브 리시브에 발목 잡힌 현대건설, 도공전 완패...개막 4연패 [IS 수원]', '현대건설, 한국도로공사에 3대0 완패…범실 19개로 자멸 승점 0', '모마의 강타에 무너진 현대건설…개막 4연패',
     '"이제부터 시작입니다" 범실 줄고 삼각편대 폭발, 예열 마친 현대건설은 올라갈 일만 남았다 [수원 현장]', '여자배구 현대건설, 흥국생명 3대 0 완파…시즌 첫 2연승', '[AI그래픽] 22일 KOVO 현대건설-흥국생명전 기록, 현대건설 블로킹 7개 우위',
     '현대차증권, 현대건설 힐스테이트 여자배구단과 스폰서데이 진행', '삼성 라이온즈 12년 만의 우승에…삼성전자 주주들은 "주가까지 할인하나"', '현대건설, 흥국생명에 3-1 역전승', 'LG 트윈스 팬 페스티벌에 LG전자 참여', '[IS 현장] 현대건설 세터 김다인 인터뷰'];
-  const NOT = ['OCI홀딩스, ESG 평가 등급 상향으로 지배구조 개선 성과 부각', "[현장] HD현대중공업, '암묵지' 데이터화로 RX 가속… \"2030년 생산성 30% 향상\"", '[국감 현장] 한화오션 하청 문제 질타',
+  const NOT = ['OCI홀딩스, 지배구조 개선 성과 부각', // 159차부터 'ESG 평가 등급' 기사는 이유 아님 — '지배구조'(배구) 예시만 남김 "[현장] HD현대중공업, '암묵지' 데이터화로 RX 가속… \"2030년 생산성 30% 향상\"", '[국감 현장] 한화오션 하청 문제 질타',
     '한화오션 감독자들 "하청노조 불법 점거 중단하라"', '삼성전기 5%대 급등…93만3000원 돌파, IBK투자증권 2027년 영업이익 4.8조원 전망', '현대건설, 힐스테이트 분양 완판'];
   for (const t of SPORTS) assert.equal(src.SPORTS_RE.test(t), true, '스포츠: ' + t);
   for (const t of NOT) assert.equal(src.SPORTS_RE.test(t), false, '보통 기사: ' + t);
@@ -7673,6 +7673,109 @@ await test("급등락 기록 AI '재료 없이 시장 따라'(158차, 봇 — 12
   writeData(r4, 'overnight.json', { at: T('2026-10-14T22:30:00Z'), session: '20261014', sectors: [{ name: '반도체', etf: 'SOXX', pct: 4.35, codes: ['005930'] }], news: [] });
   await pipeline(r4, { gemini: nc('뚜렷한 재료 없이 시장 흐름 따라 상승'), news: none, krAt: NOW_KR });
   assert.deepEqual([mv(r4).r, mv(r4).s], ['간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', 'mkt'], '간밤 미국 업종 먼저');
+});
+await test("이유에서 뺄 글(159차, 봇·화면 같음 — 12/7 SK텔레콤 +4.70%의 AI 진단 '여행 일정 등록 고객 대상 포인트 제공 이벤트로 상승'·HD건설기계 +2.80% 'CDP 기후변화 대응 평가 2년 연속 최고 등급'·삼성E&A +3.63% '[💸이 기업은 어떻게 돈을 버는가?] …'): 고객 행사·경품·포인트·할인·ESG 평가 기사는 이유·AI 입력에서 뺌 · 그런 행사를 원인으로 쓴 AI 진단은 버림(급등락 기록의 예전 AI 이유도) · 물음표 꼭지 연재·영어 낚시 제목은 맨 뒤 · '무인수상함·무인수상정·수상태양광'은 시상이 아니라 그대로", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const PROMO_RE = (\/.+\/);/)[1], String(src.PROMO_RE), '화면 = 봇 PROMO_RE');
+  for (const k of ['CSR_RE', 'SPEC_RE']) assert.equal(appJs.match(new RegExp(`const ${k} = (.+);`))[1], srcJs.match(new RegExp(`const ${k} = (.+);`))[1], '화면 = 봇 ' + k);
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews, weakTitle })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const day = '20261207', at = T('2026-12-07T10:20:00+09:00');
+  const it = (title) => ({ title, pubMs: at, sentiment: src.tagSentiment(title) });
+  const both = (list, pct, names = []) => {
+    const a = src.pickReasonNews(list, pct, day, kst, names), b = f.pickReasonNews(list, pct, day, kst, names);
+    assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음: ' + list.map((x) => x.title).join(' / '));
+    return a?.title ?? null;
+  };
+  // 실제 제목 — 12/7 SK텔레콤 'T 로밍' 행사 보도자료 · 12/4 갤럭시 체험 · 11/22 무신사 특가 · 10/27 LG전자 할인 쿠폰 · 12/6~7 CDP·ESG 평가
+  const PROMO = ['SK텔레콤, 여행일정 등록 고객에 N페이 최대 1만 포인트', "[통신픽] 여행 일정만 등록해도 경품…SKT 'T 로밍' 이벤트", 'SKT, 해외여행 일정 등록하면 최대 1만 포인트…로밍 경품도 제공',
+    'SK텔레콤, 연말연시 해외여행객 대상 로밍 이벤트…최대 100만원 혜택', '"청년은 9GB 9500원"…SKT, 연말 T 로밍 혜택 확대', 'SKT, 연말연시 로밍 고객에 N페이 포인트 증정',
+    'SKT, 연말 출국 수요 선점..T 로밍 여행일정 등록 마케팅 실시', 'SKT, 삼성전자와 갤럭시 체험 이벤트…연말 고객 혜택 강화', 'SK텔레콤, 무신사와 손잡고 에어 요금제 특가…최대 11만원 쇼핑 혜택',
+    '“냉장고·TV 바꿀 때 됐는데”…LG전자, 100만원 상당 할인 쿠폰 푼다', 'HD건설기계, CDP 기후변화 대응 평가 2년 연속 최고 등급', '대덕전자, 국내 주요 ESG 평가 종합 A·최고 AA 등급 석권',
+    'OCI홀딩스, KCGS ESG 평가 종합 A등급⋯한 단계 상승',
+    '이마트, 연말 프로모션 돌입', '신세계, 구매 고객에 사은품 증정', '롯데마트, 연말 혜택 풍성', '현대카드, 연말 최대 10만 포인트 준다']; // 뒤 넷은 지어낸 예 — 정규식 조각마다
+  for (const t of PROMO) {
+    assert.equal(src.PROMO_RE.test(t), true, '고객 행사·ESG 평가: ' + t);
+    assert.equal(both([it(t)], 4.7), null, '오른 날 이유 아님: ' + t);
+    assert.equal(both([it(t)], -3.2), null, '내린 날 이유 아님: ' + t);
+    assert.equal(both([it(t), it('SK텔레콤, AI 데이터센터 수주 확대')], 4.7), 'SK텔레콤, AI 데이터센터 수주 확대', '다른 기사가 있으면 그것: ' + t);
+  }
+  // 그대로 — 특가법·세제 혜택·지수 포인트·투자 포인트·빅이벤트 · 무인수상함·무인수상정(배)·수상태양광(발전) · 시상은 원래대로 뺌
+  for (const [t, pct] of [['○○그룹 회장 특가법 위반 혐의 기소', -3.2], ['반도체 세액공제 혜택 확대…설비 투자 늘린다', 3], ["미 '블루웨이브 쇼크'에 코스피 300포인트 '뚝'…삼성전자 7%·SK하이닉스 9%대 급락", -7],
+    ['삼성전기 목표주가 괴리율 확대 속 투자자가 주목할 핵심 포인트', 3], ["FOMC·삼전닉스 실적 발표… 코스피 '빅이벤트' 버텨낼까", 3],
+    ['HD현대중공업·안두릴, 600t급 무인수상함 진수…내년 초 미국서 시험', 3], ['LIG D&A, 무인수상정에 유도로켓 탑재… 시험발사 모두 ‘명중’', 3], ['한화솔루션, 수상태양광 발전소 준공', 3]]) {
+    assert.equal(src.PROMO_RE.test(t), false, '고객 행사 아님: ' + t);
+    assert.equal(both([it(t)], pct), t, '이유 후보 그대로: ' + t);
+  }
+  for (const t of ['LG전자, 투명 OLED TV로 CES 최고 혁신상…5년 연속 수상 By EBN', '한미반도체, SK하이닉스서 HBM 기술혁신 공로 감사패 수상 By EBN']) assert.equal(both([it(t)], 3), null, '시상은 원래대로 이유 아님: ' + t);
+  // 물음표 꼭지 연재·영어 낚시 제목은 맨 뒤(약한 제목) · 묻고 원인을 잇는 제목·원인이 붙은 GF Score 제목은 그대로
+  for (const [t, w] of [
+    ['[💸이 기업은 어떻게 돈을 버는가?] 삼성E&A, 3조 6천억 원 화공플랜트 계약으로 살펴보는 EPC 기업의 수익 구조', true], ['[Who Is ?] 박상현 두산에너빌리티 대표이사 부회장', true],
+    ['곽범 "주식 1원도 안 잃었다"…삼전 1억 넣고 얼마 벌었길래 [이거 봤어?]', true], ["Did Plug Power's Fall Catch You Out? What Investors Missed", true],
+    ['Did Billionaire Bill Ackman Lose Confidence in Microsoft? The Answer Might Surprise You', true], ["Is Nvidia a Buy at $157? Here's My Honest Take.", true],
+    ['SA Asks: Did Nvidia make a mistake bringing back Jensen Huang? (NVDA:NASDAQ)', true], ['Microsoft Corp (MSFT) Stock Down 3.7% -- Now Undervalued? GF Score: 100/100', true],
+    ['Super Micro Computer Inc (SMCI) Shares Fall 5.4% -- What GF Score of 86 Tells Investors', true], ['Got $4,200? This Dividend Stock Could Pay for Your Amazon Prime Membership Each Year.', true],
+    ['[특징주] 삼성E&A, 3조6천억원대 초대형 공사 본계약…주가 6.48% 급등', false], ['Why Is Super Micro Stock Up Today? Shares Jump 8% to $25.73 as Supermicro Unveils AI Storage Server', false],
+    ['Microsoft Stocks Rise 3.9% With a Perfect GF Score as OpenAI Contingency Plans Surface', false], ["Nvidia Just Admitted Its Financial Controls Failed and Delayed Its 10-Q. Here's What Investors Should Do", false],
+  ]) { assert.equal(src.weakTitle(t), w, '봇: ' + t); assert.equal(f.weakTitle(t), w, '화면: ' + t); }
+  // AI 입력 — 종합분석·한 줄 진단 모두 고객 행사·ESG 평가 기사를 넘기지 않음
+  NET.routes = routes(); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  const quote = { ok: true, code: '017670', market: 'KR', name: 'SK텔레콤', price: 73000, changePct: 4.7, high: 73500, low: 70000, asOf: '2026-12-07T10:50:00+09:00' };
+  const news = { ok: true, items: [it(PROMO[0]), it(PROMO[1]), it(PROMO[3]), it('SK텔레콤, AI 데이터센터 수주 확대')] };
+  await src.aiStockAnalysis({ quote, news, flow: null, history: null, disclosures: null, schedule: [], now: T('2026-12-07T10:55:00+09:00') });
+  const body = NET.bodies.find((b, i) => isGemini(NET.calls[i])) || '';
+  assert.ok(body.includes('AI 데이터센터 수주 확대') && !body.includes('N페이') && !body.includes('경품') && !body.includes('로밍 이벤트'), '종합분석 입력: ' + body.slice(0, 600));
+  src.resetState(); src.setAiBudget(null);
+  NET.routes = routes({ gemini: () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [{ no: 1, headline: 'AI 데이터센터 수주 확대에 상승' }] }) }] } }] }) }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await src.aiStockBriefs([{ quote, news }, { quote: { ...quote, code: '267270', name: 'HD건설기계', changePct: 2.8 }, news: { items: [it(PROMO[10])] } }], T('2026-12-07T10:55:00+09:00'));
+  const b2 = NET.bodies.find((b, i) => isGemini(NET.calls[i])) || '';
+  assert.ok(b2.includes('AI 데이터센터 수주 확대') && !b2.includes('N페이') && !b2.includes('CDP'), '한 줄 진단 입력: ' + b2.slice(0, 600));
+  src.resetState(); src.setAiBudget(null);
+  // 봇(10/15 12:00) — 그런 행사를 원인으로 쓴 진단은 버리고(analysis.json), 급등락 기록에 남은 예전 AI 이유도 안 지킴 · 다른 진단은 그대로
+  const ai = (h) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: '테스트 요약', items: [{ index: 1, why: '핵심 재료' }], headline: h, factors: ['요인1'], outlook: '관전 포인트' }) }] } }] });
+  const none = () => text('<?xml version="1.0"?><rss><channel></channel></rss>');
+  const EV = '여행 일정 등록 고객 대상 포인트 제공 이벤트로 상승', OK = 'AI 데이터센터 수주 확대에 상승';
+  const mv = (r) => read(r, 'moves.json')['005930'][0];
+  const r1 = workspace();
+  await pipeline(r1, { gemini: ai(EV), news: none, krAt: NOW_KR, idxPct: 0.87, krPct: { '005930': 4.7, '000660': 0.3 } });
+  assert.equal(read(r1, 'analysis.json')['005930'], undefined, '고객 행사를 원인으로 쓴 진단은 버림');
+  assert.deepEqual(mv(r1), { d: '20261015', p: 4.7, r: '', s: '' }, '급등락 기록에도 안 씀');
+  const r2 = workspace();
+  writeData(r2, 'moves.json', { '005930': [{ d: '20261015', p: 4.7, r: EV, s: 'ai' }] });
+  await pipeline(r2, { gemini: ai(EV), news: none, krAt: NOW_KR, idxPct: 0.87, krPct: { '005930': 4.7, '000660': 0.3 } });
+  assert.deepEqual(mv(r2), { d: '20261015', p: 4.7, r: '', s: '' }, '예전에 남긴 그 AI 이유도 안 지킴');
+  const r3 = workspace();
+  await pipeline(r3, { gemini: ai(OK), news: none, krAt: NOW_KR, idxPct: 0.87, krPct: { '005930': 4.7, '000660': 0.3 } });
+  assert.equal(read(r3, 'analysis.json')['005930']?.headline, OK, '다른 진단은 그대로');
+  assert.deepEqual([mv(r3).r, mv(r3).s], [OK, 'ai'], '급등락 기록도 그 진단');
+  // 지난 급등락 기록의 고객 행사·ESG 평가 뉴스 이유는 지금 규칙으로 비움(33차 다시 보기) · 무인수상함은 그대로
+  const r4 = workspace();
+  writeData(r4, 'moves.json', { '005930': [
+    { d: '20261013', p: 2.8, r: 'HD건설기계, CDP 기후변화 대응 평가 2년 연속 최고 등급', s: 'news' },
+    { d: '20261012', p: 4.1, r: 'SKT, 연말연시 로밍 고객에 N페이 포인트 증정', s: 'news' },
+    { d: '20261010', p: 3.5, r: 'HD현대중공업·안두릴, 600t급 무인수상함 진수…내년 초 미국서 시험', s: 'news' },
+  ] });
+  await pipeline(r4, { krAt: NOW_KR });
+  const byDay = Object.fromEntries(read(r4, 'moves.json')['005930'].map((x) => [x.d, [x.r, x.s]]));
+  assert.deepEqual(byDay['20261013'], ['', ''], 'ESG 평가'); assert.deepEqual(byDay['20261012'], ['', ''], '포인트 증정');
+  assert.deepEqual(byDay['20261010'], ['HD현대중공업·안두릴, 600t급 무인수상함 진수…내년 초 미국서 시험', 'news'], '무인수상함은 그대로');
+  // 급등락 기록에 남은 뉴스 이유도 받은 뉴스 목록에 있으면 기사 날짜까지(12/7 삼성E&A — 12/4 해설 연재가 남던 것): 지난 날(10/14)의 약한 글은 안 지킴 · 지난 날 같은 방향 기사는 그대로
+  const EXPL = '[💸이 기업은 어떻게 돈을 버는가?] 삼성전자, 3조 6천억 원 HBM 공급 계약으로 살펴보는 반도체 기업의 수익 구조', DEAL = '삼성전자, 3조 6천억 원 HBM 공급 계약';
+  const feed = (list) => text(`<?xml version="1.0"?><rss><channel>${list.map((t, i) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/k${i}</link><pubDate>${new Date(T('2026-10-14T17:00:00+09:00')).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`).join('')}</channel></rss>`);
+  const realNow = Date.now;
+  try {
+    Date.now = () => NOW_KR; // 구글 뉴스 '최근 2일' 거름도 그 시각으로
+    for (const [r, want] of [[EXPL, ['', '']], [DEAL, [DEAL, 'news']]]) {
+      const w = workspace();
+      writeData(w, 'moves.json', { '005930': [{ d: '20261015', p: 4.2, r, s: 'news' }] });
+      await pipeline(w, { gemini: () => text('upstream error', 500), krAt: NOW_KR, news: (m, u) => (queryName(u).includes('삼성전자') ? feed([r]) : text(rss('', queryName(u)))) });
+      assert.ok((read(w, 'news.json')['005930']?.items || []).some((x) => x.title === r), '받은 목록에 그 기사: ' + r);
+      assert.deepEqual([mv(w).r, mv(w).s], want, '예전 뉴스 이유: ' + r);
+    }
+  } finally { Date.now = realNow; }
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
