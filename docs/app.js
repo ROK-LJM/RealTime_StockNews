@@ -744,6 +744,11 @@ const CSR_RE = new RegExp(/인버스|관람|수상(?![한함정]|\s?태양광)|�
 const PR_RE = /출시|공동\s?(?:구축|개발|연구|마케팅|진출|사업)|업무\s?협약|협약\s?(?:체결|맺)|MOU|양해각서|맞손|손잡|손\s잡|파트너십|제휴|개발\s?(?:착수|완료|성공)|인증\s?(?:획득|취득)|특허\s?(?:취득|등록|획득)|론칭|런칭|기술\s?이전|(?<!(?:진상|원인|사인|책임)\s?)규명|기전\s?(?:을\s?)?(?:확인|밝혀)|가능성\s?(?:을\s?)?(?:제시|열었|확인)|연구\s?성과|세계\s?최초|시각화|국제\s?학술지|학술지\s?(?:에\s?)?게재|^[^\s,]+[·ㆍ][가-힣]{1,6}(?<![최확기반시세부군연상현병])대(?:학교)?(?:\s?(?:연구팀|교수팀|산학협력단))?,|[가-힣]{2,6}(?<![최확기반시세부군연상현병])대(?:학교)?(?:와|과)\s?(?:공동\s?)?연구/;
 const PR_STOP_RE = /중단|종료|해지|해제|지연|연기|철회|무산|결렬|불발|취소|실패|좌초|백지화|논란|소송|의혹|우려|리스크|경고|부진|적자|손실/;
 const prNews = (t) => PR_RE.test(t) && !PR_STOP_RE.test(t);
+// 노사 갈등·노동 인권 기사도 이유 아님(171차, 봇과 같음 — 12/8 HD현대중공업 +2.98%의 이유가 'HD현대중공업 이주노동자 ‘표적해고’ 의혹…노동권 분쟁 확산'이었다) ·
+// 파업·생산 차질이나 투자·수주·실적·리포트·자사주가 함께면 그대로
+const LABOR_RE = /이주\s?노동자|외국인\s?노동자|하청\s?(?:노조|노동자|지회)|농성|단식\s?투쟁|표적\s?해고|부당\s?해고|해고\s?(?:논란|중단|철회|통보)|노동권|인권\s?단체|노조\s?(?:반발|대의원|지회장)|임단협|임금\s?협상|단체\s?교섭|원청\s?교섭|기본급|노사\s?(?:갈등|대치|협상|협의|교섭)|^(?=.*(?:노사|노조|임단협)).*(?:잠정\s?합의|찬반\s?투표)/;
+const LABOR_KEEP_RE = /파업|쟁의|생산\s?(?:차질|중단)|가동\s?(?:중단|멈)|조업\s?중단|작업\s?중지|라인\s?(?:중단|멈)|특근\s?거부|투자|수주|실적|준공|목표\s?주?가|리포트|인수|합병|자사주|자기주식/;
+const laborNews = (t) => LABOR_RE.test(t) && !LABOR_KEEP_RE.test(t);
 // '반등 열쇠·조건·가능성·기대·여부·시도·신호·불씨…'의 반등은 전망 말이라 오름 말로 세지 않는다(135차, 봇과 같음)
 const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
 // '…2.80% 조정'·'조정세'·'조정 국면'도 내림 말('목표가 상향 조정'처럼 방향이 붙은 조정은 아님) · '밀렸다'도(170차 — '안 밀렸다'는 아님, scripts/sources.mjs와 같음)
@@ -837,7 +842,7 @@ function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
-  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
+  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         || (weakTitle(it.title) && !REPORT_RE.test(it.title)))) // 지난 날의 약한 글도 오늘 이유 아님 — 증권사 리포트 요약은 그대로(138차, 봇과 같음)
       && !(day && Number.isFinite(it.pubMs) && ymd(it.pubMs) < prevWeekdayYmd(day)) // 앞 평일보다 오래된 기사는 오늘 이유 아님(146차, 봇과 같음)

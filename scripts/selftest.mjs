@@ -2236,7 +2236,9 @@ await test('스포츠 기사(103차): 현대건설 여자배구단·삼성 라�
     assert.equal(src.pickReasonNews([it(t)], 5.28, '20261124', kst, ['현대건설']), null, '봇: ' + t);
     assert.equal(f.pickReasonNews([it(t)], 5.28, '20261124', kst, ['현대건설']), null, '화면: ' + t);
   }
-  for (const t of NOT.slice(0, 2)) {
+  // 171차부터 노사 기사('한화오션 감독자들 "하청노조 불법 점거 중단하라"')는 이유 아님 — 스포츠 아님은 위에서 보고, 이유 후보는 그 밖의 보통 기사로 본다
+  assert.ok(src.laborNews(NOT[1]), '감독자 기사는 노사 기사로 빠짐(스포츠로 빠지는 것은 아님)');
+  for (const t of NOT.filter((x) => !src.laborNews(x)).slice(0, 2)) {
     const a = src.pickReasonNews([it(t)], 3, '20261124', kst, []), b = f.pickReasonNews([it(t)], 3, '20261124', kst, []);
     assert.ok(a, '보통 기사는 이유 후보: ' + t); assert.equal(b ? b.title : null, a.title, '화면 = 봇: ' + t);
   }
@@ -8220,12 +8222,16 @@ await test("시상·ESG 평가·상생경영 홍보(167차 — 12/8 대덕전자
     assert.equal(both([it(t)], -9.86), null, '내린 날 이유 아님: ' + t);
     assert.equal(both([it(t), it(CAUSE2)], 3), CAUSE2, '다른 기사가 있으면 그것: ' + t);
   }
-  // 그대로 — 지수 정기변경 편입·우선협상대상자 선정·'상생 모범 … 원청교섭 난항'·'상생형 로봇'·'지역상생 해법'
+  // 그대로 — 지수 정기변경 편입·우선협상대상자 선정·'상생형 로봇'·'지역상생 해법'('상생 모범 … 원청교섭 난항'은 171차부터 노사 기사라 이유 아님 — 상생경영 홍보로 빠지는 것은 아님은 아래)
   for (const [t, pct] of [['정기변경 앞둔 코스피200·코스닥150…대덕전자·대한광통신 편입 주목', 2.44], ['현대건설, 1조7167억원 규모 철산주공13단지 재건축 우선협상대상자 선정', 3],
-    ["'상생 모범' 한화오션의 역설…하청 원청교섭 난항", -3], ['LG전자, ‘상생형 로봇 데이터팩토리’ 개소…2030년까지 6만 시간 데이터 구축', 3], ['거제시의회·한화오션, 지역상생 해법 찾는다', 3]]) {
+    ['LG전자, ‘상생형 로봇 데이터팩토리’ 개소…2030년까지 6만 시간 데이터 구축', 3], ['거제시의회·한화오션, 지역상생 해법 찾는다', 3]]) {
     assert.equal(src.PROMO_RE.test(t), false, 'ESG 평가 아님: ' + t);
     assert.equal(both([it(t)], pct), t, '이유 후보 그대로: ' + t);
   }
+  const sang = "'상생 모범' 한화오션의 역설…하청 원청교섭 난항";
+  assert.equal(src.PROMO_RE.test(sang), false, 'ESG 평가 아님: ' + sang);
+  assert.ok(src.laborNews(sang), '171차부터 노사 기사(원청교섭): ' + sang);
+  assert.equal(both([it("'상생 모범' 한화오션의 역설")], -3), "'상생 모범' 한화오션의 역설", "'상생 모범'은 상생경영 홍보 아님(노사 말을 뺀 꼴)");
   // 시세 페이지(봇이 받을 때 뺌) — 10/20~12/8 제목 18,166건 중 13건 · 괄호 티커가 없거나 끝이 아니면 기사
   for (const t of ['Tesla (TSLA) Stock Chart', 'Microsoft (MSFT) Stock Chart', 'Plug Power Inc (PLUG) Stock Price Today: $1.22', 'Apple (AAPL) Stock Price Today',
     'Tesla, Inc. (TSLA) Stock Price Today: $345.82', 'YieldMax AMZN Option Income Strategy ETF (AMZY) Stock Price Today: $10', 'Plug Power Inc. Research & Ratings | PLUG.USD',
@@ -8380,6 +8386,44 @@ await test("내림 말 '밀렸다'(170차, 봇·화면 — 12/8 HD현대중공�
   const same = it('HD현대중공업 수주는 넘치는데…주가는 27만원대로 밀렸다', '2026-12-08T10:16:00');
   assert.deepEqual([src.pickReasonNews([same], -3.08, '20261208', kst, names), f.pickReasonNews([same], -3.08, '20261208', kst, names)].map((y) => y?.title ?? null), [same.title, same.title],
     "그날 기사면 내린 날의 이유('밀렸다'는 내림 말)");
+});
+await test("노사 갈등 기사는 이유 아님(171차, 봇·화면 — 12/8 HD현대중공업 +2.98%의 급등락 기록·'왜 움직였나' 이유가 그날 13:54 'HD현대중공업 이주노동자 ‘표적해고’ 의혹…노동권 분쟁 확산'이었다): 이주노동자·하청노조·농성·해고 논란·임단협·교섭 소식은 빼고, 파업·생산 차질·투자·수주·리포트·자사주가 함께면 그대로 · 노사 기사뿐이면 이유 없음(지난 기록 다시 보기도)", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const LABOR_RE = (\/.+\/);/)[1], String(src.LABOR_RE), '화면 = 봇 LABOR_RE');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews, laborNews })`, {});
+  // 뺄 것 — 실제 제목(10/20~12/8)과 꼴('가나…') · 꼴마다 그 말 하나만 걸리는 제목이 하나씩 있다
+  const out = ['HD현대중공업 이주노동자 ‘표적해고’ 의혹…노동권 분쟁 확산', '이주민인권단체 "HD현대중공업, 이주노동자 표적해고 중단해야"(종합)', '한화오션 지붕서 미끄러진 하청노조 지회장, 농성 내려와',
+    'HD현대중공업, 직영 이주노동자 계약 종료 통보 논란', '가나조선, 외국인 노동자 숙소 갈등', '한화오션 감독자들 “하청노조 불법 점거 중단하라”', '가나 노조원, 본사 앞 농성', '가나 해고자, 단식투쟁 돌입',
+    '가나, 조합원 표적해고 의혹', '가나 부당해고 판정', '가나, 직원 40명 해고 통보', '가나 노동권 침해 논란', '인권단체, 가나 공장 조사 촉구', '가나 성과급 개편에 노조 반발',
+    '[속보] 한화오션 노사, 임단협 최종 타결', '효성중공업 노조, 임금 협상 거부…갈등 심화되나?', '한화오션 원·하청 단체교섭 9차서도 진전없어', "'상생 모범' 한화오션의 역설···하청 원청교섭 난항",
+    '기본급 12만원·일시금 1150만원…HD현대중공업 노사 2차 합의', '가나, 노사 갈등 장기화', '가나 노사, 2차 잠정합의', 'HD현대중공업 노조 찬반투표…임단협 2차 잠정합의안 : 기업·산업'];
+  for (const t of out) { assert.ok(src.laborNews(t), '노사 갈등(봇): ' + t); assert.ok(f.laborNews(t), '노사 갈등(화면): ' + t); }
+  // 그대로 — 파업·생산 차질·투자·자사주가 함께인 것(실제)과 노사 말 없는 잠정 합의·찬반 투표·외국인 매매
+  const keep = ['한화오션 하청노조, 내달 9일 공동파업 예고', '현대차 울산공장 제네시스 라인 멈췄다…신차 투입 놓고 노사 갈등', '한화오션, 거제에 설비 투자 8619억….하청노조, 16일부터 단식…임금 ·고용 ·교섭 요구',
+    "[리포트 브리핑]HD현대중공업, '실적&임단협 우려 해소, 발전엔진 수요 폭발적' 목표가 640,000원 - SK증권", '[속보] 현대차, 임금협상 주식 지급 위해 자사주 91만7385주 처분…2715억원 규모',
+    '한미 관세 협상 잠정 합의에 자동차주 강세', '주주총회 찬반 투표 앞둔 고려아연', '외국인 순매수에 HD현대중공업 강세'];
+  for (const t of keep) { assert.ok(!src.laborNews(t), '그대로(봇): ' + t); assert.ok(!f.laborNews(t), '그대로(화면): ' + t); }
+  // 12/8 HD현대중공업 +2.98% — 그날 사이트 뉴스 8건(시각도 실제)
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title, at) => ({ title, pubMs: T(at + '+09:00'), sentiment: src.tagSentiment(title) });
+  const list = [it('HD현대중공업 이주노동자 ‘표적해고’ 의혹…노동권 분쟁 확산', '2026-12-08T13:54:00'), it('이주민인권단체 "HD현대중공업, 이주노동자 표적해고 중단해야"(종합)', '2026-12-08T13:50:00'),
+    it('HD현대중공업, 블룸버그 50대 기업…조선사 중 유일', '2026-12-08T11:05:00'), it('“삼성전자 다음은 HD현대중공업”…블룸버그의 선택, 주가도 오를까 [이슈+]', '2026-12-08T10:51:00'),
+    it("HD현대중공업, 블룸버그 '내년 주목할 50대 기업'…韓 기업 유일", '2026-12-08T09:41:00'), it('HD현대중공업, 블룸버그 ‘2027년 주목 기업’ 선정', '2026-12-08T08:50:00'),
+    it('HD현대중공업 25만2500원 약세…3분기 영업이익 8917억원', '2026-12-07T14:40:00'), it('조선주 혼조…HD한국조선해양 상승·HD현대중공업 하락, 향후 주가 흐름은?', '2026-12-07T14:27:00')];
+  const names = ['HD현대중공업'];
+  const a = src.pickReasonNews(list, 2.98, '20261208', kst, names), b = f.pickReasonNews(list, 2.98, '20261208', kst, names);
+  assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음');
+  assert.equal(a?.title, 'HD현대중공업, 블룸버그 50대 기업…조선사 중 유일', '노사 갈등 기사 둘을 건너뛰고 그날 블룸버그 기사');
+  // 노사 기사뿐이면 이유 없음(봇·화면) — 지난 기록 다시 보기(33차)도 같은 함수라 11/20 한화오션 -6.44%의 '…지붕서 미끄러진 하청노조 지회장, 농성 내려와'는 비운다
+  assert.deepEqual([src.pickReasonNews(list.slice(0, 2), 2.98, '20261208', kst, names), f.pickReasonNews(list.slice(0, 2), 2.98, '20261208', kst, names)], [null, null], '노사 기사뿐이면 이유 없음');
+  const roof = '한화오션 지붕서 미끄러진 하청노조 지회장, 농성 내려와';
+  assert.equal(src.pickReasonNews([{ title: roof, sentiment: src.tagSentiment(roof) }], -6.44, '20261120', kst, ['한화오션']), null, '11/20 한화오션 기록 다시 보기 — 비움');
+  // 파업 예고는 내린 날 이유 그대로(봇·화면)
+  const strike = [it('한화오션 하청노조, 내달 9일 공동파업 예고', '2026-11-23T10:00:00')];
+  assert.deepEqual([src.pickReasonNews(strike, -5.23, '20261123', kst, ['한화오션']), f.pickReasonNews(strike, -5.23, '20261123', kst, ['한화오션'])].map((x) => x?.title ?? null),
+    ['한화오션 하청노조, 내달 9일 공동파업 예고', '한화오션 하청노조, 내달 9일 공동파업 예고'], '파업 예고는 내린 날 이유');
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
