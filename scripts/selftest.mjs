@@ -8141,6 +8141,45 @@ await test("시세 말뿐인 [특징주]·[속보](165차 — 12/8 안랩 -2.70%
   // 매매 말뿐인 꼬리표 기사는 숫자가 없어도 약한 글
   assert.equal(src.weakTitle('[특징주] 삼성전자, 외국인 순매수 지속'), true, '매매 말뿐(봇)'); assert.equal(f.weakTitle('[특징주] 삼성전자, 외국인 순매수 지속'), true, '매매 말뿐(화면)');
 });
+await test("기사 아닌 것·공지 꼭지(166차 — 12/8 미국 뉴스 칸에 비즈니스 인사이더 시세 페이지 'Amazon.Com Inc (AMZN) Stock Price and Data'가 3건 떴다): 그 시세 페이지와 '[인사]·[부고]·[게시판]' 공지는 받을 때 뺌 · '[내가샀다]' 투자 손익담은 칼럼 꼭지(봇·화면 같음)", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const SPEC_RE = (.+);/)[1], srcJs.match(/const SPEC_RE = (.+);/)[1], '화면 = 봇 SPEC_RE');
+  // 비즈니스 인사이더 시세 페이지 — 10/20~12/8 뉴스 제목 18,166건 중 5건 · 끝이 아니면('… stock price and data center demand …') 기사
+  for (const t of ['Amazon.Com Inc (AMZN) Stock Price and Data', 'Super Micro Computer, Inc. Common Stock (SMCI) Stock Price and Data', 'Tesla, Inc. Common Stock (TSLA) Stock Price and Data', 'Nvidia Corp (NVDA) Stock Price and Data'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), true, '페이지: ' + t);
+  for (const t of ['Nvidia stock price and data center demand: what analysts expect next', 'Microsoft stock: price and data show cloud growth holding up'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), false, '기사: ' + t);
+  // 맨 앞이 '[인사]·[부고]·[게시판]'인 공지 — 같은 기간 18건 · '[인사이트]'·가운데 '임원 인사'는 기사
+  for (const t of ['[인사] 삼성전자 DS 상무', '[인사]삼성SDI', "[인사] '현장 성과주의' 앞세운 삼성E&A…부사장 3명·상무 6명 리더십 보강", '[부고] 김기인(안랩 부사장)씨 장인상',
+    '[게시판] 현대커머셜·HD건설기계, 120개월 초장기 할부 프로그램', '[ 인사 ] SK텔레콤'])
+    assert.equal(src.SPAM_RE.test(t), true, '공지: ' + t);
+  for (const t of ['[인사이트] 삼성전자, HBM4 공급 확대로 반등 노린다', '삼성전자, 연말 임원 인사 단행…DS부문 세대교체', 'SK하이닉스, 협력사 게시판 통해 금융 지원 안내', '[인사 태풍] 삼성전자 사장단 절반 교체'])
+    assert.equal(src.SPAM_RE.test(t), false, '기사: ' + t);
+  // '[내가샀다]' 투자 손익담 — 약한 글(봇·화면 같음)
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ weakTitle })`, {});
+  for (const t of ['하이닉스 물린 서동주 “-50% 넘어”…존 리 “50% 할인” [내가샀다]', '17만원대 삼성전자…‘4만전자’ 경고 나온 이유 [내가 샀다]']) {
+    assert.equal(src.weakTitle(t), true, t); assert.equal(f.weakTitle(t), true, '화면 ' + t);
+  }
+  for (const t of ['내가 산 HBM 장비주…한미반도체, 마이크론 수주에 8% 급등', '삼성전자, 4분기 영업익 20조…시장 예상 웃돌아']) {
+    assert.equal(src.weakTitle(t), false, t); assert.equal(f.weakTitle(t), false, '화면 ' + t);
+  }
+  // 봇 — 받을 때 뺀다(뉴스 칸·AI 입력·이유 모두)
+  const item = (t, i) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/p166-' + i + '</link><pubDate>' + RSS_PUB + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
+  const feed = (ts) => text('<?xml version="1.0"?><rss><channel>' + ts.map(item).join('') + '</channel></rss>');
+  const root = workspace();
+  await pipeline(root, { news: (m, u) => {
+    const q = new URL(u).searchParams.get('q');
+    if (/AAPL/.test(q)) return feed(['Apple Inc. (AAPL) Stock Price and Data', 'Apple (AAPL) wins EU approval for new chip plant', 'AAPL shares rise on iPhone demand', 'Apple AAPL supplier deal expands']);
+    if (/삼성전자/.test(q)) return feed(['[인사] 삼성전자 DS 상무', '[부고] 홍길동(삼성전자 부사장)씨 부친상', '삼성전자, 평택 새 공장 착공', '삼성전자 노조 임금 협상 타결']);
+    return text(rss('', queryName(u)));
+  } });
+  const titles = (code) => (read(root, 'news.json')[code]?.items || []).map((x) => x.title);
+  assert.ok(!titles('AAPL').some((t) => /Stock Price and Data/.test(t)) && titles('AAPL').includes('Apple (AAPL) wins EU approval for new chip plant'), '시세 페이지 뺌: ' + titles('AAPL').join(' / '));
+  assert.ok(!titles('005930').some((t) => /^\[(?:인사|부고)\]/.test(t)) && titles('005930').includes('삼성전자, 평택 새 공장 착공'), '공지 뺌: ' + titles('005930').join(' / '));
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
