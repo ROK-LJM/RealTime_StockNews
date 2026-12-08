@@ -799,7 +799,10 @@ const REPORT_RE = /^\[리포트\s?브리핑\]|목표가\s*[\d,]+\s*원/;
 const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분석|횡보|무슨\s?일|주가\s?전망|봤더니|[‘'"]이것[’'"]|[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|[?？]\s*(?:[\[(（][^\])）]{1,30}[\])）]\s*)?$|^\[[^\]]*[①-⑳][^\]]*\]|\[[^\]]*(?:이\s?종목|[eE]종목|추천|전망|리포트|고수|탐구|풍향계|돋보기|줌인|종목\s?분석|종목\s?진단)[^\]]*\]|\b[Ss]tock\s+[Ff]orecasts?\b|\b[Pp]rice\s+[Pp]redictions?\b|\b[Pp]rice\s+[Ff]orecasts?\b|\b[Tt]rending\s+[Ss]tock\b|\[(?:장중)?수급포착\]|\[MK시그널\]|\[공매도[^\]]*\]|^\[(?:거래소|유가증권|코스피|코스닥)\s?(?:외국인|기관|개인)[^\]]*\]|\d{1,2}월\s*(?:\d\s*주차|첫째\s?주|둘째\s?주|셋째\s?주|넷째\s?주|다섯째\s?주)|최근\s*\d+\s*거래일|\d+\s*거래일\s*연속|[‘'"]이\s?(?:주식|종목)[’'"]|대응\s?전략|^[\d.]+%\s*(?:상승|하락)한\s[^,]+,\s|(?:점검|짚은|짚어본|살펴본)한?\s[^,]+,\s*[\d.]+%\s*(?:상승|하락)$|\s[\d.]+%\s*(?:상승|하락)…\s*[^…]+(?:변수|관건|주목)$|에\s*시선(?:…|$)|\(Rating\s(?:Upgrade|Downgrade)\)|^[^:]{2,50}:\s.+\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN):[A-Z.]+\)$|^[^:]{2,40}:\s*(?:Strong\s)?(?:Buy|Sell|Hold)\b|\bLooks?\s(?:Fully|Fairly|Over|Under)\s?(?:Priced|Valued)\b|\b(?:May\sBe|Looks)\s(?:Undervalued|Overvalued)\b|^Prediction:|\s-\s*Here'?s\sWhy$|저평가론|고평가론|\[산업\s?오늘\]|(?<![-–]\s?)(?![어아])[가-힣]나\s*$|(?:노려라|눈여겨\s?(?:봐라|보라)|주목을)\s*$|\[[^\]]*(?:지수선물|주식선물)[^\]]*\]|(?:이유|까닭|배경|비결|원인)(?:는|은)?\s*['"’”]?\s*$|\[[^\]]*[?？][^\]]*\]|What\s+Investors\s+Missed|Answer\s+(?:Might|May|Could|Will)\s+Surprise|My\s+Honest\s+(?:Take|Answer)|^SA\s+Asks:|\s--\s.*\bGF\s+(?:Score|Value)\b|^Got\s+\$[\d,.]+\s*[KkMm]?\?|^\d{1,2}일,\s?(?:외국인|외인|기관|개인)|\[주[간가]\s?(?:코스닥|코스피|거래소|유가증권)?\s?(?:외국인|외인|기관|개인|순매수|순매도)|\[내가\s?샀다\]/;
 // 물음표 없이 '…이유는·까닭은·배경은·비결은'으로 끝나는 제목도 같은 등급(136차, 봇과 같음)
 // 개별 주식선물 시황 꼭지('[코스피 지수선물 옵션] …')도 같은 등급(132차, 봇과 같음) // 끝 '…노려라·…눈여겨 봐라·…주목을' 종목 추천 꼭지(127차 — 11/30 대덕전자 +9.74%의 이유가 11/29 '…삼성전기·대덕전자 눈여겨 봐라')
-const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c); };
+// 오르내림 말 없는 '반등 기대·가능성·열쇠…' 전망 글도 같은 등급 · 내린 날엔 이유 아님(172차, 봇과 같음 — 12/4 심텍 -9.64%의 이유가 '다시 주목받는 부품주…삼성전기·대덕전자·심텍 '반등 기대'')
+const OUTLOOK_RE = /반등\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까)/;
+const outlookNews = (t) => OUTLOOK_RE.test(t) && titleDir(t) === 0;
+const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c) || outlookNews(c); };
 // '소식에도'·'불구'처럼 거스르는 말이 있으면 호재·악재 낱말로 방향을 짐작하지 않는다
 const CONTRA_RE = /에도[\s,.…'"‘’“”]|에도$|불구|무색/;
 // 기사가 가리키는 그 종목의 방향 — ① 이름 뒤·제목의 오름·내림 말 ② 없으면 호재·악재 태그 ③ 리포트 요약은 좋은 쪽
@@ -842,7 +845,7 @@ function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
-  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
+  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && (prNews(it.title) || outlookNews(it.title)))
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         || (weakTitle(it.title) && !REPORT_RE.test(it.title)))) // 지난 날의 약한 글도 오늘 이유 아님 — 증권사 리포트 요약은 그대로(138차, 봇과 같음)
       && !(day && Number.isFinite(it.pubMs) && ymd(it.pubMs) < prevWeekdayYmd(day)) // 앞 평일보다 오래된 기사는 오늘 이유 아님(146차, 봇과 같음)

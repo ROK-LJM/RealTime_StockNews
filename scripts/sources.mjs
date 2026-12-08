@@ -838,7 +838,13 @@ const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분
 // 물음표 없이 '…이유는·까닭은·배경은·비결은'으로 끝나는 제목도 '…이유는?'처럼 원인을 말하지 않는 해설이라 같은 등급(136차 — 12/2 LS ELECTRIC +8.49%의 이유가
 // 12/1 '…LS ELECTRIC·HD현대일렉트릭 주목 받은 이유는', 11/3 SK텔레콤 -2.11%가 '…SK텔레콤이 신뢰 회복한 비결은' · 10/20~12/1 제목 14,461건 중 62건)
 // 개별 주식선물 시황 꼭지('[코스피 지수선물 옵션] 삼성전자·SK하이닉스 선물 동반 상승…효성중공업·HD현대일렉트릭도 '날개'')도 같은 등급(132차 — 선물 값이 움직였다는 말뿐 · 12/1 효성중공업 +4.75%의 이유였다) // 끝 '…노려라·…눈여겨 봐라·…주목을' 종목 추천 꼭지(127차 — 11/30 대덕전자 +9.74%의 이유가 11/29 '…삼성전기·대덕전자 눈여겨 봐라')
-export const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c); };
+// 오르내림 말 없이 '반등 기대·가능성·열쇠·조건·신호…'(135차 전망 반등 — UP_RE가 오름 말로 세지 않는 말, 목록 같음)만 있는 제목도 원인이 아닌 전망 글이라 같은 등급(172차 —
+// 12/4 심텍 -9.64%·대덕전자 -8.25%의 급등락 기록 이유가 그날 '다시 주목받는 부품주…삼성전기·대덕전자·심텍 '반등 기대''였다: 방향 말도 호재·악재 낱말도 없어 '방향 모를
+// 기사'로 크게 내린 날의 이유가 됐다 · 10/20~12/8 제목 18,166건 중 68건, 모두 증권가 전망·분석 글). 내린 날엔 이유도 아니다(좋은 쪽 전망 — 리포트 요약·홍보성 소식과 같음,
+// pickReasonNews). 'SK하이닉스, 솔리다임 상장 철회에 4.42%↑…반등 기대'·'…80만원선까지 밀려…반등 여부 '촉각''처럼 그날 오르내림 말이 함께면 그대로 · docs/app.js와 같음
+const OUTLOOK_RE = /반등\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까)/;
+export const outlookNews = (t) => OUTLOOK_RE.test(t) && titleDir(t) === 0;
+export const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c) || outlookNews(c); };
 // '소식에도'·'불구'처럼 거스르는 말이 있으면 호재·악재 낱말로 방향을 짐작하지 않는다
 const CONTRA_RE = /에도[\s,.…'"‘’“”]|에도$|불구|무색/;
 // 기사가 가리키는 그 종목의 방향 — ① 이름 뒤·제목의 오름·내림 말 ② 없으면 호재·악재 태그 ③ 리포트 요약은 좋은 쪽
@@ -894,7 +900,7 @@ export function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
-  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
+  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && (prNews(it.title) || outlookNews(it.title)))
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         // 지난 날의 약한 글(나열·전망·물음·칼럼·추천 꼭지·매매 정리)도 오늘 이유 아님(138차 — 11/30 대덕전자 +9.74%가 11/29 '…삼성전기·대덕전자 눈여겨 봐라', 12/2 효성중공업이
         // 12/1 '[코스피 지수선물 옵션] …', 10/29 대덕전자 -3.91%가 10/28 '[거래소 외국인] 삼성전자 사고 대덕전자 팔았다' — 급등락 기록 뉴스 이유 617건 중 30건). 장 마감 뒤 나온
