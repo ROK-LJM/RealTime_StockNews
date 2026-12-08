@@ -8572,6 +8572,81 @@ await test("조건 말·거래소 시장경보 안내·전망 글(173차, 봇·�
   assert.equal(both([it(ibk)], 3, ['삼성전자']), null, "'상승 제한적' — 오른 날 이유 아님(예전엔 '상승'을 오름 말로)");
   assert.equal(both([it(N), it('가나 133% 올라야 본전')], 3), N, "'올라야 본전' — 오른 날 맨 뒤");
 });
+await test("호재·악재 낱말 보강·시세 페이지 더함(174차, 봇 — 12/8 TSLA 카드 머리글이 'TSLA Stock ‘Definitely Moving Lower’ Without SpaceX Deal…'을 'deal' 한 낱말로 호재로 봐 '호재 2·악재 2'였다): 한국어 내림 말 '추락·털썩·고꾸라·와르르·폭삭·하회·뚝'(뚝심·뚝섬·뚝딱·뚝배기·'운송비 25% 뚝'은 아님) · '급등락'·'성장통'은 오름·성장 말 아님 · 영어 거래 무산은 악재(앞에 despite면 안 셈, 어느 쪽이든 'deal'은 호재 아님) · 'Since/From/Below … Record'의 record는 호재 아님('Since Record Earnings'는 그대로) · 'crashed·crashing·Stock Crashes'(차가 부딪힌 crashed는 아님) · 기사 아닌 시세·토큰 회사 정보·배당 안내 페이지", async () => {
+  const S = (t) => src.tagSentiment(t);
+  const tk = (t) => [S(t).tone, S(t).keywords.join(',')];
+  // ① 한국어 내림 말 — 실제 제목(173차까지 모두 중립)
+  for (const [t, w] of [["현대차그룹, 새만금 AI 밸리 '속도'...장중 현대차 주가는 '추락'", '추락'], ["두산에너빌리티 주가 털썩…'6만빌리티' 사수하나?", '털썩'],
+    ['사상 최대 실적에도 고꾸라진 삼전닉스…증권가는 "역사적 저평가"', '고꾸라'], ['[쇼츠] 엔비디아 주가 6% 가까이 와르르…삼전닉스 어쩌나', '와르르'],
+    ["“올랐다가 폭삭”…삼전닉스 개미들 멘붕, 증권가도 의견 ‘분분’", '폭삭'], ['HD현대중공업, 3분기 환율·조업일수 탓 실적 하회', '하회'],
+    ["LG화학, LG엔솔 지분 2.5조 매각… LG엔솔 주가는 6%대 '뚝'", '뚝'], ['가나 주가 뚝 떨어져', '뚝']])
+    assert.deepEqual(tk(t), ['neg', w], '내림 말: ' + t);
+  // '뚝'은 뚝심·뚝섬·뚝딱·뚝배기가 아니고, 줄면 좋은 것(비용·운송비·물류비·공매도 비중…)이 뚝 떨어진 말도 아님
+  for (const t of ['가나, 뚝심 경영으로 성과', '가나 뚝섬 부지 개발', '가나 공장 뚝딱 지어', '가나 뚝배기 불고기 출시', "한화오션까지 손잡았다…조선 빅3 운송비 25% '뚝'", '가나, 물류비 30% 뚝',
+    '가나 원가 뚝', '가나 대기시간 ‘뚝’', '가나 연체율 0.3%p 뚝'])
+    assert.deepEqual(tk(t), ['neutral', ''], "'뚝' 아님: " + t);
+  assert.ok(!S("털 만큼 털었나…삼전닉스 공매도 비중 '뚝'").keywords.includes('뚝'), '공매도 비중 뚝 — 뚝은 안 셈');
+  // 섞인 제목은 1:1 — 예전엔 좋은 낱말만 보고 호재
+  for (const t of ["수주 풍년에도…HD한국조선해양, 목표주가 '뚝'", "삼성전자 '107조 잭팟'에도 주가는 뚝…코스피 6000선 내줬다", '“투자 늘고 잉여현금흐름은 13% 뚝…SK텔레콤, ‘피지컬 AI 요금제’로 돌파구 찾을까”'])
+    assert.equal(S(t).tone, 'neutral', '좋은 낱말과 뚝 1:1: ' + t);
+  // ② '급등락'·'성장통'
+  for (const t of ['11월 4주차 한미반도체 주가 급등락 속 16만원대 마감', '삼성전자·SK하이닉스 주가 왜 급등락하나…AI 반도체 호황 속 5가지 변수', '“‘매출 3조의 역설’ 디바이스 꺾이고 재고 4550억…에이피알, 성장통인가 한계인가”'])
+    assert.deepEqual(tk(t), ['neutral', ''], "급등락·성장통은 오름·성장 말 아님: " + t);
+  assert.deepEqual([tk('가나 주가 급등'), tk('가나 매출 성장')], [['pos', '급등'], ['pos', '성장']], '급등·성장은 그대로');
+  // ③ 영어 거래 무산 — 그 말을 악재로(표시 낱말도 제목에 있는 말)
+  assert.deepEqual(tk('Tesla stock crashes 12% as SpaceX merger talks collapse'), ['neg', 'merger talks collapse,crashes'], '거래 무산 + Stock Crashes');
+  assert.deepEqual(tk('No Deal: Tesla Stock Downgraded Now That It’s Losing the SpaceX Safety Net'), ['neg', 'downgraded,no deal'], "'No Deal' — 'deal' 호재로 안 셈");
+  for (const t of ['SpaceX-Tesla Merger Called Off: Time To Buy Both (NASDAQ:SPCX)', 'Tesla Lost $170 Billion in Value as SpaceX Deal Collapsed, and Analysts Cut Price Targets by Up to 21%. Should You Buy?',
+    'Tesla (TSLA) Chairman Says SpaceX Merger Talks Continue Without a Deal', 'What analysts are saying about Tesla with the SpaceX merger off (TSLA:NASDAQ)', 'SpaceX Stock $132: Tesla Merger Talks End Before Lock-Up',
+    'Cathie Wood Sold Tesla and Bought SpaceX Days Before Their Merger Talks Ended', 'Deal Falls Through for Gana', 'Gana Deal Terminated', 'Gana Deal Canceled', 'Gana Deal Fizzles'])
+    assert.equal(S(t).tone, 'neg', '거래 무산: ' + t);
+  // 앞 80자 안에 despite면 무산 말을 세지 않음 — 'deal'도 호재로 안 셈 · 무산 꼴이 아닌 'deal'은 그대로 호재
+  assert.deepEqual(tk('TSLA Stock Outlook: Uptrend Holds Despite Tesla-SpaceX Merger Collapse as Investors Refocus on Robotaxi'), ['neutral', ''], 'despite 뒤 무산 — 안 셈');
+  assert.deepEqual(tk('Tesla Rises Despite No Deal With SpaceX'), ['pos', 'rises'], "despite 뒤 'No Deal' — deal도 안 셈");
+  assert.deepEqual(tk('Tesla Stock Ended Higher After SpaceX Deal'), ['pos', 'deal'], "'Ended … Deal'은 무산 아님");
+  assert.deepEqual(tk('Nvidia Signs $5 Billion Deal With Gana'), ['pos', 'deal'], "'deal'은 그대로 호재");
+  // ④ 기록에서 떨어진 꼴의 record는 호재 아님 — 실제 기록은 그대로
+  for (const t of ["Nvidia Stock Has Lost About 45% Since Its October Record. Here's Why I'm Staying on the Sidelines.", 'Nvidia Has Lost Nearly $1.4 Trillion Since Its October Record',
+    'Microsoft Pulls Back 8% From Record High as Technicals Warn of Over 10% Further Downside', 'Microsoft Is Off Its Record High. Next Week Could See the Stock Reignited.',
+    'An Apple Executive Just Filed to Sell $19 Million of Apple Stock With Shares a Hair Below Their Record', 'Gana Trades Under the Record Highs'])
+    assert.deepEqual(tk(t), ['neutral', ''], '지난 기록: ' + t);
+  assert.deepEqual([tk('Nvidia Stock Hits Record High'), tk('Nvidia Up 5% Since Record Earnings Report'), tk('Gana Shares From Record Revenue Quarter')], [['pos', 'record'], ['pos', 'record'], ['pos', 'record']], '실제 기록은 그대로');
+  // ⑤ crashed·crashing·주가 crashes — 차가 부딪힌 crashed·'Eight Crashes'는 아님
+  assert.deepEqual([tk('Why Nvidia Stock Crashed Today'), tk('Why Are Nvidia, AMD and Micron Stocks Crashing Today? AI Spending Fears Hit Chips'), tk('CoreWeave (NASDAQ:CRWV) Stock Crashes Nearly 10% as Nvidia CEO Flags AI Funding Crunch'),
+    tk('Gana Shares Crashes'), tk('Amazon Stock Falls 4% as Nasdaq Crashes 5%: Is AMZN a Buy?'), tk('Lucid Crashes Nearly 20% After Earnings'), tk('Gana Stock Just Crashes'), tk('Gana Stock Crashes 9% as Bitcoin Crashed')],
+    [['neg', 'crashed'], ['neg', 'crashing'], ['neg', 'crashes'], ['neg', 'crashes'], ['neg', 'falls,crashes'], ['neg', 'crashes'], ['neg', 'crashes'], ['neg', 'crashed']], 'crash 꼴(crashed와 함께면 한 번만)');
+  for (const t of ['Tesla Cybercab Logs Eight Crashes as New Data Shows Major Gaps', 'Tesla Model Y crashed into a tree', 'In 2000, Elon Musk Crashed His Uninsured $1 Million McLaren Trying to Show Peter Thiel What It Could Do'])
+    assert.deepEqual(tk(t), ['neutral', ''], '주가 아닌 crash: ' + t);
+  // ⑥ 12/8 TSLA 뉴스 칸 8건 — 머리글 '호재 2·악재 2' → '호재 1·악재 3'(악재 우세)
+  const TSLA = ['Tesla Stock (TSLA) Sinks 10% as SpaceX Merger Talks End — Here’s What Top Analysts See Next', 'Tesla Stock News: SpaceX Merger Talks End as TSLA Loses $175 Billion',
+    'Tesla (TSLA) Shares Just Hit a Speed Bump. Here’s What Went Wrong', 'TSLA Stock Outlook: Uptrend Holds Despite Tesla-SpaceX Merger Collapse as Investors Refocus on Robotaxi',
+    'TSLA Stock ‘Definitely Moving Lower’ Without SpaceX Deal, Analyst Warns — CFO Plans Share Sale, Retail Sees More Long-Term Trouble',
+    'S&P 500, Nasdaq End Lower, Pulled Down By Weakness In Nvidia, Tesla — NVDA, TSLA, SPCX, MSFT In Focus', 'Elon Musk sends strong signal to Tesla and SpaceX stock investors',
+    'Where Next For Tesla? We Think A Merger May Yet Happen. (NASDAQ:TSLA)'];
+  const cnt = (tone) => TSLA.filter((t) => S(t).tone === tone).length;
+  assert.deepEqual([cnt('pos'), cnt('neg')], [1, 3], '12/8 TSLA 호재 1·악재 3');
+  // ⑦ 이유 고르기 — 태그가 방향이 되는 제목(이름 뒤 방향 말 없음): 폭락 글은 오른 날 이유 아님 · 지난 기록 글은 내린 날 이유가 될 수 있음(예전엔 'record'로 호재라 반대)
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title) => ({ title, pubMs: Date.parse('2026-12-08T11:00:00+09:00'), sentiment: S(title) });
+  assert.equal(src.pickReasonNews([it('Why Nvidia Stock Crashed Today')], 3, '20261208', kst, ['NVDA'])?.title ?? null, null, '폭락 글 — 오른 날 이유 아님');
+  assert.equal(src.pickReasonNews([it('Why Nvidia Stock Crashed Today')], -3, '20261208', kst, ['NVDA'])?.title, 'Why Nvidia Stock Crashed Today', '…내린 날 이유');
+  const lost = 'Nvidia Has Lost Nearly $1.4 Trillion Since Its October Record';
+  assert.equal(src.pickReasonNews([it(lost)], -3, '20261208', kst, ['NVDA'])?.title, lost, '지난 기록 글 — 내린 날 이유가 될 수 있음');
+  assert.equal(src.pickReasonNews([it("HD현대중공업, 3분기 기대치 하회···목표주가 '뚝'")], 3, '20261208', kst, ['HD현대중공업'])?.title ?? null, null, '하회·뚝 — 오른 날 이유 아님');
+  // ⑧ 기사 아닌 페이지(10/20~12/8 제목 17건 — 모두) · 뒤에 소식이 붙은 자동 기사는 그대로
+  for (const t of ['Amazon Stock Price Today | NASDAQ: AMZN Live', 'Taiwan Semiconductor Stock Price Today | NYSE: TSM Live', 'Tesla Stock Price Today | NASDAQ: TSLA Live',
+    'Apple (AAPL) Stock Price, News & Forecasts', 'Super Micro Computer Inc (SMCI) Stock Price, Trades & News', 'Apple (AAPL) Stock Price Today (NASDAQ), Market News',
+    'SpaceX(SPCX) Stock Price Today | Quotes & News', 'Amazon(AMZN) Stock Price Today | Quotes & News', 'Microsoft(MSFT) Stock Price Today | Quotes & News', 'Apple(AAPL) Stock Price Today | Quotes & News',
+    'Amazon.com Inc (AMZN) Stock Price, Trades & News', 'Tesla Stock Price, Chart, and Forecast', 'Apple (Securitize Tokenized Stock): Funding, Investors, Team and Key Events',
+    'Amazon (Securitize Tokenized Stock): Funding, Investors, Team and Key Events', 'Microsoft (Securitize Tokenized Stock): Funding, Investors, Team and Key Events',
+    'Plug Power Inc (CHIX:1PLUGm) Stock Price, Trades & News', 'CHIX:1PLUGm Dividend: Does Plug Power Inc Pay a Dividend?', 'Gana (Securitize Tokenized Stock) Overview', 'Gana Corp: Funding, Investors, Team and Key Events'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), true, '시세 페이지: ' + t);
+  for (const t of ['Nvidia Stock Price Today: NVDA Rebounds 3% From $200 Support Level', 'TSM stock price today: TSMC rises to $375.86', 'Microsoft stock price today: MSFT tests $478.29 support',
+    "SpaceX stock price today: Why are Elon Musk's Space Exploration Technologies Corp shares down?", 'Nvidia Stock Price Today: NVDA Drops 2.18% As AI Demand Doubts And Export Curbs Bite',
+    'Does Apple Pay a Dividend? What Investors Should Know', 'Tesla Stock Price Forecast: Analysts See Upside', 'Apple stock price, news and forecast after earnings beat',
+    'Tesla Stock Price Today | Shares Slide After Delivery Miss', 'Tesla Stock Price Today | NASDAQ: TSLA Live Updates as Shares Slide', 'Gana Raises Funding, Investors Cheer'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), false, '기사: ' + t);
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

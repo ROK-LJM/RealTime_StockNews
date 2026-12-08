@@ -322,6 +322,9 @@ const NEG = ['급락', '폭락', '하락', '약세', '적자', '손실', '소송
   // 117차 — 무산·흔들림 말('한화오션, 6800억 수주 불발…4조원대 사업도 흔들'이 '수주'만 보고 호재라 11/27 한화오션 +7.00%의 '왜 움직였나'에 떴다 ·
   // '…체코 원전 시공협상 결렬'·'…주가 흔들'은 중립이었다 — 10/20~11/25 제목 13,112건 중 태그가 바뀌는 것 28건)
   '불발', '무산', '좌초', '결렬', '백지화', '흔들',
+  // 174차 — 주가가 떨어졌다는 말('78만원 갔던 현대차, 28만원까지 추락'·'두산에너빌리티 주가 털썩'·'사상 최대 실적에도 고꾸라진 삼전닉스'·'HD현대중공업, 3분기 기대치 하회'·
+  // '와르르'·'폭삭')과 영어 'Nvidia Stock Just Crashed 22%'·'Why Are Nvidia, AMD and Micron Stocks Crashing Today?'를 중립으로 보던 것('뚝'·'crashes'·거래 무산은 아래에서 따로 셈)
+  '추락', '털썩', '고꾸라', '와르르', '폭삭', '하회', 'crashed', 'crashing',
   'downgrade', 'lawsuit', 'miss', 'plunge', 'fall', 'falls', 'drop', 'cut', 'cuts', 'warning', 'recall', 'probe', 'decline', 'loss', 'weak', 'slump', 'sink', 'tumble', 'bearish', 'selloff',
   // 영어 활용형(31차) — 'Stock Slides'·'Shares Slip'·'Stock Sinks'·'Plunges'를 중립으로 보던 것(미국 종목 이유·호재/악재 집계)
   'plunges', 'plunged', 'drops', 'dropped', 'sinks', 'sank', 'tumbles', 'tumbled', 'declines', 'declined', 'slide', 'slides', 'slid', 'sliding', 'slip', 'slips', 'slipped',
@@ -356,6 +359,17 @@ const WORRY_OFF_RE = /(?:우려|불확실성|리스크|공포|불안)감?[이가
 // '…증시 변동성 확대 우려'·'…변동성과 하방 위험 확대'가 중립이었다 — 10/20~12/7 제목 17,911건 중 태그가 바뀌는 것 30건, 모두 변동성·손실·적자·공매도·위험의 확대).
 // '수주 확대'·'격차 확대'(앞선 쪽엔 좋은 말)는 그대로
 const NEG_GROW_RE = /((?:낙폭|하락\s?폭|(?:손실|적자)\s?폭?|우려|리스크|위험|불확실성|변동성|매도세?|압력|부담|피해|갈등|불안)(?:[이가도을를]|과|와)?\s?)확대/g;
+// '뚝'(174차)은 글자 포함 대신 따로 센다 — '뚝심·뚝섬·뚝딱·뚝배기'는 빼고, 비용·원가·손실·금리·공매도처럼 줄면 좋은 것이 '뚝' 떨어졌다는 말도 뺀다
+// ('수주 풍년에도…HD한국조선해양, 목표주가 '뚝''·'LG엔솔 주가는 6%대 '뚝''이 중립이었다 · '물류비 30% 뚝'·'연체율 0.3%p 뚝'은 그대로 중립)
+const COST_DOWN_RE = /(?:비용|원가|운송비|물류비|운임|손실|적자|불량률?|부채|이자|금리|연체율?|사고율?|대기\s?시간|공매도(?:\s?비중)?)\s?(?:[\d.]+\s?%p?\s?)?['‘’"]?뚝/;
+// 영어 거래 무산·지난 기록·폭락(174차) — 'Tesla stock crashes 12% as SpaceX merger talks collapse'·'No Deal: Tesla Stock Downgraded…'가 'deal' 한 낱말로 호재·중립이었고,
+// 'Nvidia Has Lost Nearly $1.4 Trillion Since Its October Record'·'Microsoft Pulls Back 8% From Record High…'는 'record'로 호재였다(12/8 TSLA 카드 머리글 '호재 우세').
+// 거래 무산 꼴은 그 말('merger talks collapse'·'no deal')을 악재 말로 세되 앞 80자 안에 despite가 있으면 세지 않고('… Uptrend Holds Despite … Merger Collapse') —
+// 어느 쪽이든 'deal'은 호재로 안 셈 —, 기록에서 떨어진 꼴의 record는 지우며('Since Record Earnings Report'처럼 실제 기록은 그대로), 주가가 'crashes'인 꼴
+// ('CoreWeave Stock Crashes Nearly 10%')만 악재로 센다('car crashes' 같은 다른 뜻은 그대로 · 'Elon Musk Crashed His … McLaren'·'crashed into'처럼 차가 부딪힌 crashed도 안 셈)
+const EN_DEAL_OFF_RE = /\bno\s+deal\b|\bwithout\s+(?:\S+\s+){0,3}deal\b|\bdeal\s+(?:collaps\w*|falls?\s+through|fell\s+through|off|scrapped|dead|ends?|ended|terminated|cancel\w*|called\s+off|breaks?\s+down|fizzl\w*)\b|\b(?:merger|deal|talks)\s+(?:talks\s+)?(?:collaps\w*|fell\s+through|falls?\s+through|end(?:s|ed)?|off|scrapped|terminated|called\s+off|break\s+down|broke\s+down)\b/gi;
+const EN_RECORD_PAST_RE = /\b(?:since|off|below|from|under)\s+(?:its\s+|their\s+|the\s+)?(?:\w+\s+){0,2}record(?:\s+highs?)?\b(?!\s+(?:earnings|revenue|sales|profit|results|quarter))/gi;
+const EN_CRASHES_RE = /\b(?:stocks?|shares|it)\s+(?:just\s+)?crashes\b|\bcrashes\s+(?:nearly\s+|over\s+|about\s+)?\d/i;
 export function tagSentiment(text) {
   // 환율 강세·약세는 종목 호재·악재가 아니다('현대차, 원화 강세·원자재 부담…목표가 하향')
   // 규제·제재 완화·해제·유예는 호재(62차 — '…해상풍력 규제 완화 논의에 기대감'·'제재 유예 2개월 연장'을 '규제'·'제재'로 악재로 보던 것)
@@ -363,13 +377,20 @@ export function tagSentiment(text) {
   // '실패'는 '불발', '해지'는 '취소'로 셈). 상장·인수·합병·매각의 중단은 쪽마다 뜻이 갈려 그대로('솔리다임 美 상장 중단에 SK하이닉스 주가 반등').
   // '흔들리지 않는 HBM 기술'·'흔들림 없는 성장'·'흔들려도'와 '경쟁입찰 무산'(단독 응찰한 쪽엔 나쁜 소식이 아님)은 악재 말로 세지 않는다
   // '무인수상함'·'신주인수권부사채' 속 '인수'는 인수합병이 아니라 빼고 센다(119차 — '심텍, 1500억원 규모 영구 신주인수권부사채 사모 발행 결정'·'HD현대중공업·안두릴, 600t급 무인수상함 진수…'가 호재였다)
-  const raw = String(text || '').replace(/(?:원화|달러|엔화|유로)\s?(?:강세|약세)|무인\s?수상|신주\s?인수권/g, '').replace(/(?:규제|제재)\s?(?:완화|해제|철폐|폐지|정지|유예)/g, '호재').replace(WORRY_OFF_RE, '호재').replace(NEG_GROW_RE, '$1')
+  // '급등락'은 오름 말이 아니고 '성장통'은 성장이 아니다(174차 — '11월 4주차 한미반도체 주가 급등락 속 16만원대 마감'·'…에이피알, 성장통인가 한계인가'가 호재였다)
+  const offs = [];
+  const raw = String(text || '').replace(/(?:원화|달러|엔화|유로)\s?(?:강세|약세)|무인\s?수상|신주\s?인수권|급등락|성장통/g, '').replace(/(?:규제|제재)\s?(?:완화|해제|철폐|폐지|정지|유예)/g, '호재').replace(WORRY_OFF_RE, '호재').replace(NEG_GROW_RE, '$1')
     .replace(/흔들(?:리지\s?않|림\s?없|릴\s?때가\s?아니|려도)|경쟁\s?입찰[^…,·]{0,6}무산/g, '')
-    .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w));
+    .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w))
+    .replace(EN_DEAL_OFF_RE, (m, at, s) => { if (!/\bdespite\b/i.test(s.slice(Math.max(0, at - 80), at))) offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; })
+    .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ');
   const low = raw.toLowerCase();
   const hits = { pos: [], neg: [] };
   for (const w of POS) if (kwHit(raw, low, w)) hits.pos.push(w);
   for (const w of NEG) if (kwHit(raw, low, w)) hits.neg.push(w);
+  if (offs.length) hits.neg.push(offs[0]);
+  if (/뚝(?![심섬딱배])/.test(raw) && !COST_DOWN_RE.test(raw)) hits.neg.push('뚝');
+  if (EN_CRASHES_RE.test(raw) && !hits.neg.includes('crashed')) hits.neg.push('crashes');
   let score = hits.pos.length - hits.neg.length;
   const tp = raw.match(TARGET_RE);
   if (tp) score = /하향|↓|낮|내/.test(tp[1]) ? Math.min(score, -1) : Math.max(score, 1);
@@ -533,7 +554,11 @@ export const SPAM_RE = /카지노|바카라|토토\s?사이트|스포츠\s?토�
 // 167차 — 티커 괄호 바로 뒤가 끝인 'Stock Chart'·'Stock Price Today(: $1.22)'('Tesla (TSLA) Stock Chart'·'Plug Power Inc (PLUG) Stock Price Today: $1.22')·끝이 '| PLUG.USD'인
 // Moomoo 페이지('Plug Power Inc. Research & Ratings | PLUG.USD' — 12/8 플러그파워 뉴스 칸에 'Plug Power (PLUG) Stock Chart'와 함께 떴다)·'… | MSFT Live Chart & News'도 —
 // 같은 기간 13건, 모두 시세 페이지('TSM stock price today: TSMC rises to $375.86'처럼 괄호 티커가 없는 자동 기사는 그대로)
-export const QUOTE_PAGE_RE = /\b(?:stock\s+price|quotes?)\s*[,&]?\s*(?:company\s+)?(?:news|quotes?|history|chart|analysis)\s*(?:[,&]|\band\b)\s*(?:and\s+)?(?:company\s+)?(?:news|quotes?|history|chart\s+analysis|analysis)\b|\bstock\s+price\s+and\s+chart\b|\blive\s+[A-Z.]{1,6}\s+quote\b|\bstock\s+price\s*[—–-]\s*[^—–-]*\bchart\s*$|\|\s*stock\s+price\s*&\s*latest\s+news\s*$|\binteractive\s+stock\s+chart\b|\bquote\s+comparison\b|\bstock\s+quote\s+price\s+and\s+forecast\b|\blive\s+price\b.*\b(?:chart|market\s*cap|marketcap)\b|\bmarket\s*cap\s*(?:&|and)\s*(?:news|chart)\b|\btokenized\s+(?:stock|bstocks)\b[^|]*\bprice\b|\boptions\s+chain\s*\|\s*quotes?\b|\b[A-Z]{1,6}\d{6}[CP]\d{4,8}\b|\bstock\s+(?:forum|community)\s*(?:&|and)\s*discussion\b|\bstock\s+price\s*&\s*real-?time\s+quotes?\b|\bstock\s+price,\s*chart\s+and\s+posts\b|\bstock\s+price\s+and\s+data\s*$|\(\s?[A-Z.]{1,6}\s?\)\s+stock\s+(?:chart|price\s+today(?:\s*:\s*\$\s?[\d.,]+)?)\s*$|\|\s*[A-Z]{1,5}\.USD\s*$|\blive\s+chart\s*&\s*news\b/i;
+// 174차 — 이 꼴들을 비켜 가던 시세 페이지('Amazon Stock Price Today | NASDAQ: AMZN Live'·Moomoo 'SpaceX(SPCX) Stock Price Today | Quotes & News'(끝이 '| PLUG.USD'가 아닌 꼴)·
+// 'Apple (AAPL) Stock Price, News & Forecasts'·'… Stock Price, Trades & News'·'Apple (AAPL) Stock Price Today (NASDAQ), Market News'·'Tesla Stock Price, Chart, and Forecast')와
+// 토큰 주식 회사 정보('Apple (Securitize Tokenized Stock): Funding, Investors, Team and Key Events')·배당 안내('CHIX:1PLUGm Dividend: Does Plug Power Inc Pay a Dividend?') 페이지도 —
+// 10/20~12/8 제목 18,166건 중 17건, 모두 기사 아님('Nvidia Stock Price Today: NVDA Rebounds 3%…'처럼 뒤에 소식이 붙은 자동 기사는 그대로)
+export const QUOTE_PAGE_RE = /\b(?:stock\s+price|quotes?)\s*[,&]?\s*(?:company\s+)?(?:news|quotes?|history|chart|analysis)\s*(?:[,&]|\band\b)\s*(?:and\s+)?(?:company\s+)?(?:news|quotes?|history|chart\s+analysis|analysis)\b|\bstock\s+price\s+and\s+chart\b|\blive\s+[A-Z.]{1,6}\s+quote\b|\bstock\s+price\s*[—–-]\s*[^—–-]*\bchart\s*$|\|\s*stock\s+price\s*&\s*latest\s+news\s*$|\binteractive\s+stock\s+chart\b|\bquote\s+comparison\b|\bstock\s+quote\s+price\s+and\s+forecast\b|\blive\s+price\b.*\b(?:chart|market\s*cap|marketcap)\b|\bmarket\s*cap\s*(?:&|and)\s*(?:news|chart)\b|\btokenized\s+(?:stock|bstocks)\b[^|]*\bprice\b|\boptions\s+chain\s*\|\s*quotes?\b|\b[A-Z]{1,6}\d{6}[CP]\d{4,8}\b|\bstock\s+(?:forum|community)\s*(?:&|and)\s*discussion\b|\bstock\s+price\s*&\s*real-?time\s+quotes?\b|\bstock\s+price,\s*chart\s+and\s+posts\b|\bstock\s+price\s+and\s+data\s*$|\(\s?[A-Z.]{1,6}\s?\)\s+stock\s+(?:chart|price\s+today(?:\s*:\s*\$\s?[\d.,]+)?)\s*$|\|\s*[A-Z]{1,5}\.USD\s*$|\blive\s+chart\s*&\s*news\b|\bstock\s+price\s+today\s*\|\s*(?:quotes?\s*&\s*news|(?:nasdaq|nyse|amex)\s*:\s*[A-Z.]{1,6}\s+live)\s*$|\bstock\s+price,\s*(?:news\s*&\s*forecasts?|trades\s*&\s*news)\b|\bstock\s+price\s+today\s*\((?:nasdaq|nyse)\),\s*market\s+news\b|\bstock\s+price,\s*chart,?\s*and\s+forecast\s*$|\(\s?securitize\s+tokenized\s+stock\s?\)|\bfunding,\s*investors,\s*team\s+and\s+key\s+events\b|\bdividend:\s*does\b[^?]*\bpay\s+a\s+dividend\?/i;
 // 기관의 13F 보유 변동 공시 자동 기사(MarketBeat — 'Apple Inc. $AAPL Stock: Axxcess Wealth Management LLC Lowers Stake'·'2,311 Amazon.com, Inc. $AMZN Shares Sold by Gibson Capital LLC')
 // — 회사 소식이 아니라 분기 지분 신고라 뺀다. 11/02~11/10 미국 뉴스 칸 6,907개 중 470개(6.8%), 제목의 캐시태그($AMZN)로 가린다(48차)
 export const HOLDINGS_RE = /^(?=.*\$[A-Z]{1,5}\b).*\b(?:Stock|Shares?|Stake|Position|Holdings?)\b/;
