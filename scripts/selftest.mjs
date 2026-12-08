@@ -8340,6 +8340,47 @@ await test('큰 소식 호재·악재(169차, 12/8 사용자 요청 — \'큰 �
   assert.ok(css.includes('.th-title .th-tone { display: inline-block; margin: 0 6px 0 0; vertical-align: 1px; }'), '이름 앞 글줄 안에');
   assert.ok(help.includes('소식 이름 앞의 <b>호재·악재·엇갈림</b>은 AI가 묶을 때 함께 판단한 것'), '도움말');
 });
+await test("내림 말 '밀렸다'(170차, 봇·화면 — 12/8 HD현대중공업 +3.08%의 급등락 기록 이유가 12/7 'HD현대중공업 수주는 넘치는데…주가는 27만원대로 밀렸다'였다): '밀려·밀린'처럼 '밀렸'도 내림 · 앞에 '안'이 붙으면 아님 · 오른 날엔 그 지난 기사 대신 그날 블룸버그 기사 · 가격과 함께인 '…원대로 밀렸다'는 지난 시세 말이라 내린 날에도 다음 날 이유 아님", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const DOWN_RE = (\/.+\/);/)[1], srcJs.match(/const DOWN_RE = (\/.+\/);/)[1], '화면 = 봇 DOWN_RE');
+  const s0 = appJs.indexOf('function nameDir(');
+  const g = vm.runInNewContext(appJs.slice(appJs.indexOf('const UP_RE = '), s0) + appJs.slice(s0, appJs.indexOf('\n}', s0) + 2) + '; ({ nameDir })', {});
+  const dir = (t) => { const b = src.nameDir(t, []); assert.equal(g.nameDir(t, []), b, '화면 = 봇: ' + t); return b; };
+  // 10/20~12/8 제목 중 '밀렸' 든 것 셋(실제) + 꼴 하나
+  for (const t of ['HD현대중공업 수주는 넘치는데…주가는 27만원대로 밀렸다', '“110만원대까지 밀렸는데 290만원 그대로”…JP모건·씨티가 다르게 본 SK하이닉스', '삼성전자, 장중 10만원선 밀렸다'])
+    assert.equal(dir(t), -1, '내림: ' + t);
+  assert.equal(dir('[ETF 열전] 하이닉스 2배 ETF에 안 밀렸다…전력설비 ETF 25%↑'), 1, "'안 밀렸다'는 내림 아님 — ↑만");
+  assert.equal(dir('전력설비 ETF, 하이닉스 2배 ETF에 안밀렸다'), 0, "붙여 쓴 '안밀렸다'도 아님");
+  // 지난 시세 말 — 가격과 함께인 '밀려·밀린·밀렸'(10/20~12/8 제목 중 새로 걸리는 5건은 실제, 마지막은 꼴 — '5만 원'처럼 띄어 쓴 가격·'밀린')
+  assert.equal(appJs.match(/const PAST_MOVE_RE = (\/.+\/i);/)[1], String(src.PAST_MOVE_RE), '화면 = 봇 PAST_MOVE_RE');
+  for (const t of ['방산업체 지정 취소 검토에 ‘급락’…LIG D&A 43만원대로 밀려', '한미반도체 18만원으로 밀려…HBM 장비 수요와 수주 흐름 주목', "삼성전기, 급락에 80만원선까지 밀려…반등 여부 '촉각'",
+    '“110만원대까지 밀렸는데 290만원 그대로”…JP모건·씨티가 다르게 본 SK하이닉스', 'HD현대중공업 수주는 넘치는데…주가는 27만원대로 밀렸다', '가나 5만 원대로 밀린 주가, 반등 열쇠는'])
+    assert.ok(src.PAST_MOVE_RE.test(t), '지난 시세 말: ' + t);
+  for (const t of ['가나 매출 100억원으로 밀려', '가나 시총 3조원까지 밀렸다', '가나 주문 밀려들어', '가나, 경쟁사에 밀린 점유율'])
+    assert.ok(!src.PAST_MOVE_RE.test(t), '지난 시세 말 아님(억·조 단위 금액·가격 없는 밀려): ' + t);
+  // 이유 고르기 — 12/8 HD현대중공업 +3.08%(그날 실제 뉴스 7건 · 시각도 실제)
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title, at) => ({ title, pubMs: T(at + '+09:00'), sentiment: src.tagSentiment(title) });
+  const list = [it('HD현대중공업, 블룸버그 50대 기업…조선사 중 유일', '2026-12-08T11:05:00'), it('“삼성전자 다음은 HD현대중공업”…블룸버그의 선택, 주가도 오를까 [이슈+]', '2026-12-08T10:51:00'),
+    it("HD현대중공업, 블룸버그 '내년 주목할 50대 기업'…韓 기업 유일", '2026-12-08T09:41:00'), it('HD현대중공업 25만2500원 약세…3분기 영업이익 8917억원', '2026-12-07T14:40:00'),
+    it('조선주 혼조…HD한국조선해양 상승·HD현대중공업 하락, 향후 주가 흐름은?', '2026-12-07T14:27:00'), it('HD현대중공업 수주는 넘치는데…주가는 27만원대로 밀렸다', '2026-12-07T10:16:00'),
+    it('[코스피 현미경 분석] HD현대중공업, AIDC 발전엔진 수주로 주가 기지개?', '2026-12-07T08:50:00')];
+  const a = src.pickReasonNews(list, 3.08, '20261208', kst, ['HD현대중공업']), b = f.pickReasonNews(list, 3.08, '20261208', kst, ['HD현대중공업']);
+  assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음');
+  assert.equal(a?.title, 'HD현대중공업, 블룸버그 50대 기업…조선사 중 유일', "오른 날 — '주가는 27만원대로 밀렸다'(지난 기사)는 반대 방향이라 이유 아님");
+  // 내린 날 — 지난 날 '…원대로 밀렸다'는 그날 이유 아님(봇·화면), 그날 기사면 이유
+  const names = ['HD현대중공업', 'SK하이닉스'];
+  for (const x of [list[5], it('“110만원대까지 밀렸는데 290만원 그대로”…JP모건·씨티가 다르게 본 SK하이닉스', '2026-12-07T15:10:00')])
+    assert.deepEqual([src.pickReasonNews([x], -3.08, '20261208', kst, names), f.pickReasonNews([x], -3.08, '20261208', kst, names)].map((y) => y?.title ?? null), [null, null],
+      "내린 날에도 지난 날 '…원대로 밀렸다'는 그날 이유 아님 — 가격과 함께인 '밀렸다'는 지난 시세 말(170차): " + x.title);
+  const same = it('HD현대중공업 수주는 넘치는데…주가는 27만원대로 밀렸다', '2026-12-08T10:16:00');
+  assert.deepEqual([src.pickReasonNews([same], -3.08, '20261208', kst, names), f.pickReasonNews([same], -3.08, '20261208', kst, names)].map((y) => y?.title ?? null), [same.title, same.title],
+    "그날 기사면 내린 날의 이유('밀렸다'는 내림 말)");
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
