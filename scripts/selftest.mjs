@@ -3806,8 +3806,8 @@ await test('큰 소식(93차, 봇): 이름·요약은 사건만 — AI에 주가
   const got = await src.aiThemes(heads, now);
   const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
   assert.ok(prompt.includes('이름·요약은 사건을 써라 — 주가 등락·주가 수준(급등·급락·강세·약세·상승·하락·○만원선 회복 등)은 쓰지 말 것') && prompt.includes('주가가 움직였다는 것만 다룬 기사는 큰 소식이 아니다'), '사건만 지시');
-  assert.deepEqual(JSON.parse(JSON.stringify(got.items)), [{ title: '삼성전자·SK하이닉스, AI 투자 우려', summary: '', refs: [1] },
-    { title: '한화오션, 초대형 원유운반선 2척 수주', summary: '한화오션이 VLCC 2척을 추가 수주하며 올해 누적 수주액 11조원을 돌파했습니다', refs: [2, 3] }], '이름 끝 떼고 요약 비움 · 가운데 남은 소식은 버림');
+  assert.deepEqual(JSON.parse(JSON.stringify(got.items)), [{ title: '삼성전자·SK하이닉스, AI 투자 우려', summary: '', tone: 'neg', refs: [1] },
+    { title: '한화오션, 초대형 원유운반선 2척 수주', summary: '한화오션이 VLCC 2척을 추가 수주하며 올해 누적 수주액 11조원을 돌파했습니다', tone: 'pos', refs: [2, 3] }], '이름 끝 떼고 요약 비움 · 가운데 남은 소식은 버림 · 호재·악재는 AI가 안 줘서 이름·요약 낱말로(169차)');
   // 봇 — 묶을 때가 아닌 회차엔 저장된 큰 소식을 지금 규칙으로 정리(시각 그대로 · 이름이 비면 뺌) — 배포 전에 묶은 16:00 큰 소식이 다음 묶음까지 남지 않게
   const r = workspace(), t1 = T('2026-11-19T16:20:00+09:00'); // 수능일 마감(16:30) 전 — 16:30이면 기사 기간이 막 시작돼 다시 묶을 때(147차)
   writeData(r, 'themes.json', { at: t1 - 30 * MIN, model: 'm', items: [
@@ -3883,8 +3883,8 @@ await test('큰 소식(78차, 봇): 내 종목들의 최근 48시간 기사(원�
   const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
   assert.ok(prompt.includes('[1] (삼성전자·SK하이닉스) 앤트로픽 IPO 기대감에 삼성전자·SK하이닉스 상승 [11/13 08:00]\n') && prompt.includes('[3] (아마존닷컴) Anthropic IPO: What It Means For Amazon [11/13 06:00]'), prompt);
   assert.ok(prompt.includes('기사 제목에 있는 사실만으로 써라') && prompt.includes('배경지식으로 끌어와') && prompt.includes('지금(2026년 11월)'), '기사에 있는 사실만 · 배경지식 금지');
-  assert.deepEqual(JSON.parse(JSON.stringify(got.items)), [{ title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대', refs: [1, 3] }], '엉뚱한 번호·빈 이름·근거 없는 것은 버림 · 끝 마침표 뗌');
-  assert.deepEqual(JSON.parse(JSON.stringify(src.themeOut(got.items[0], heads))), { title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대', codes: ['005930', '000660', 'AMZN'],
+  assert.deepEqual(JSON.parse(JSON.stringify(got.items)), [{ title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대', tone: 'pos', refs: [1, 3] }], '엉뚱한 번호·빈 이름·근거 없는 것은 버림 · 끝 마침표 뗌');
+  assert.deepEqual(JSON.parse(JSON.stringify(src.themeOut(got.items[0], heads))), { title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대에 메모리·클라우드 수혜 기대', tone: 'pos', codes: ['005930', '000660', 'AMZN'],
     refs: [{ t: '앤트로픽 IPO 기대감에 삼성전자·SK하이닉스 상승', link: heads[0].link, src: '테스트일보', ms: now - 2 * 3600e3 }, { t: 'Anthropic IPO: What It Means For Amazon', link: heads[2].link, src: '테스트일보', ms: now - 4 * 3600e3 }] }, '관련 종목은 고른 기사가 걸린 종목 · 기사는 최신순');
   NET.routes = routes({ gemini: reply({ items: [1, 2, 3, 4, 1].map((r, i) => ({ title: `소식 ${i + 1}`, refs: [r] })) }) }); NET.calls = []; NET.bodies = [];
   assert.equal((await src.aiThemes(heads, now)).items.length, 4, '4개까지');
@@ -8272,6 +8272,74 @@ await test("이유(168차): 내린 날엔 연구 성과 홍보('…규명'·'기
     assert.equal(both([it(t)], -2.01), t, '이유 후보 그대로: ' + t);
 });
 
+await test('큰 소식 호재·악재(169차, 12/8 사용자 요청 — \'큰 소식 보면 좋은 소식인지 나쁜 소식인지 모르겠다\', 시안 A): AI가 묶을 때 같은 호출에서 호재·악재·엇갈림도 고름 · 이름·요약의 낱말 어조와 반대면 안 붙임 · AI가 안 줬거나 다른 말이면 낱말 어조로(중립이면 없음) · 지난 큰 소식은 정리한 이름·요약 낱말로 채우고 AI가 정한 것(\'\' 포함)은 그대로 · 화면은 소식 이름 앞에 카드 뉴스와 같은 칸(호재 빨강·악재 파랑·엇갈림 회색)', async () => {
+  src.resetState(); src.setAiBudget(null);
+  // ① 판정 — 12/8 13:05 실제 큰 소식 이름
+  const tone = src.themeTone;
+  assert.equal(tone('악재', '테슬라-스페이스X 합병 무산', ''), 'neg', '낱말은 합병·무산 1:1 중립 — AI대로');
+  assert.equal(tone('호재', 'LG에너지솔루션 생산시설 정상화', ''), 'pos', '낱말 없음 — AI대로');
+  assert.equal(tone('엇갈림', '엔비디아, 슈퍼 마이크로 컴퓨터 일부 거래 중단', ''), 'mixed');
+  assert.equal(tone('악재', '삼성전자·SK하이닉스 목표주가 하향', '메모리 가격 정점 근접 우려로 번스타인이 삼성전자와 SK하이닉스의 목표주가를 하향 조정했습니다'), 'neg', '같은 방향');
+  assert.equal(tone('호재', '삼성전자·SK하이닉스 목표주가 하향', ''), '', 'AI 호재인데 낱말은 악재(목표주가 하향) — 안 붙임');
+  assert.equal(tone('악재', '한화오션, 초대형 원유운반선 2척 수주', ''), '', 'AI 악재인데 낱말은 호재(수주) — 안 붙임');
+  assert.equal(tone('엇갈림', '삼성전자 목표주가 하향', ''), 'mixed', '엇갈림은 낱말과 상관없이');
+  assert.equal(tone(' 호재 ', 'LG에너지솔루션 생산시설 정상화', ''), 'pos', '앞뒤 빈칸');
+  // AI가 안 줬거나 다른 말 — 이름·요약 낱말로, 낱말로도 모르면 없음
+  assert.equal(tone(undefined, '삼성전자·SK하이닉스 목표주가 하향', ''), 'neg');
+  assert.equal(tone(null, '한화오션, 초대형 원유운반선 2척 수주', ''), 'pos');
+  assert.equal(tone('', 'LG에너지솔루션 생산시설 정상화', ''), '', '낱말로 모르면 없음');
+  assert.equal(tone('중립', 'LG에너지솔루션 새 소식', '대형 수주 계약 체결'), 'pos', '모르는 말은 안 준 것 — 요약 낱말까지 봄');
+  assert.equal(tone('positive', 'LG에너지솔루션 생산시설 정상화', ''), '', '영어·다른 말은 안 받음');
+  // ② AI — 같은 호출에서 함께(지시·JSON 칸) · 받은 판단을 낱말과 맞춰 봄 · themes.json에도
+  const now = T('2026-12-08T13:05:00+09:00');
+  const h = (t, codes, names, hAgo) => ({ t, codes, names, ms: now - hAgo * 3600e3, link: 'https://news.example.com/' + encodeURIComponent(t), src: '테스트' });
+  const heads = [h('테슬라 10% 폭락에 합병 무산까지…LG에너지솔루션·삼성SDI도 부담', ['TSLA', '373220', '006400'], ['테슬라', 'LG에너지솔루션', '삼성SDI'], 5),
+    h('LG에너지솔루션, 생산 재개에 장중 32만원대 회복', ['373220'], ['LG에너지솔루션'], 1), h('번스타인, 삼성전자·SK하이닉스 목표가 하향', ['005930', '000660'], ['삼성전자', 'SK하이닉스'], 2),
+    h('삼성SDI, 전고체 배터리 시제품 공개', ['006400'], ['삼성SDI'], 3)];
+  const reply = (o) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  NET.routes = routes({ gemini: reply({ items: [{ title: '테슬라-스페이스X 합병 무산', summary: '', tone: '악재', refs: [1] }, { title: 'LG에너지솔루션 생산시설 정상화', summary: '', tone: '호재', refs: [2] },
+    { title: '삼성전자·SK하이닉스 목표주가 하향', summary: '', tone: '호재', refs: [3] }, { title: '삼성SDI 전고체 배터리 시제품 공개', summary: '', refs: [4] }] }) });
+  NET.calls = []; NET.bodies = []; NET.blocked = [];
+  const got = await src.aiThemes(heads, now);
+  const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
+  assert.ok(prompt.includes("좋으면 '호재', 나쁘면 '악재', 종목마다 다르거나 좋고 나쁜 면이 함께 있으면 '엇갈림'") && prompt.includes('"tone":"호재·악재·엇갈림 중 하나"'), '같은 호출에서 함께 고르게');
+  assert.equal(NET.calls.filter((u) => isGemini(u)).length, 1, 'AI 호출은 그대로 한 번');
+  assert.deepEqual(got.items.map((x) => [x.title, x.tone]), [['테슬라-스페이스X 합병 무산', 'neg'], ['LG에너지솔루션 생산시설 정상화', 'pos'], ['삼성전자·SK하이닉스 목표주가 하향', ''], ['삼성SDI 전고체 배터리 시제품 공개', '']],
+    'AI대로 · 낱말과 반대면 안 붙임 · AI가 안 줬고 낱말로도 모르면 없음');
+  assert.equal(JSON.parse(JSON.stringify(src.themeOut(got.items[0], heads))).tone, 'neg', 'themes.json에도');
+  // ③ 봇 — 묶을 때가 아닌 회차의 지난 큰 소식: 없던 호재·악재는 정리한 이름·요약 낱말로 채움(주가 움직임 요약은 비운 뒤) · AI가 정한 것(''·안 붙임 포함)은 그대로
+  const r = workspace(), t1 = T('2026-12-08T13:35:00+09:00');
+  writeData(r, 'themes.json', { at: t1 - 30 * MIN, model: 'm', items: [
+    { title: '삼성전자·SK하이닉스 목표주가 하향', summary: '', codes: ['005930'], refs: [] },
+    { title: 'LG에너지솔루션 생산시설 정상화', summary: '생산 재개 소식에 주가가 강세를 보였습니다', codes: ['373220'], refs: [] },
+    { title: '한화오션, 초대형 원유운반선 2척 수주', summary: '', tone: '', codes: ['042660'], refs: [] },
+    { title: '테슬라-스페이스X 합병 무산', summary: '', tone: 'neg', codes: ['TSLA'], refs: [] }] });
+  NET.calls = []; NET.bodies = [];
+  await pipeline(r, {}, t1, { refreshAll: false, themes: true });
+  assert.equal(NET.bodies.filter((b, i) => isGemini(NET.calls[i]) && b.includes("'큰 소식'")).length, 0, '묶을 때가 아님(30분 전)');
+  assert.deepEqual(read(r, 'themes.json').items.map((x) => [x.title, x.summary, x.tone]), [['삼성전자·SK하이닉스 목표주가 하향', '', 'neg'], ['LG에너지솔루션 생산시설 정상화', '', ''],
+    ['한화오션, 초대형 원유운반선 2척 수주', '', ''], ['테슬라-스페이스X 합병 무산', '', 'neg']], '낱말로 채움(요약의 강세는 주가 말이라 비운 뒤 — 호재 아님) · AI가 정한 것은 그대로');
+  // ④ 화면 — 소식 이름 앞에 카드 뉴스와 같은 칸 · 없거나 모르는 값이면 칸 없음
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const links = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const clock = appJs.slice(appJs.indexOf('function marketClock('), appJs.indexOf('\n', appJs.indexOf('const krHours = ')) + 1);
+  const block = appJs.slice(appJs.indexOf('const THEME_STALE_MS'), appJs.indexOf('function renderBoard('));
+  const ctx = { state: { data: { quotes: [{ code: '005930', name: '삼성전자' }], closed: {} } }, location: { href: 'https://example.com/' }, URL };
+  const g = vm.runInNewContext(`${top}\n${links}\n${clock}\n${block}; ({ themesHtml })`, ctx);
+  const it = (title, tn) => ({ title, summary: '', ...(tn === undefined ? {} : { tone: tn }), codes: ['005930'], refs: [{ t: title + ' 기사', link: 'https://news.example.com/x', src: '테스트', ms: t1 - 3600e3 }] });
+  const html = g.themesHtml({ at: t1 - 1800e3, items: [it('가 소식', 'pos'), it('나 소식', 'neg'), it('다 소식', 'mixed'), it('라 소식', ''), it('마 소식'), it('바 소식', 'constructor'), it('사 소식', '<b>x</b>')] }, t1);
+  const tag = (name) => { const m = html.match(new RegExp(`<div class="th-title">(?:<span class="tag (\\w+) th-tone"[^>]*>([^<]+)</span>)?${name}</div>`)); return m ? [m[1] || '', m[2] || ''] : null; };
+  assert.deepEqual(tag('가 소식'), ['pos', '호재'], html);
+  assert.deepEqual(tag('나 소식'), ['neg', '악재']);
+  assert.deepEqual(tag('다 소식'), ['neutral', '엇갈림'], '엇갈림은 회색(카드 뉴스 중립 칸)');
+  for (const k of ['라 소식', '마 소식', '바 소식', '사 소식']) assert.deepEqual(tag(k), ['', ''], k + ' — 없거나 모르는 값이면 칸 없음');
+  assert.ok(!html.includes('<b>x</b>'), '모르는 값은 그대로 쓰지 않음');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(css.includes('.th-title .th-tone { display: inline-block; margin: 0 6px 0 0; vertical-align: 1px; }'), '이름 앞 글줄 안에');
+  assert.ok(help.includes('소식 이름 앞의 <b>호재·악재·엇갈림</b>은 AI가 묶을 때 함께 판단한 것'), '도움말');
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

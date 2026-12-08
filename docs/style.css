@@ -363,6 +363,7 @@ input::placeholder { color: var(--muted); }
 .theme { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .theme:last-child { border-bottom: 0; padding-bottom: 0; }
 .th-title { font-size: 14px; font-weight: 700; }
+.th-title .th-tone { display: inline-block; margin: 0 6px 0 0; vertical-align: 1px; } /* 큰 소식 호재·악재(169차) — 카드 뉴스 칸(.tag)을 이름 앞 글줄 안에 */
 .th-sum { margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 .th-codes { margin-top: 4px; font-size: 12px; }
 .th-code { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer;

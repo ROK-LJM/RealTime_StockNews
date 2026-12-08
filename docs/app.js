@@ -1280,6 +1280,12 @@ function themeSinceLabel(since, now) {
   if (day(since) === day(now - 86400e3)) return `어제 ${hm}`;
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]}) ${hm}`;
 }
+// 큰 소식 호재·악재(169차 — 12/8 사용자 요청 '좋은 소식인지 나쁜 소식인지 모르겠다', 시안 A): 봇이 AI 판단으로 적은 tone(scripts/sources.mjs themeTone)을 소식 이름 앞에
+// 카드 뉴스와 같은 칸으로 — 호재 빨강·악재 파랑·엇갈림 회색. 없거나 모르는 값이면 안 붙임
+function themeToneTag(t) {
+  const [cls, lab] = t === 'pos' ? ['pos', '호재'] : t === 'neg' ? ['neg', '악재'] : t === 'mixed' ? ['neutral', '엇갈림'] : [];
+  return cls ? `<span class="tag ${cls} th-tone" title="AI가 기사 제목으로 판단 — 관련 내 종목에 좋은 소식이면 호재, 나쁜 소식이면 악재, 종목마다 다르거나 좋고 나쁜 면이 함께면 엇갈림">${lab}</span>` : '';
+}
 function themesHtml(th, now = Date.now()) {
   const since = themeSince(now, state.data?.closed?.KR || '');
   const list = th && Array.isArray(th.items) && Number.isFinite(th.at) && now - th.at < THEME_STALE_MS
@@ -1290,7 +1296,7 @@ function themesHtml(th, now = Date.now()) {
   if (!list.length) return '';
   const nameOf = (c) => ((state.data && state.data.quotes) || []).find((q) => q && q.code === c)?.name || c;
   const rows = list.map((x) => `<div class="theme">
-      <div class="th-title">${esc(x.title)}</div>
+      <div class="th-title">${themeToneTag(x.tone)}${esc(x.title)}</div>
       ${x.summary ? `<div class="th-sum">${esc(x.summary)}</div>` : ''}
       ${Array.isArray(x.codes) && x.codes.length ? `<div class="th-codes"><span class="muted">관련</span> ${x.codes.map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(nameOf(c))}</button>`).join('<span class="muted"> · </span>')}</div>` : ''}
       ${Array.isArray(x.refs) && x.refs.length ? `<ul class="th-refs">${x.refs.map((r) => `<li>${extLink(r.link, r.t)} <span class="muted">${esc(srcName(r.src))}${r.ms ? `${r.src ? ' · ' : ''}${esc(newsTime({ pubMs: r.ms }))}` : ''}</span></li>`).join('')}</ul>` : ''}

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
   aiNoCauseOf, noCauseLine, PROMO_RE,
@@ -551,7 +551,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       // 시각(at)은 그대로(화면 '16:00'·36시간 숨김 기준), 바뀐 때만 쓴다. 관련 종목엔 보이는 기사 제목에 나온 내 종목도 더함(94차 — 묶을 때와 같은 themeMentions)
       const prev = readJson('themes.json'), its = items.map(withEn);
       const named = (x) => { const codes = [...(Array.isArray(x.codes) ? x.codes : [])]; for (const r of Array.isArray(x.refs) ? x.refs : []) for (const it of its) if (!codes.includes(it.code) && themeMentions(r && r.t, it)) codes.push(it.code); return codes; };
-      const kept = prev && Array.isArray(prev.items) ? prev.items.map((x) => ({ ...x, ...themeClean(x.title, x.summary), codes: named(x) })).filter((x) => x.title) : null;
+      // 호재·악재(169차)가 없는 것(이 판 전에 묶은 큰 소식)은 정리한 이름·요약의 낱말 어조로 채운다(themeTone) — AI가 정한 것(''·안 붙임 포함)은 그대로
+      const kept = prev && Array.isArray(prev.items) ? prev.items.map((x) => { const c = themeClean(x.title, x.summary); return { ...x, ...c, tone: typeof x.tone === 'string' ? x.tone : themeTone(null, c.title, c.summary), codes: named(x) }; }).filter((x) => x.title) : null;
       if (kept && JSON.stringify(kept) !== JSON.stringify(prev.items)) write('themes.json', { ...prev, items: kept });
     }
   } catch (e) { console.error('  ✗ 큰 소식 실패 — themes.json 유지:', e.message); }

@@ -1594,7 +1594,7 @@ export const EN_ALIAS_KR = {
 export function themeMentions(title, item, keys = newsKeys(item)) {
   return isRelevantNews(title, item, keys) || (item?.market === 'KR' && !!EN_ALIAS_KR[item.code] && EN_ALIAS_KR[item.code].test(String(title ?? '')));
 }
-// AI가 사건별로 묶는다 — 기사가 3건 미만이면 부르지 않음. 반환 { items: [{ title, summary, refs: [기사 번호] }], model } 또는 null
+// AI가 사건별로 묶는다 — 기사가 3건 미만이면 부르지 않음. 반환 { items: [{ title, summary, tone, refs: [기사 번호] }], model } 또는 null
 // ahead: 시간 배분보다 앞당겨 쓸 수 있는 횟수(88차 — 아침 큰 소식만, 평소 0)
 // since: 기사 기간의 시작(147차 — 지난 국내 장 마감) — 주면 '그 뒤 새로 일어난 일을 묶고 지난 장을 되짚는 글은 빼라'고 알린다. 기사마다 시각도(날짜만이던 것)
 const hmKst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(11, 16);
@@ -1613,7 +1613,9 @@ export async function aiThemes(heads, now = Date.now(), ahead = 0, since = null)
     `주가 등락만 알리는 시세 기사·주가 전망·목표주가·종목 추천 글로만 된 것은 빼라. 큰 소식이 없으면 빈 목록. 여러 내 종목에 걸친 소식부터, 그다음 중요한 것 — 같은 무게면 새로 나온 것부터.\n` +
     // 사건만(93차) — 11/18 16:00 '두산에너빌리티 주가가 상승 전환했다'(그날 -5.12% 마감)·11/19 16:00 '삼성전자·SK하이닉스, AI 투자 우려 속 약세'(그때 +0.51%·+3.15%)
     `이름·요약은 사건을 써라 — 주가 등락·주가 수준(급등·급락·강세·약세·상승·하락·○만원선 회복 등)은 쓰지 말 것: 기사를 쓴 때의 주가는 지금과 다를 수 있고, 지금 주가는 화면에 따로 보인다. 주가가 움직였다는 것만 다룬 기사는 큰 소식이 아니다.\n` +
-    `반드시 이 JSON만 출력: {"items":[{"title":"큰 소식 이름(20자 내외, 예: '앤트로픽 상장 추진')","summary":"무슨 일이고 내 종목에 어떤 의미인지 한 문장(70자 내외, 기사에 있는 내용만)","refs":[기사 번호]}]}\n\n` +
+    // 호재·악재(169차) — 같은 호출에서 함께 고른다(비용 그대로) · 받은 뒤 이름·요약의 낱말 어조와 맞춰 본다(themeTone)
+    `tone은 그 소식이 관련 내 종목(고른 기사가 걸린 종목)에 좋은 소식인지 나쁜 소식인지다 — 좋으면 '호재', 나쁘면 '악재', 종목마다 다르거나 좋고 나쁜 면이 함께 있으면 '엇갈림'. 기사 제목에 드러난 것으로 판단하라.\n` +
+    `반드시 이 JSON만 출력: {"items":[{"title":"큰 소식 이름(20자 내외, 예: '앤트로픽 상장 추진')","summary":"무슨 일이고 내 종목에 어떤 의미인지 한 문장(70자 내외, 기사에 있는 내용만)","tone":"호재·악재·엇갈림 중 하나","refs":[기사 번호]}]}\n\n` +
     `기사 목록:\n${list}`;
   const r = await geminiJSON(prompt, { ahead });
   const got = r && r.json && Array.isArray(r.json.items) ? r.json.items : null;
@@ -1622,7 +1624,7 @@ export async function aiThemes(heads, now = Date.now(), ahead = 0, since = null)
   for (const x of got) {
     const refs = [...new Set((Array.isArray(x && x.refs) ? x.refs : []).map((n) => parseInt(n, 10)).filter((n) => n >= 1 && n <= heads.length))];
     const { title, summary } = themeClean(x && x.title, x && x.summary); // 주가 움직임 말은 떼거나 비움(93차)
-    if (title && refs.length && !inventedEvent(`${title} ${summary}`, prompt)) items.push({ title: title.slice(0, 40), summary: summary.slice(0, 160), refs }); // 입력에 없는 큰 사건(154차)은 버림
+    if (title && refs.length && !inventedEvent(`${title} ${summary}`, prompt)) items.push({ title: title.slice(0, 40), summary: summary.slice(0, 160), tone: themeTone(x && x.tone, title, summary), refs }); // 입력에 없는 큰 사건(154차)은 버림
     if (items.length >= THEME_MAX) break;
   }
   return { items, model: r.model };
@@ -1640,6 +1642,19 @@ export function themeClean(title, summary) {
   const s = String(summary ?? '').trim().replace(/[.。]+$/, '');
   return { title: t, summary: THEME_MOVE_RE.test(s) ? '' : s };
 }
+// 큰 소식 호재·악재(169차) — 12/8 사용자 요청 '큰 소식 보면 이게 좋은 소식인지 나쁜 소식인지를 모르겠다'(시안 A를 고름 — 소식 이름 앞에 카드 뉴스와 같은 칸).
+// AI가 묶을 때 같은 호출에서 함께 고른다(비용 그대로): 관련 내 종목에 좋은 소식이면 '호재', 나쁜 소식이면 '악재', 종목마다 다르거나 좋고 나쁜 면이 함께면 '엇갈림'.
+// 그날 큰 소식 4건('테슬라-스페이스X 합병 무산'·'LG에너지솔루션 생산시설 정상화'·'엔비디아, 슈퍼 마이크로 컴퓨터 일부 거래 중단'·'삼성전자·SK하이닉스 목표주가 하향') 중
+// 셋은 요약이 비어(주가 움직임 말이라 뗌 — 93차) 이름만으론 좋고 나쁨을 알기 어려웠다. 기사 제목 다수결은 안 쓴다 — '목표주가 하향' 소식의 기사 셋이 '…조금만 더 참고
+// 버티시길'·'…담았다'·'…수주 확대 호재'라 호재로 셌다. 이름·요약의 낱말 어조(tagSentiment — 카드 뉴스 칸과 같은 규칙)가 AI와 반대면 붙이지 않는다(틀린 칸보다
+// 없는 편이 낫다 — '목표주가 하향'인데 호재 등). AI가 안 줬거나 다른 말이면(이 판 전에 묶은 큰 소식 포함) 이름·요약의 낱말 어조로만 — 중립이면 없음.
+// 반환 'pos'·'neg'·'mixed'·''(없음 — themes.json에 그대로 적어 다음 회차에 낱말로 다시 채우지 않게)
+export function themeTone(ai, title, summary) {
+  const k = String(ai ?? '').trim(), a = k === '호재' ? 'pos' : k === '악재' ? 'neg' : k === '엇갈림' ? 'mixed' : '';
+  const r = tagSentiment(`${title ?? ''} ${summary ?? ''}`).tone;
+  if (!a) return r === 'neutral' ? '' : r;
+  return (a === 'pos' && r === 'neg') || (a === 'neg' && r === 'pos') ? '' : a;
+}
 // 고른 기사 번호 → 관련 종목(그 기사들이 걸린 종목, 처음 나온 순)·기사 3건(최신순) — 관련 종목마다 그 종목에 걸린 가장 새 기사를 먼저 고르고 남은 자리는 새 기사순
 // (89차 — 11/19 아침 '아마존, 앤트로픽 투자 가치 부각'의 관련 종목에 삼성전기가 있는데 기사 3건이 모두 아마존 영어 기사라 왜 걸렸는지 안 보였다)
 export function themeOut(x, heads) {
@@ -1649,7 +1664,7 @@ export function themeOut(x, heads) {
   for (const c of codes) if (pick.length < 3 && !pick.some((h) => h.codes.includes(c))) pick.push(byNew.find((h) => h.codes.includes(c)));
   for (const h of byNew) if (pick.length < 3 && !pick.includes(h)) pick.push(h);
   const refs = pick.sort((a, b) => b.ms - a.ms).map((h) => ({ t: h.t, link: h.link, src: h.src, ms: h.ms }));
-  return { title: x.title, summary: x.summary, codes, refs };
+  return { title: x.title, summary: x.summary, tone: x.tone, codes, refs };
 }
 
 // ---------- 애프터마켓 이유(85차, 화면 '왜 움직였나'의 애프터 줄·카드 시간외 줄 아래) ----------
