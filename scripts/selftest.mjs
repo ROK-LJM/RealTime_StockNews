@@ -8235,6 +8235,43 @@ await test("시상·ESG 평가·상생경영 홍보(167차 — 12/8 대덕전자
     'Microsoft stock price today: MSFT tests $478.29 support', 'Nvidia (NVDA) stock chart flashes buy signal as AI demand holds', 'Plug Power (PLUG) stock price today slips 4% as cash burn worries return'])
     assert.equal(src.QUOTE_PAGE_RE.test(t), false, '기사: ' + t);
 });
+await test("이유(168차): 내린 날엔 연구 성과 홍보('…규명'·'기전 확인'·'가능성 제시·열었다'·'연구 성과'·'세계 최초'·'시각화'·'국제학술지 게재'·맨 앞 '회사·OO대,'·'OO대와 연구')도 이유로 안 씀(봇·화면 같음 — 12/8 LG생활건강 -2.01%) · '진상·원인 규명'·'반등 가능성'·'회복 확인'·대학이 아닌 '…대'는 그대로", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const PR_RE = (\/.+\/);/)[1], srcJs.match(/const PR_RE = (\/.+\/);/)[1], '화면 = 봇 PR_RE');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const day = '20261208', at = T('2026-12-08T11:20:00+09:00');
+  const it = (title) => ({ title, pubMs: at, sentiment: src.tagSentiment(title) });
+  const both = (list, pct) => {
+    const a = src.pickReasonNews(list, pct, day, kst, ['LG생활건강']), b = f.pickReasonNews(list, pct, day, kst, ['LG생활건강']);
+    assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음: ' + list.map((x) => x.title).join(' / '));
+    return a?.title ?? null;
+  };
+  // 실제 제목 — 12/8 LG생활건강 뉴스 8건(모두 한양대 공동 연구 보도자료)과 10/20~12/7 연구·'세계 최초' 홍보
+  const REAL = ['LG생활건강, 유산균 엑소좀의 피부 세포 회복 기전 확인…역노화 가능성 제시', 'LG생활건강, 유산균 엑소좀으로 피부세포 회복 규명', 'LG생활건강·한양대, 자외선에 손상된 피부 세포의 구조 회복 확인',
+    'LG생활건강·한양대, 유산균 유래 엑소좀으로 ‘노화 세포 회복 과정’ 규명', 'LG생활건강, 유산균 엑소좀 활용 피부 세포 구조 회복 과정 세계 최초 시각화', 'LG생활건강, 유산균으로 손상된 피부 세포 회복 가능성 열었다',
+    "LG생활건강, '엑소좀' 활용해 자외선 노출 피부 회복 과정 규명", 'LG생활건강, 피부 세포 노화 연구 성과..한양대와 회복 과정 규명', 'LG생활건강, 유산균 엑소좀 활용한 피부 세포 회복 원리 규명…국제학술지 게재',
+    'LG생활건강·한양대, 유산균 유래 엑소좀으로 피부 세포 회복 가능성 확인', 'HD건설기계, 수소엔진 ‘EURO 6’ 기준 통과 ‘세계 최초’… 내년 초 ‘양산’', "한화오션 건조 세계 최초 '돛' 단 LNG선 상업운항 돌입",
+    'LG전자, 세계 최초 IPMX 내장 사이니지 공개'];
+  // 홍보 말 하나씩만 든 꼴(실제 제목을 줄인 것 · 맨 끝 둘은 맨 앞 '회사·OO대,'와 'OO대와 연구')
+  const ONE = ['LG생활건강, 유산균 엑소좀의 피부 세포 회복 기전 확인', 'LG생활건강, 유산균 엑소좀으로 역노화 가능성 제시', 'LG생활건강, 피부 세포 노화 연구 성과 발표',
+    'LG생활건강, 피부 세포 구조 회복 과정 첫 시각화', 'LG생활건강, 피부 세포 회복 원리 국제학술지 게재', 'LG전자, 美 밴더빌트대와 연구협력'];
+  const CAUSE = 'LG생활건강, 중국 면세 채널 매출 감소';
+  for (const t of [...REAL, ...ONE]) {
+    assert.equal(src.tagSentiment(t).tone, 'neutral', '방향 말 없는 연구 홍보: ' + t);
+    assert.equal(both([it(t)], -2.01), null, '내린 날엔 이유 아님: ' + t);
+    assert.equal(both([it(t)], 2.01), t, '오른 날은 그대로: ' + t);
+    assert.equal(both([it(t), it(CAUSE)], -2.01), CAUSE, '다른 기사가 있으면 그것: ' + t);
+  }
+  // 그대로 — 조사('진상·원인 규명')·전망('반등 가능성')·분석('수익성 회복 확인 필요')·대학이 아닌 '…대'(세대·현대) · 실제 제목 둘(체코 원전 '진상 규명'은 '논란'이 붙어 145차부터 그대로)
+  for (const t of ['한수원 진상 규명 청문회 열려', '한화오션, 화재 원인 규명 착수', '삼성전자 반등 가능성 주목', '교보證 “한화솔루션, 3분기 실적 쇼크…태양광 수익성 회복 확인 필요”',
+    '신세대·구세대, 반도체 업황 점검', '기아·현대, 美 관세 대응 점검', '삼성전자, 신세대와 연구 문화 점검', '체코 원전 시공사 교체 논란에 ’현대건설 유력설’ 급부상…국회 청문회서 한수원 진상 규명'])
+    assert.equal(both([it(t)], -2.01), t, '이유 후보 그대로: ' + t);
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
