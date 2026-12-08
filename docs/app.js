@@ -749,8 +749,18 @@ const prNews = (t) => PR_RE.test(t) && !PR_STOP_RE.test(t);
 const LABOR_RE = /이주\s?노동자|외국인\s?노동자|하청\s?(?:노조|노동자|지회)|농성|단식\s?투쟁|표적\s?해고|부당\s?해고|해고\s?(?:논란|중단|철회|통보)|노동권|인권\s?단체|노조\s?(?:반발|대의원|지회장)|임단협|임금\s?협상|단체\s?교섭|원청\s?교섭|기본급|노사\s?(?:갈등|대치|협상|협의|교섭)|^(?=.*(?:노사|노조|임단협)).*(?:잠정\s?합의|찬반\s?투표)/;
 const LABOR_KEEP_RE = /파업|쟁의|생산\s?(?:차질|중단)|가동\s?(?:중단|멈)|조업\s?중단|작업\s?중지|라인\s?(?:중단|멈)|특근\s?거부|투자|수주|실적|준공|목표\s?주?가|리포트|인수|합병|자사주|자기주식/;
 const laborNews = (t) => LABOR_RE.test(t) && !LABOR_KEEP_RE.test(t);
-// '반등 열쇠·조건·가능성·기대·여부·시도·신호·불씨…'의 반등은 전망 말이라 오름 말로 세지 않는다(135차, 봇과 같음)
-const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
+// 거래소 시장경보 안내(173차, 봇과 같음 — 12/8 안랩 +3.22%의 이유가 '안랩, 투자경고종목 주가 추가 상승시 매매거래정지 예고'였다) — 오르내림 말이 없으면 오른 날 이유 아님 ·
+// 내린 날엔 매매가 막히는 투자경고·투자위험 종목 지정과 단기과열 지정만 그대로(투자주의·소수계좌·지정 예고·매매거래정지 예고는 아님) · 지정 해제는 아님
+const MKT_ALERT_RE = /투자\s?(?:주의|경고|위험)\s?(?:종목|지정|공시)|소수\s?계좌|단기\s?과열\s?(?:종목|지정)|거래\s?정지\s?예고/;
+const ALERT_LIFT_RE = /해제/;
+const ALERT_HARD_RE = /투자\s?(?:경고|위험)|단기\s?과열/;
+const mktAlert = (t) => MKT_ALERT_RE.test(t) && !ALERT_LIFT_RE.test(t);
+const alertDownOk = (t) => ALERT_HARD_RE.test(t) && !/예고/.test(t); // 내린 날 그대로 두는 안내
+// 공매도 과열종목 지정·공매도 금지는 주가가 내린 뒤 나오는 안내라 내린 날 이유 아님(173차, 봇과 같음) · '…해제·종료·재개'는 아님
+const SHORT_ALERT_RE = /공매도\s?(?:과열|금지)/;
+const shortAlert = (t) => SHORT_ALERT_RE.test(t) && !/해제|종료|재개/.test(t);
+// '반등 열쇠·조건·가능성·기대·여부·시도·신호·불씨…'의 반등은 전망 말이라 오름 말로 세지 않는다(135차, 봇과 같음) · '반등 전망·여지·여력·시나리오'도(173차)
+const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
 // '…2.80% 조정'·'조정세'·'조정 국면'도 내림 말('목표가 상향 조정'처럼 방향이 붙은 조정은 아님) · '밀렸다'도(170차 — '안 밀렸다'는 아님, scripts/sources.mjs와 같음)
 const DOWN_RE = /하락|(?<!(?:원화|달러|엔화|유로)\s?)약세|급락|↓|내림|내려|내린|내렸|떨어|폭락|하한가|신저가|주춤|추락|증발|반토막|휘청|무너|붕괴|곤두박질|주저앉|미끄러|뒷걸음|고꾸라|털썩|빠졌|밀려(?!들)|밀린|(?<!안\s?)밀렸|[\d.]+%\s*조정|조정\s*(?:국면|장세|세|받)/;
 // 'ㆍ'·'・'도 가운뎃점으로 세고, 꼭지 뒤에 이름만 늘어놓은 모음('[유통가 오늘] 코웨이ㆍ이랜드이츠ㆍLG생활건강')도 나열(127차 — 11/30 LG생활건강 -5.94%의 이유가 이 제목이었다)
@@ -759,23 +769,29 @@ const roundupTitle = (t) => ((t.match(/[,，]/g) || []).length >= 3 && /등\s*$/
 // 오름 — 그 말 속 '상승·하락'은 세지 않는다(12/7 '[마켓 프리뷰] 코스피 상승세 7거래일 만에 제동…AI 우려 재부각'이 오름 말로 읽혀 내린 날 '분석 뒤 새 기사'에서 반대 방향으로 빠짐)
 const FLIP_DOWN_RE = /(?:상승|급등|오름)(?:분|폭)\s?(?:을\s?|도\s?)?(?:모두\s?|다\s?)?반납|(?:상승세|오름세|상승\s?랠리|랠리|상승\s?행진|연승)\s?(?:[가에를는]\s?)?(?:[^\s…·,]+\s){0,2}['‘’"“”]?(?:제동|멈춰|멈췄|멈춤|멈춘|꺾여|꺾였|꺾인|꺾이|주춤|마침표|끝나|끝났|끊겨|끊겼|끊긴)|반등\s?(?:에\s?)?(?:실패|무산)/g;
 const FLIP_UP_RE = /(?:하락|급락|낙)(?:분|폭)\s?(?:을\s?|도\s?)?(?:모두\s?|다\s?)?(?:만회|회복)|(?:하락세|내림세|하락\s?행진|연패)\s?(?:[가에를는]\s?)?(?:[^\s…·,]+\s){0,2}['‘’"“”]?(?:제동|멈춰|멈췄|멈춤|멈춘|꺾여|꺾였|꺾인|꺾이|마침표|끝나|끝났|끊겨|끊겼|끊긴|진정|탈출)/g;
-const titleDir = (t) => { const s = String(t), r = s.replace(FLIP_DOWN_RE, ' ').replace(FLIP_UP_RE, ' '); return (s.search(FLIP_UP_RE) >= 0 || UP_RE.test(r) ? 1 : 0) - (s.search(FLIP_DOWN_RE) >= 0 || DOWN_RE.test(r) ? 1 : 0); }; // 1 오름 말만 · -1 내림 말만 · 0 둘 다·없음(뒤집는 말 먼저 — 155차)
+// 조건 말 — '상승 시·하락할 경우·급등하면·떨어지면·올라야 본전·상승 제한적'의 오르내림은 가정이라 세지 않는다(173차, 봇과 같음 — 제목 전체에서 찾아 같은 길이의
+// 빈칸으로 지운 뒤 이름 뒤 10자를 봄)
+const COND_MOVE_RE = /(?:상승|하락|급등|급락|반등|폭등|폭락)\s?(?:시(?:에는|엔|에)?(?![가-힣])|할\s?(?:경우|시(?![가-힣]))|하면(?![가-힣])|한다면(?![가-힣]))|(?:떨어지|올라가|내려가)면(?![가-힣])|(?:떨어질|올라갈|내려갈)\s?경우|(?:올라가|내려가|올라|내려|떨어져|밀려|(?:상승|하락|반등|급등|급락|폭등|폭락)해)야|(?:상승|하락)\s?(?:이\s?|은\s?|도\s?)?제한/g;
+const dirRaw = (s) => { const r = s.replace(FLIP_DOWN_RE, ' ').replace(FLIP_UP_RE, ' '); return (s.search(FLIP_UP_RE) >= 0 || UP_RE.test(r) ? 1 : 0) - (s.search(FLIP_DOWN_RE) >= 0 || DOWN_RE.test(r) ? 1 : 0); }; // 1 오름 말만 · -1 내림 말만 · 0 둘 다·없음(뒤집는 말 먼저 — 155차)
+const condOff = (t) => String(t).replace(COND_MOVE_RE, (m) => ' '.repeat(m.length)); // 조건 말을 같은 길이의 빈칸으로(자리 그대로 — 173차)
+const titleDir = (t) => dirRaw(condOff(t));
 // 이름 뒤 10자 — 그 안에서 시작한 뒤집는 말은 끝까지 본다(155차, 봇과 같음)
 const segAfter = (t, at) => { const w = t.slice(at, at + 40); let end = 10; for (const re of [FLIP_DOWN_RE, FLIP_UP_RE]) for (const m of w.matchAll(re)) if (m.index < 10) end = Math.max(end, m.index + m[0].length); return w.slice(0, end); };
 // 그 종목의 방향 — 한 제목에 여러 종목이면('[특징주] 삼성전자 '상승' SK하이닉스 1%대 '하락'') 종목 이름 바로 뒤 10자 안의
 // 오름·내림 말로, 없으면 제목 전체로 판단
 function nameDir(t, names) {
+  const u = condOff(t); // 조건 말을 지운 제목(173차, 봇과 같음)
   for (const n of names || []) {
     const i = n ? t.indexOf(n) : -1;
     if (i < 0) continue;
-    const seg = segAfter(t, i + n.length); // 그 안에서 시작한 뒤집는 말은 끝까지(155차)
-    const d = titleDir(seg);
+    const seg = segAfter(u, i + n.length); // 그 안에서 시작한 뒤집는 말은 끝까지(155차)
+    const d = dirRaw(seg);
     if (d) return d;
     // 10자 안에 없으면 그 이름이 든 절(…·...·쉼표·쌍반점까지)에서 — 'A·B·C 휘청...D·E는 상승'의 A는 내림(36차)
-    const rest = t.slice(i + n.length), cut = rest.search(/\.\.\.|…|,|;/);
-    if (cut > 0) { const c = titleDir(rest.slice(0, cut)); if (c) return c; }
+    const rest = u.slice(i + n.length), cut = rest.search(/\.\.\.|…|,|;/);
+    if (cut > 0) { const c = dirRaw(rest.slice(0, cut)); if (c) return c; }
   }
-  return titleDir(t);
+  return dirRaw(u);
 }
 // 증권사 리포트 요약('[리포트 브리핑]심텍, … 목표가 180,000원 - 교보증권') — 목표가와 함께 나와 대개 좋은 쪽이라 나쁜 말이 없으면 오름으로 본다
 const REPORT_RE = /^\[리포트\s?브리핑\]|목표가\s*[\d,]+\s*원/;
@@ -796,12 +812,13 @@ const REPORT_RE = /^\[리포트\s?브리핑\]|목표가\s*[\d,]+\s*원/;
 // 날짜로 시작하는 자동 수급 기사('07일, 기관 코스닥에서 …')·주간 수급 꼭지('[주간 코스닥 기관] …')도 같은 등급(163차, 봇과 같음)
 // 물음표 뒤에 꼭지·출처 꼬리가 붙은 제목('…지금이 기회?[종목e슈]'·'Will Nvidia Come Unglued? (NVDA)')도 같은 등급(164차, 봇과 같음)
 // 투자 손익담 꼭지 '[내가샀다]'도 칼럼 꼭지라 같은 등급(166차, 봇과 같음)
-const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분석|횡보|무슨\s?일|주가\s?전망|봤더니|[‘'"]이것[’'"]|[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|[?？]\s*(?:[\[(（][^\])）]{1,30}[\])）]\s*)?$|^\[[^\]]*[①-⑳][^\]]*\]|\[[^\]]*(?:이\s?종목|[eE]종목|추천|전망|리포트|고수|탐구|풍향계|돋보기|줌인|종목\s?분석|종목\s?진단)[^\]]*\]|\b[Ss]tock\s+[Ff]orecasts?\b|\b[Pp]rice\s+[Pp]redictions?\b|\b[Pp]rice\s+[Ff]orecasts?\b|\b[Tt]rending\s+[Ss]tock\b|\[(?:장중)?수급포착\]|\[MK시그널\]|\[공매도[^\]]*\]|^\[(?:거래소|유가증권|코스피|코스닥)\s?(?:외국인|기관|개인)[^\]]*\]|\d{1,2}월\s*(?:\d\s*주차|첫째\s?주|둘째\s?주|셋째\s?주|넷째\s?주|다섯째\s?주)|최근\s*\d+\s*거래일|\d+\s*거래일\s*연속|[‘'"]이\s?(?:주식|종목)[’'"]|대응\s?전략|^[\d.]+%\s*(?:상승|하락)한\s[^,]+,\s|(?:점검|짚은|짚어본|살펴본)한?\s[^,]+,\s*[\d.]+%\s*(?:상승|하락)$|\s[\d.]+%\s*(?:상승|하락)…\s*[^…]+(?:변수|관건|주목)$|에\s*시선(?:…|$)|\(Rating\s(?:Upgrade|Downgrade)\)|^[^:]{2,50}:\s.+\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN):[A-Z.]+\)$|^[^:]{2,40}:\s*(?:Strong\s)?(?:Buy|Sell|Hold)\b|\bLooks?\s(?:Fully|Fairly|Over|Under)\s?(?:Priced|Valued)\b|\b(?:May\sBe|Looks)\s(?:Undervalued|Overvalued)\b|^Prediction:|\s-\s*Here'?s\sWhy$|저평가론|고평가론|\[산업\s?오늘\]|(?<![-–]\s?)(?![어아])[가-힣]나\s*$|(?:노려라|눈여겨\s?(?:봐라|보라)|주목을)\s*$|\[[^\]]*(?:지수선물|주식선물)[^\]]*\]|(?:이유|까닭|배경|비결|원인)(?:는|은)?\s*['"’”]?\s*$|\[[^\]]*[?？][^\]]*\]|What\s+Investors\s+Missed|Answer\s+(?:Might|May|Could|Will)\s+Surprise|My\s+Honest\s+(?:Take|Answer)|^SA\s+Asks:|\s--\s.*\bGF\s+(?:Score|Value)\b|^Got\s+\$[\d,.]+\s*[KkMm]?\?|^\d{1,2}일,\s?(?:외국인|외인|기관|개인)|\[주[간가]\s?(?:코스닥|코스피|거래소|유가증권)?\s?(?:외국인|외인|기관|개인|순매수|순매도)|\[내가\s?샀다\]/;
+// '떨어질 수도·하락할 수 있다·추락 가능'처럼 그럴 수 있다는 말뿐인 전망 글도 같은 등급(173차, 봇과 같음)
+const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분석|횡보|무슨\s?일|주가\s?전망|봤더니|[‘'"]이것[’'"]|[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|[?？]\s*(?:[\[(（][^\])）]{1,30}[\])）]\s*)?$|^\[[^\]]*[①-⑳][^\]]*\]|\[[^\]]*(?:이\s?종목|[eE]종목|추천|전망|리포트|고수|탐구|풍향계|돋보기|줌인|종목\s?분석|종목\s?진단)[^\]]*\]|\b[Ss]tock\s+[Ff]orecasts?\b|\b[Pp]rice\s+[Pp]redictions?\b|\b[Pp]rice\s+[Ff]orecasts?\b|\b[Tt]rending\s+[Ss]tock\b|\[(?:장중)?수급포착\]|\[MK시그널\]|\[공매도[^\]]*\]|^\[(?:거래소|유가증권|코스피|코스닥)\s?(?:외국인|기관|개인)[^\]]*\]|\d{1,2}월\s*(?:\d\s*주차|첫째\s?주|둘째\s?주|셋째\s?주|넷째\s?주|다섯째\s?주)|최근\s*\d+\s*거래일|\d+\s*거래일\s*연속|[‘'"]이\s?(?:주식|종목)[’'"]|대응\s?전략|^[\d.]+%\s*(?:상승|하락)한\s[^,]+,\s|(?:점검|짚은|짚어본|살펴본)한?\s[^,]+,\s*[\d.]+%\s*(?:상승|하락)$|\s[\d.]+%\s*(?:상승|하락)…\s*[^…]+(?:변수|관건|주목)$|에\s*시선(?:…|$)|\(Rating\s(?:Upgrade|Downgrade)\)|^[^:]{2,50}:\s.+\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN):[A-Z.]+\)$|^[^:]{2,40}:\s*(?:Strong\s)?(?:Buy|Sell|Hold)\b|\bLooks?\s(?:Fully|Fairly|Over|Under)\s?(?:Priced|Valued)\b|\b(?:May\sBe|Looks)\s(?:Undervalued|Overvalued)\b|^Prediction:|\s-\s*Here'?s\sWhy$|저평가론|고평가론|\[산업\s?오늘\]|(?<![-–]\s?)(?![어아])[가-힣]나\s*$|(?:노려라|눈여겨\s?(?:봐라|보라)|주목을)\s*$|\[[^\]]*(?:지수선물|주식선물)[^\]]*\]|(?:이유|까닭|배경|비결|원인)(?:는|은)?\s*['"’”]?\s*$|\[[^\]]*[?？][^\]]*\]|What\s+Investors\s+Missed|Answer\s+(?:Might|May|Could|Will)\s+Surprise|My\s+Honest\s+(?:Take|Answer)|^SA\s+Asks:|\s--\s.*\bGF\s+(?:Score|Value)\b|^Got\s+\$[\d,.]+\s*[KkMm]?\?|^\d{1,2}일,\s?(?:외국인|외인|기관|개인)|\[주[간가]\s?(?:코스닥|코스피|거래소|유가증권)?\s?(?:외국인|외인|기관|개인|순매수|순매도)|\[내가\s?샀다\]|(?:떨어질|내려갈|올라갈|(?:상승|하락|반등|급등|급락|폭등|폭락|추락)할)\s?수\s?(?:도|있)|(?:상승|하락|급등|급락|폭등|폭락|추락)\s?가능/;
 // 물음표 없이 '…이유는·까닭은·배경은·비결은'으로 끝나는 제목도 같은 등급(136차, 봇과 같음)
 // 개별 주식선물 시황 꼭지('[코스피 지수선물 옵션] …')도 같은 등급(132차, 봇과 같음) // 끝 '…노려라·…눈여겨 봐라·…주목을' 종목 추천 꼭지(127차 — 11/30 대덕전자 +9.74%의 이유가 11/29 '…삼성전기·대덕전자 눈여겨 봐라')
 // 오르내림 말 없는 '반등 기대·가능성·열쇠…' 전망 글도 같은 등급 · 내린 날엔 이유 아님(172차, 봇과 같음 — 12/4 심텍 -9.64%의 이유가 '다시 주목받는 부품주…삼성전기·대덕전자·심텍 '반등 기대'')
-const OUTLOOK_RE = /반등\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까)/;
-const outlookNews = (t) => OUTLOOK_RE.test(t) && titleDir(t) === 0;
+const OUTLOOK_RE = /반등\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오)/;
+const outlookNews = (t) => (OUTLOOK_RE.test(t) || String(t).search(COND_MOVE_RE) >= 0) && titleDir(t) === 0; // 오르내림 말이 조건 말뿐인 제목도(173차, 봇과 같음)
 const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c) || outlookNews(c); };
 // '소식에도'·'불구'처럼 거스르는 말이 있으면 호재·악재 낱말로 방향을 짐작하지 않는다
 const CONTRA_RE = /에도[\s,.…'"‘’“”]|에도$|불구|무색/;
@@ -845,7 +862,7 @@ function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
-  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && (prNews(it.title) || outlookNews(it.title)))
+  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && (prNews(it.title) || outlookNews(it.title))) && !(nameDir(it.title, names) === 0 && mktAlert(it.title) && (s > 0 || !alertDownOk(it.title))) && !(s < 0 && nameDir(it.title, names) === 0 && shortAlert(it.title))
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         || (weakTitle(it.title) && !REPORT_RE.test(it.title)))) // 지난 날의 약한 글도 오늘 이유 아님 — 증권사 리포트 요약은 그대로(138차, 봇과 같음)
       && !(day && Number.isFinite(it.pubMs) && ymd(it.pubMs) < prevWeekdayYmd(day)) // 앞 평일보다 오래된 기사는 오늘 이유 아님(146차, 봇과 같음)
