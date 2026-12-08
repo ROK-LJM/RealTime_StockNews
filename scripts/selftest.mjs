@@ -8586,9 +8586,8 @@ await test("호재·악재 낱말 보강·시세 페이지 더함(174차, 봇 �
     '가나 원가 뚝', '가나 대기시간 ‘뚝’', '가나 연체율 0.3%p 뚝'])
     assert.deepEqual(tk(t), ['neutral', ''], "'뚝' 아님: " + t);
   assert.ok(!S("털 만큼 털었나…삼전닉스 공매도 비중 '뚝'").keywords.includes('뚝'), '공매도 비중 뚝 — 뚝은 안 셈');
-  // 섞인 제목은 1:1 — 예전엔 좋은 낱말만 보고 호재
-  for (const t of ["수주 풍년에도…HD한국조선해양, 목표주가 '뚝'", "삼성전자 '107조 잭팟'에도 주가는 뚝…코스피 6000선 내줬다", '“투자 늘고 잉여현금흐름은 13% 뚝…SK텔레콤, ‘피지컬 AI 요금제’로 돌파구 찾을까”'])
-    assert.equal(S(t).tone, 'neutral', '좋은 낱말과 뚝 1:1: ' + t);
+  // 섞인 제목은 1:1 — 예전엔 좋은 낱말만 보고 호재('수주 풍년에도…목표주가 '뚝''·''107조 잭팟'에도 주가는 뚝'은 175차부터 양보 꼴을 지워 악재 — 175차 묶음)
+  assert.equal(S('“투자 늘고 잉여현금흐름은 13% 뚝…SK텔레콤, ‘피지컬 AI 요금제’로 돌파구 찾을까”').tone, 'neutral', '좋은 낱말과 뚝 1:1');
   // ② '급등락'·'성장통'
   for (const t of ['11월 4주차 한미반도체 주가 급등락 속 16만원대 마감', '삼성전자·SK하이닉스 주가 왜 급등락하나…AI 반도체 호황 속 5가지 변수', '“‘매출 3조의 역설’ 디바이스 꺾이고 재고 4550억…에이피알, 성장통인가 한계인가”'])
     assert.deepEqual(tk(t), ['neutral', ''], "급등락·성장통은 오름·성장 말 아님: " + t);
@@ -8600,7 +8599,7 @@ await test("호재·악재 낱말 보강·시세 페이지 더함(174차, 봇 �
     'Tesla (TSLA) Chairman Says SpaceX Merger Talks Continue Without a Deal', 'What analysts are saying about Tesla with the SpaceX merger off (TSLA:NASDAQ)', 'SpaceX Stock $132: Tesla Merger Talks End Before Lock-Up',
     'Cathie Wood Sold Tesla and Bought SpaceX Days Before Their Merger Talks Ended', 'Deal Falls Through for Gana', 'Gana Deal Terminated', 'Gana Deal Canceled', 'Gana Deal Fizzles'])
     assert.equal(S(t).tone, 'neg', '거래 무산: ' + t);
-  // 앞 80자 안에 despite면 무산 말을 세지 않음 — 'deal'도 호재로 안 셈 · 무산 꼴이 아닌 'deal'은 그대로 호재
+  // despite 쪽의 무산 말은 세지 않음(175차부터 양보 꼴로 지움) — 'deal'도 호재로 안 셈 · 무산 꼴이 아닌 'deal'은 그대로 호재
   assert.deepEqual(tk('TSLA Stock Outlook: Uptrend Holds Despite Tesla-SpaceX Merger Collapse as Investors Refocus on Robotaxi'), ['neutral', ''], 'despite 뒤 무산 — 안 셈');
   assert.deepEqual(tk('Tesla Rises Despite No Deal With SpaceX'), ['pos', 'rises'], "despite 뒤 'No Deal' — deal도 안 셈");
   assert.deepEqual(tk('Tesla Stock Ended Higher After SpaceX Deal'), ['pos', 'deal'], "'Ended … Deal'은 무산 아님");
@@ -8646,6 +8645,59 @@ await test("호재·악재 낱말 보강·시세 페이지 더함(174차, 봇 �
     'Does Apple Pay a Dividend? What Investors Should Know', 'Tesla Stock Price Forecast: Analysts See Upside', 'Apple stock price, news and forecast after earnings beat',
     'Tesla Stock Price Today | Shares Slide After Delivery Miss', 'Tesla Stock Price Today | NASDAQ: TSLA Live Updates as Shares Slide', 'Gana Raises Funding, Investors Cheer'])
     assert.equal(src.QUOTE_PAGE_RE.test(t), false, '기사: ' + t);
+});
+await test("양보 꼴은 그 뒤가 그날 일(175차, 봇 — '삼성전자 '107조 잭팟'에도 주가는 뚝'·'수주 풍년에도…목표주가 '뚝''이 1:1 중립, 'HD현대일렉트릭, 수주잔고 확대에도 6.98% 약세'·'Apple Stock Drops Despite Fiscal Q4 Earnings Beat'가 중립·호재였다): '…에도(불구하고)'·받침 ㅆ 뒤 '지만'·despite·in spite of·even as·even though·although 쪽 낱말은 안 셈 · 앞 구분자(…·,·|·?·!·]·'...'·'···')부터 30자, 가운뎃점 하나는 넘어감 · 때 '에도'·목표가 바꿈(뒤따르는 말에 오르내림 없을 때)·'A는 …지만 B는'은 그대로 · '괴리 확대'는 호재 아님", async () => {
+  const S = (t) => src.tagSentiment(t);
+  const tk = (t) => [S(t).tone, S(t).keywords.join(',')];
+  // ① 실제 제목(174차까지 중립·반대)
+  for (const [t, want] of [["삼성전자 '107조 잭팟'에도 주가는 뚝…코스피 6000선 내줬다", ['neg', '뚝']], ["수주 풍년에도…HD한국조선해양, 목표주가 '뚝'", ['neg', '뚝']],
+    ['HD현대일렉트릭, 수주잔고 확대에도 6.98% 약세', ['neg', '약세']], ['[특징주] 엔비디아가 공식 파트너로 낙점…삼성전기, 코스피 약세에도 3% ↑', ['pos', '↑']],
+    ['삼성전자 주가 급락했지만…내년 영업익 555조원 ‘잭팟’ 전망', ['pos', '잭팟']], ['엔비디아 호재 터졌지만 주가 하락…삼성전기 전망은?', ['neg', '하락']],
+    ['[공시 Pick] 삼성전자 주가 왜…30조원 배당·역대급 실적에도 하락 전환', ['neg', '하락']], ['삼성E&A 10%대 급락…호실적·대규모 자사주 취득에도 변동성 확대', ['neg', '급락']],
+    ['[뉴욕증시 마감시황] 필라델피아 반도체지수 3.4% 급락에도…SK하이닉스는 버텨냈다', ['neutral', '']], ['SK하이닉스, 주가 반토막 났지만…“HBM 가치만으로 시총 설명 가능”', ['neutral', '']],
+    ['가나, 실적 부진에도 불구하고 주가 상승', ['pos', '상승']], ['가나, 실적 부진에도불구하고 주가 상승', ['pos', '상승']]])
+    assert.deepEqual(tk(t), want, '양보 꼴: ' + t);
+  // ② 영어 — despite·in spite of·even as·even though·although부터 다음 구분자(, ; : — –)까지
+  for (const [t, want] of [['Apple Stock Drops Despite Fiscal Q4 Earnings Beat', ['neg', 'drops']], ['Nvidia (NVDA) Shares Rise Despite Baird Downgrade and Morgan Stanley Removing as Top Pick', ['pos', 'rise']],
+    ["Despite Apple's earnings beat, Wall Street has a big 'concern' about next quarter", ['neutral', '']], ['Nvidia Gains in Spite of Export Curb Warning', ['pos', 'gains']],
+    ['Tesla beats on earnings and sales even as auto revenue declines', ['pos', 'beats']], ['Gana Rises Even Though Sales Fell', ['pos', 'rises']], ['Gana Falls Although Sales Rose', ['neg', 'falls']],
+    ['Despite Gains, Merger Talks Collapse', ['neg', 'merger talks collapse']]])
+    assert.deepEqual(tk(t), want, '영어 양보: ' + t);
+  for (const sep of [':', ';', ' —', ' –', ','])
+    assert.deepEqual(tk(`Gana Rises Despite Weak Sales${sep} Shares Drop Later`), ['neutral', 'rises,drop'], 'despite 끝: ' + sep);
+  // ③ 앞 구분자 — 그 앞 낱말은 그대로 셈 · 가운뎃점 하나는 낱말 묶음이라 넘어감 · 30자까지
+  for (const d of ['…', ', ', '| ', '? ', '! ', '... ', '··· '])
+    assert.deepEqual(tk(`가나 급락${d}다라 호재에도 하락`), ['neg', '급락,하락'], '앞 구분자: ' + d);
+  assert.deepEqual(tk('[가나 급락] 다라 호재에도 하락'), ['neg', '급락,하락'], "꼬리표 ']' 뒤부터");
+  assert.deepEqual(tk('가나 급락·다라 호재에도 하락'), ['neg', '하락'], '가운뎃점 하나는 넘어감');
+  assert.deepEqual([tk('가'.repeat(27) + ' 수주에도 하락'), tk('가'.repeat(28) + ' 수주에도 하락')], [['neg', '하락'], ['neutral', '수주,하락']], '30자까지만');
+  // ④ 받침 ㅆ 뒤 '지만'(했·됐·되었·었·았·졌·렸·냈·났·섰·있·겠) · 받침 ㅆ 아닌 '많지만'·'하지만'은 그대로
+  for (const v of ['수주 확대했지만', '수주 확대됐지만', '수주 확대되었지만', '수주 늘었지만', '실적 좋았지만', '수주 커졌지만', '수주 늘렸지만', '최대 실적 냈지만', '수주 대박 났지만', '수주 1조 넘어섰지만', '수주 기대 있지만', '수주 좋겠지만'])
+    assert.deepEqual(tk(`가나 ${v} 주가는 하락`), ['neg', '하락'], '지만: ' + v);
+  assert.deepEqual([tk('가나 수주 많지만 하락'), tk('가나 수주…하지만 하락')], [['neutral', '수주,하락'], ['neutral', '수주,하락']], "받침 ㅆ 아닌 '지만'은 그대로");
+  // ⑤ 그대로 두는 것 — 때 '에도' · 목표가 바꿈(뒤따르는 말에 오르내림 없을 때) · 'A는 …지만 B는' 견줌
+  for (const t of ['4분기 호실적 내년에도 이어진다', '가나 호실적 이번에도', '가나 호실적 3월에도 지속', '가나 호실적 4분기에도 지속', '가나 호실적 하반기에도 지속'])
+    assert.deepEqual(tk(t), ['pos', '호실적'], "때 '에도': " + t);
+  assert.deepEqual(tk('삼성전기 목표가 하향에도 매수 유지'), ['neg', '매수,하향'], '목표가 하향에도 매수 유지 — 목표가 하향이 그 기사의 일');
+  assert.deepEqual(tk('한화오션 목표가 28% 낮췄지만…“해양플랜트·특수선 수주 기회 유효”'), ['neg', '수주,낮췄'], '목표가 낮췄지만');
+  assert.deepEqual(tk("두산에너빌리티 주가, 주말 앞두고 또 약세…목표주가 낮췄지만 '매수' 유지한 증권가, 왜?"), ['neg', '매수,약세,낮췄'], '앞 마디의 약세는 상관없음');
+  assert.deepEqual(tk('가나, 목표가 하향에도 강세'), ['pos', '강세'], '목표가 하향에도 강세 — 지움');
+  assert.deepEqual(tk('나란히 실적 발표한 ‘삼전닉스’…닉스는 연일 상승했지만 삼전은 하락'), ['neutral', '상승,하락'], "'A는 …지만 B는' 견줌");
+  assert.deepEqual([tk('가나는 급등했지만 다라 하락'), tk('가나 급등했지만 다라는 하락')], [['neg', '하락'], ['neg', '하락']], '한쪽만 은·는이면 지움');
+  assert.deepEqual(tk('가나 실적은 호조에도 주가는 하락'), ['neg', '하락'], "'에도'는 견줌으로 안 봄");
+  assert.deepEqual(tk('가나 목표가 하향에도 매수 유지…다라 주가 상승'), ['neg', '상승,매수,하향'], '목표가 양보 — 다음 구분자 뒤 오르내림은 상관없음');
+  // 뒤 경계 — '에도' 뒤가 빈칸·문장부호·가운뎃점이어야('호재에도약'은 '에 도약')
+  assert.deepEqual([tk('가나 수주 호재에도약 기대'), tk('가나, 실적 부진에도··· 주가 상승')], [['pos', '수주,호재'], ['pos', '상승']], '뒤 경계');
+  // ⑥ '괴리(율) 확대'는 호재 아님 · '수주 확대'는 그대로
+  assert.deepEqual([tk('삼성전자·SK하이닉스 주가 급락에도 노무라 목표가 고수…시장과 괴리 확대'), tk('삼성전기 목표주가 괴리율 확대 속 투자자가 주목할 핵심 포인트'), tk('가나 수주 확대')],
+    [['neutral', ''], ['neutral', ''], ['pos', '수주,확대']], '괴리 확대');
+  // ⑦ 이유 고르기 — 이름 뒤 방향 말이 없는 영어 제목은 태그가 방향: despite 앞이 그날 일
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title) => ({ title, pubMs: Date.parse('2026-12-08T11:00:00+09:00'), sentiment: S(title) });
+  const pick = (t, pct, names) => src.pickReasonNews([it(t)], pct, '20261208', kst, names)?.title ?? null;
+  const drop = 'Apple Stock Drops Despite Fiscal Q4 Earnings Beat', rise = 'Nvidia (NVDA) Shares Rise Despite Baird Downgrade and Morgan Stanley Removing as Top Pick';
+  assert.deepEqual([pick(drop, 3, ['애플']), pick(drop, -3, ['애플'])], [null, drop], 'Drops Despite Beat — 오른 날 이유 아님, 내린 날 이유');
+  assert.deepEqual([pick(rise, -3, ['엔비디아']), pick(rise, 3, ['엔비디아'])], [null, rise], 'Rise Despite Downgrade — 내린 날 이유 아님, 오른 날 이유');
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });

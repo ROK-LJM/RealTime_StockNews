@@ -357,19 +357,35 @@ const WORRY_OFF_RE = /(?:우려|불확실성|리스크|공포|불안)감?[이가
 // 나쁜 말 뒤의 '확대'는 호재로 세지 않는다(160차 — 'SK텔레콤 주가 12월 1주차 70,600원대 마감 변동성 확대'가 12/7 SK텔레콤 카드에 호재로 떴다 ·
 // '최근 5거래일 … 주가 변동성 확대'·'골드만삭스, 삼성전자 8일 주가 변동성 확대 전망'이 호재, '휴림로봇 7150원…3분기 누적 영업손실 확대'·'[공매도 브리핑] … 기관 공매도 확대'·
 // '…증시 변동성 확대 우려'·'…변동성과 하방 위험 확대'가 중립이었다 — 10/20~12/7 제목 17,911건 중 태그가 바뀌는 것 30건, 모두 변동성·손실·적자·공매도·위험의 확대).
-// '수주 확대'·'격차 확대'(앞선 쪽엔 좋은 말)는 그대로
-const NEG_GROW_RE = /((?:낙폭|하락\s?폭|(?:손실|적자)\s?폭?|우려|리스크|위험|불확실성|변동성|매도세?|압력|부담|피해|갈등|불안)(?:[이가도을를]|과|와)?\s?)확대/g;
+// '수주 확대'·'격차 확대'(앞선 쪽엔 좋은 말)는 그대로 · 목표가와 주가의 '괴리(율) 확대'도 호재 아님(175차 — '삼성전자·SK하이닉스 주가 급락에도 노무라 목표가 고수…시장과 괴리 확대'가
+// 양보 꼴을 지운 뒤 '확대'로 호재가 됐다 · 10/20~12/8 제목 3건)
+const NEG_GROW_RE = /((?:낙폭|하락\s?폭|(?:손실|적자)\s?폭?|우려|리스크|위험|불확실성|변동성|매도세?|압력|부담|피해|갈등|불안|괴리율?)(?:[이가도을를]|과|와)?\s?)확대/g;
 // '뚝'(174차)은 글자 포함 대신 따로 센다 — '뚝심·뚝섬·뚝딱·뚝배기'는 빼고, 비용·원가·손실·금리·공매도처럼 줄면 좋은 것이 '뚝' 떨어졌다는 말도 뺀다
 // ('수주 풍년에도…HD한국조선해양, 목표주가 '뚝''·'LG엔솔 주가는 6%대 '뚝''이 중립이었다 · '물류비 30% 뚝'·'연체율 0.3%p 뚝'은 그대로 중립)
 const COST_DOWN_RE = /(?:비용|원가|운송비|물류비|운임|손실|적자|불량률?|부채|이자|금리|연체율?|사고율?|대기\s?시간|공매도(?:\s?비중)?)\s?(?:[\d.]+\s?%p?\s?)?['‘’"]?뚝/;
 // 영어 거래 무산·지난 기록·폭락(174차) — 'Tesla stock crashes 12% as SpaceX merger talks collapse'·'No Deal: Tesla Stock Downgraded…'가 'deal' 한 낱말로 호재·중립이었고,
 // 'Nvidia Has Lost Nearly $1.4 Trillion Since Its October Record'·'Microsoft Pulls Back 8% From Record High…'는 'record'로 호재였다(12/8 TSLA 카드 머리글 '호재 우세').
-// 거래 무산 꼴은 그 말('merger talks collapse'·'no deal')을 악재 말로 세되 앞 80자 안에 despite가 있으면 세지 않고('… Uptrend Holds Despite … Merger Collapse') —
+// 거래 무산 꼴은 그 말('merger talks collapse'·'no deal')을 악재 말로 세되 despite 쪽에 있으면 세지 않고(175차 양보 꼴로 지움 — '… Uptrend Holds Despite … Merger Collapse') —
 // 어느 쪽이든 'deal'은 호재로 안 셈 —, 기록에서 떨어진 꼴의 record는 지우며('Since Record Earnings Report'처럼 실제 기록은 그대로), 주가가 'crashes'인 꼴
 // ('CoreWeave Stock Crashes Nearly 10%')만 악재로 센다('car crashes' 같은 다른 뜻은 그대로 · 'Elon Musk Crashed His … McLaren'·'crashed into'처럼 차가 부딪힌 crashed도 안 셈)
 const EN_DEAL_OFF_RE = /\bno\s+deal\b|\bwithout\s+(?:\S+\s+){0,3}deal\b|\bdeal\s+(?:collaps\w*|falls?\s+through|fell\s+through|off|scrapped|dead|ends?|ended|terminated|cancel\w*|called\s+off|breaks?\s+down|fizzl\w*)\b|\b(?:merger|deal|talks)\s+(?:talks\s+)?(?:collaps\w*|fell\s+through|falls?\s+through|end(?:s|ed)?|off|scrapped|terminated|called\s+off|break\s+down|broke\s+down)\b/gi;
 const EN_RECORD_PAST_RE = /\b(?:since|off|below|from|under)\s+(?:its\s+|their\s+|the\s+)?(?:\w+\s+){0,2}record(?:\s+highs?)?\b(?!\s+(?:earnings|revenue|sales|profit|results|quarter))/gi;
 const EN_CRASHES_RE = /\b(?:stocks?|shares|it)\s+(?:just\s+)?crashes\b|\bcrashes\s+(?:nearly\s+|over\s+|about\s+)?\d/i;
+// 양보 꼴(175차) — '…에도(불구하고)'·'…했지만'(받침 ㅆ 뒤 '지만' — 올랐지만·떨어졌지만·털렸지만·있지만) 앞과 영어 'despite·in spite of·even as·even though·although …'의
+// 낱말은 호재·악재로 세지 않는다(그 뒤가 그날 일 — '삼성전자 '107조 잭팟'에도 주가는 뚝'·'수주 풍년에도…목표주가 '뚝''이 1:1 중립,
+// 'HD현대일렉트릭, 수주잔고 확대에도 6.98% 약세'·'Apple Stock Drops Despite Fiscal Q4 Earnings Beat'가 중립·호재였고, '삼성전기, 코스피 약세에도 3% ↑'·
+// 'Nvidia (NVDA) Shares Rise Despite Baird Downgrade…'·'삼성전자 주가 급락했지만…내년 영업익 555조원 '잭팟' 전망'은 중립이었다 — 10/20~12/8 제목 18,166건 중 태그가 바뀌는 것 193건).
+// 양보 쪽은 앞 구분자(…·,·|·?·!·]·말줄임 '...'·'···') 뒤부터 '에도·지만'까지 30자 안(가운뎃점 하나는 낱말 묶음이라 넘어간다 — '30조원 배당·역대급 실적에도 하락 전환'),
+// 영어는 그 말부터 다음 구분자(, ; : — –)까지. 다만 그대로 두는 것 — '올해에도·내년에도·4분기에도'처럼 때를 뜻하는 '에도'('4분기 호실적 내년에도 이어진다'),
+// 뒤따르는 말(다음 구분자까지)에 오르내림 말이 없는데 목표주가를 바꾼 말이 든 양보('목표가 하향에도 매수 유지'·'목표가 28% 낮췄지만…수주 기회 유효' — 목표가 바꿈이
+// 그 기사의 일 · '삼성전기, 목표가 하향에도 강세'는 지운다),
+// 'A는 …했지만 B는 …'처럼 두 쪽을 견준 꼴('닉스는 연일 상승했지만 삼전은 하락'). 이유 고르기의 방향은 예전대로(한국어는 CONTRA_RE — 이름 뒤 방향 말이 없으면 0)
+const PAST_SS = Array.from({ length: 399 }, (_, i) => String.fromCharCode(0xac00 + i * 28 + 20)).join('');
+const CONCEDE_RE = new RegExp(`(^|[…,|?!\\]]|\\.{2,}|[·ㆍ‧∙•]{2,})(?:(?!\\.{2}|[·ㆍ‧∙•]{2})[^…,|?!\\]]){1,30}?(?:에도(?:\\s?불구하고)?|[${PAST_SS}]지만)(?=[\\s,.…'"‘’“”!?·]|$)`, 'g');
+const CONCEDE_TIME_RE = /(?:올해|내년|이번|지난해|작년|금년|내후년|상반기|하반기|분기|연말|연초|주말|오늘|내일|지금|현재|장중|오후|오전|당분간|향후|이날|이후|최근|그동안|이달|다음\s?(?:주|달)|당일|연중|연내|\d\s?(?:월|일|년))에도(?:\s?불구하고)?$/;
+const CONCEDE_EN_RE = /\b(?:despite|in\s+spite\s+of|even\s+as|even\s+though|although)\b[^,;:—–]*/gi;
+const concedeOff = (m, a, at, s) => (CONCEDE_TIME_RE.test(m) || (TARGET_RE.test(m) && !titleDir(s.slice(at + m.length).split(/[…,|?!]|\.{2}|[·ㆍ‧∙•]{2}/)[0]))
+  || (/지만$/.test(m) && /[은는]\s/.test(m) && /^[\s'"‘’“”]*[^\s…,|?!]{1,10}[은는]\s/.test(s.slice(at + m.length))) ? m : a + ' ');
 export function tagSentiment(text) {
   // 환율 강세·약세는 종목 호재·악재가 아니다('현대차, 원화 강세·원자재 부담…목표가 하향')
   // 규제·제재 완화·해제·유예는 호재(62차 — '…해상풍력 규제 완화 논의에 기대감'·'제재 유예 2개월 연장'을 '규제'·'제재'로 악재로 보던 것)
@@ -379,10 +395,10 @@ export function tagSentiment(text) {
   // '무인수상함'·'신주인수권부사채' 속 '인수'는 인수합병이 아니라 빼고 센다(119차 — '심텍, 1500억원 규모 영구 신주인수권부사채 사모 발행 결정'·'HD현대중공업·안두릴, 600t급 무인수상함 진수…'가 호재였다)
   // '급등락'은 오름 말이 아니고 '성장통'은 성장이 아니다(174차 — '11월 4주차 한미반도체 주가 급등락 속 16만원대 마감'·'…에이피알, 성장통인가 한계인가'가 호재였다)
   const offs = [];
-  const raw = String(text || '').replace(/(?:원화|달러|엔화|유로)\s?(?:강세|약세)|무인\s?수상|신주\s?인수권|급등락|성장통/g, '').replace(/(?:규제|제재)\s?(?:완화|해제|철폐|폐지|정지|유예)/g, '호재').replace(WORRY_OFF_RE, '호재').replace(NEG_GROW_RE, '$1')
+  const raw = String(text || '').replace(CONCEDE_RE, concedeOff).replace(CONCEDE_EN_RE, ' ').replace(/(?:원화|달러|엔화|유로)\s?(?:강세|약세)|무인\s?수상|신주\s?인수권|급등락|성장통/g, '').replace(/(?:규제|제재)\s?(?:완화|해제|철폐|폐지|정지|유예)/g, '호재').replace(WORRY_OFF_RE, '호재').replace(NEG_GROW_RE, '$1')
     .replace(/흔들(?:리지\s?않|림\s?없|릴\s?때가\s?아니|려도)|경쟁\s?입찰[^…,·]{0,6}무산/g, '')
     .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w))
-    .replace(EN_DEAL_OFF_RE, (m, at, s) => { if (!/\bdespite\b/i.test(s.slice(Math.max(0, at - 80), at))) offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; })
+    .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; })
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ');
   const low = raw.toLowerCase();
   const hits = { pos: [], neg: [] };
