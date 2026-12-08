@@ -8180,6 +8180,61 @@ await test("기사 아닌 것·공지 꼭지(166차 — 12/8 미국 뉴스 칸�
   assert.ok(!titles('AAPL').some((t) => /Stock Price and Data/.test(t)) && titles('AAPL').includes('Apple (AAPL) wins EU approval for new chip plant'), '시세 페이지 뺌: ' + titles('AAPL').join(' / '));
   assert.ok(!titles('005930').some((t) => /^\[(?:인사|부고)\]/.test(t)) && titles('005930').includes('삼성전자, 평택 새 공장 착공'), '공지 뺌: ' + titles('005930').join(' / '));
 });
+await test("시상·ESG 평가·상생경영 홍보(167차 — 12/8 대덕전자 +2.44%의 급등락 기록 이유가 '[종목 브리핑] 대덕전자, ESG 우수기업 100 첫 진입', 12/4 효성중공업 -9.86%가 '효성티앤씨, 10억달러 수출의 탑…효성중공업 김정현 전무 석탑산업훈장'이었다): 이유·AI 입력에서 뺌(봇·화면 같음) · 티커 괄호 뒤 'Stock Chart·Stock Price Today'·'| PLUG.USD' 시세 페이지는 받을 때 뺌", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const PROMO_RE = (\/.+\/);/)[1], String(src.PROMO_RE), '화면 = 봇 PROMO_RE');
+  assert.equal(appJs.match(/const CSR_RE = (.+);/)[1], srcJs.match(/const CSR_RE = (.+);/)[1], '화면 = 봇 CSR_RE');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const day = '20261208', at = T('2026-12-08T10:20:00+09:00');
+  const it = (title) => ({ title, pubMs: at, sentiment: src.tagSentiment(title) });
+  const both = (list, pct) => {
+    const a = src.pickReasonNews(list, pct, day, kst, []), b = f.pickReasonNews(list, pct, day, kst, []);
+    assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음: ' + list.map((x) => x.title).join(' / '));
+    return a?.title ?? null;
+  };
+  // ESG 평가 꼴(PROMO_RE — 그런 평가를 원인으로 쓴 AI 진단도 버림) · 실제 제목(10/20~12/8 — 끝 하나는 지어낸 '최우수')
+  const ESG = ['[종목 브리핑] 대덕전자, ESG 우수기업 100 첫 진입', '이사회 독립성 높인 OCI홀딩스, ESG 종합 A 획득', 'OCI홀딩스·OCI, 한국ESG기준원 평가서 나란히 A등급',
+    '삼성SDI 울산사업장, 폐수 재이용률 90%…녹색경영 대상', '삼성SDI, 울산사업장 온실가스 年 5,000톤 감축…녹색경영 우수기업 대상', 'LG에너지솔루션 국무총리 표창…ESG 성과 인정',
+    '[ESG] 한화에어로스페이스, 육군 백마부대에 위문금 전달...50년 인연 이어가', '[ESG 경영] 롯데장학재단 청년기업가대상 시상·교보교육대상 개최·LIG D&A 참전용사 방문 外',
+    '[2026 대한민국 지속가능경영 소통대상] LG생활건강, 국회 산자중기위원장상 수상…ESG 공급망 구축 성과', 'OCI홀딩스, ESG 최우수 기업 선정'];
+  const CAUSE = '대덕전자, 엔비디아向 패키지 기판 공급 계약';
+  for (const t of ESG) {
+    assert.equal(src.PROMO_RE.test(t), true, 'ESG 평가: ' + t);
+    assert.equal(both([it(t)], 2.44), null, '오른 날 이유 아님: ' + t);
+    assert.equal(both([it(t)], -3), null, '내린 날 이유 아님: ' + t);
+    assert.equal(both([it(t), it(CAUSE)], 2.44), CAUSE, '다른 기사가 있으면 그것: ' + t);
+  }
+  assert.equal(src.PROMO_RE.test('ESG 우수기업 선정 기대감에 상승'), true, '그런 평가를 원인으로 쓴 AI 진단은 버림');
+  // 표창·훈장·'수출의 탑'·상생경영(상생기업) 홍보(CSR_RE — 시상·사회공헌과 같음) · 실제 제목
+  const AWARD = ['보은군, 한화에어로스페이스 등 우수 납세기업 표창', '한미반도체 김병석 상무, HBM 장비 기술개발 공로로 은탑산업훈장', '홍태민 한화오션 연구위원, 동탑산업훈장 수여',
+    '효성티앤씨, 10억달러 수출의 탑…효성중공업 김정현 전무 석탑산업훈장', "HD현대중공업 100억달러'수출의 탑'", '삼성전자, 사상 첫 2000억 달러 수출의 탑…SK하이닉스 700억 달러',
+    '안랩, 무역의 날 ‘2천만 불 수출의 탑’·‘특별탑’ 2관왕', 'LIG D&A, 협력사 31곳에 응급·건강관리 장비 지원…상생경영 강화', 'LIG D&A, 협력사 안전·건강 관리 지원…“상생 경영 강화”',
+    'LG생활건강, 국민이 뽑은 ‘올해의 상생기업’', '[상생경영] HD현대중공업, 크리스마스 불빛에 나눔의 온기 더한다'];
+  const CAUSE2 = '효성중공업, 美 빅테크와 765kV 변압기 공급 계약';
+  for (const t of AWARD) {
+    assert.equal(both([it(t)], 3), null, '오른 날 이유 아님: ' + t);
+    assert.equal(both([it(t)], -9.86), null, '내린 날 이유 아님: ' + t);
+    assert.equal(both([it(t), it(CAUSE2)], 3), CAUSE2, '다른 기사가 있으면 그것: ' + t);
+  }
+  // 그대로 — 지수 정기변경 편입·우선협상대상자 선정·'상생 모범 … 원청교섭 난항'·'상생형 로봇'·'지역상생 해법'
+  for (const [t, pct] of [['정기변경 앞둔 코스피200·코스닥150…대덕전자·대한광통신 편입 주목', 2.44], ['현대건설, 1조7167억원 규모 철산주공13단지 재건축 우선협상대상자 선정', 3],
+    ["'상생 모범' 한화오션의 역설…하청 원청교섭 난항", -3], ['LG전자, ‘상생형 로봇 데이터팩토리’ 개소…2030년까지 6만 시간 데이터 구축', 3], ['거제시의회·한화오션, 지역상생 해법 찾는다', 3]]) {
+    assert.equal(src.PROMO_RE.test(t), false, 'ESG 평가 아님: ' + t);
+    assert.equal(both([it(t)], pct), t, '이유 후보 그대로: ' + t);
+  }
+  // 시세 페이지(봇이 받을 때 뺌) — 10/20~12/8 제목 18,166건 중 13건 · 괄호 티커가 없거나 끝이 아니면 기사
+  for (const t of ['Tesla (TSLA) Stock Chart', 'Microsoft (MSFT) Stock Chart', 'Plug Power Inc (PLUG) Stock Price Today: $1.22', 'Apple (AAPL) Stock Price Today',
+    'Tesla, Inc. (TSLA) Stock Price Today: $345.82', 'YieldMax AMZN Option Income Strategy ETF (AMZY) Stock Price Today: $10', 'Plug Power Inc. Research & Ratings | PLUG.USD',
+    'Plug Power Inc. Financials | PLUG.USD', 'Microsoft Stock Price Today | MSFT Live Chart & News'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), true, '페이지: ' + t);
+  for (const t of ['TSM stock price today: TSMC rises to $375.86', "SpaceX stock price today: Why are Elon Musk's Space Exploration Technologies Corp shares down?",
+    'Microsoft stock price today: MSFT tests $478.29 support', 'Nvidia (NVDA) stock chart flashes buy signal as AI demand holds', 'Plug Power (PLUG) stock price today slips 4% as cash burn worries return'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), false, '기사: ' + t);
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
