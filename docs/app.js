@@ -907,6 +907,8 @@ function preferMarket(q, w, vs) {
 }
 // 정정 공시·자회사 공시 — 그날 움직임의 원인일 가능성이 낮아 이유로는 맞는 뉴스가 없을 때만(scripts/dart.mjs의 MINOR_DISC_RE와 같게)
 const MINOR_DISC_RE = /^\[(?:기재정정|첨부정정|첨부추가)\]|종속회사의주요경영사항|자회사의주요경영사항|결과보고서/; // [첨부추가]도(111차) · 자기주식 취득·처분 결과보고서도(132차, 봇과 같음)
+// 이름만으론 무슨 일인지 모르는 공시('[주요사항] 투자판단관련주요경영사항'·'[해명] 풍문또는보도에대한해명(미확정)') — 이유로는 그날 맞는 기사(약한 제목 아닌 것)가 있으면 그 기사(161차, 봇과 같음)
+const VAGUE_DISC_RE = /투자판단관련주요경영사항|풍문또는보도에대한해명|기타경영사항|기타시장안내|조회공시요구/;
 // 진단 문장 끝은 뗀다(112차, 봇 plainEnd와 같음 — 애프터 줄 '…하락 마감했다'·지난 급등락의 74차 전 진단 '…부각되며 하락했습니다.'·'…하락세가 지속되고 있습니다.')
 function plainEnd(h) {
   return String(h ?? '').replace(/서킷\s?브레이커(?:급|\s?수준(?:의|으로))\s*/g, '').replace(/서킷\s?브레이커\s+(?=동반\s)/g, '') // '서킷브레이커급' 같은 부풀린 말(114차)
@@ -1091,19 +1093,21 @@ const WHY_SHOW = 6; // 처음에 보여줄 줄 수(나머지는 '더 보기')
 function keyDiscToday(code, dir = 0) {
   const today = kstYmd(Date.now());
   const list = (state.disc[code]?.items || []).filter((x) => x && x.key && x.date === today && x.title && !(dir && discDir(x.title) === -dir));
-  return list.find((x) => !MINOR_DISC_RE.test(x.title)) || list[0] || null; // 정정·자회사 공시보다 그 밖의 공시 먼저
+  return list.find((x) => !MINOR_DISC_RE.test(x.title) && !VAGUE_DISC_RE.test(x.title)) || list.find((x) => !MINOR_DISC_RE.test(x.title)) || list[0] || null; // 정정·자회사 공시보다 그 밖의 공시 먼저 · 이름만으론 모르는 공시보다 내용이 있는 공시 먼저(161차)
 }
 function whyOf(q) {
   const a = state.analysis[q.code];
   // 전날 분석·AI를 꺼 둔 종목이면 오늘 공시·뉴스로 · 한 줄 진단만 있으면(60차) 출처 'AI 간단'
   if (q.ai !== false && a && a.headline && aiFresh(q, a)) return { src: a.lite ? 'AI 간단' : 'AI', label: a.lite ? 'AI 한 줄 진단(여러 종목을 한 번에 본 것 — 종합분석 전)' : 'AI 진단', text: toneTail(a.headline, q.changePct) };
   const d = keyDiscToday(q.code, Math.sign(q.changePct || 0)), disc = d && { src: '공시', label: '오늘 주요 공시', text: `[${d.tag || '공시'}] ${d.title}` };
-  if (d && !MINOR_DISC_RE.test(d.title)) return disc;
+  if (d && !MINOR_DISC_RE.test(d.title) && !VAGUE_DISC_RE.test(d.title)) return disc;
   const m = marketOf(q), at = +new Date(q.asOf), day = Number.isFinite(at) ? marketYmd(at, m) : '';
   const n = pickReasonNews(state.news[q.code]?.items, q.changePct, day, (ms) => marketYmd(ms, m), reasonNames(q), Date.now());
   // 그 종목 거래일 기사가 아니면 기사 날짜를 함께 — 어제 '4.90% 하락' 기사가 오늘 -9.86%의 이유처럼 보이지 않게(30차)
   const nd = n && Number.isFinite(n.pubMs) && day ? marketYmd(n.pubMs, m) : '';
-  if (n) return { src: '뉴스', label: '최근 뉴스', text: n.title, item: n, ...(nd && nd !== day ? { day: `${+nd.slice(4, 6)}/${+nd.slice(6, 8)}` } : {}) };
+  // 이름만으론 모르는 공시(161차)는 맞는 기사가 약한 제목뿐이면 공시 · 기사를 고르면 공시를 alt로 달아 시장 흐름이 더 나은 설명일 때 대신 씀(whyCell — 봇과 같음)
+  const vague = d && !MINOR_DISC_RE.test(d.title) ? disc : null;
+  if (n && !(vague && weakTitle(n.title))) return { src: '뉴스', label: '최근 뉴스', text: n.title, item: n, ...(nd && nd !== day ? { day: `${+nd.slice(4, 6)}/${+nd.slice(6, 8)}` } : {}), ...(vague ? { alt: vague } : {}) };
   return disc || null; // 정정·자회사 공시는 맞는 뉴스가 없을 때만
 }
 // 진단 끝말을 지금 등락 폭에 맞춘다(89차 — 봇 scripts/sources.mjs toneTail과 같은 규칙, 자체 테스트가 비교). 진단은 만들 때 등락으로 끝말을 맞추는데(86차)
@@ -1119,7 +1123,7 @@ function toneTail(h, pct) {
 // 시장 흐름(시장 따라 · 시장보다 덜 움직임 — 31차 · 지수와 같은 방향으로 더 움직임 — '코스피 -5.37%보다 7.84%p 더 하락', 99차) 또는 '아직 이유 정보가 없어요'.
 // 종목 편집에서 AI를 꺼 둔 종목은 AI 진단이 오지 않으니 'AI 대기' 대신 'AI 꺼 둠'(99차 — 11/20 심텍·대덕전자에 'AI 대기'가 떠 있었다)
 function whyCell(q, vs) {
-  const w0 = whyOf(q), w = preferMarket(q, w0, vs) ? null : w0;
+  const w0 = whyOf(q), w = preferMarket(q, w0, vs) ? (w0 && w0.alt) || null : w0; // 시장 흐름이 기사보다 나은 설명이어도 이름만으론 모르는 공시가 있으면 그 공시(161차)
   const tag = vs && vs.follows ? `<span class="src mkt" title="같은 날 ${esc(vs.name)} ${fmtPct(vs.pct)} — 시장 전체와 비슷하게 움직임(차이 ${fmtPctP(vs.diff)})">시장 따라</span>` : '';
   if (w) return `${tag}<span class="src" title="${esc(w.label)}${w.day ? ` — ${esc(w.day)} 기사` : ''}">${w.src}</span>${w.day ? `<span class="muted">${esc(w.day)}</span> ` : ''}${esc(w.text)}`;
   if (vs && (vs.follows || vs.within)) return `${tag}<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)} 흐름 — 종목만의 이유 기사 없음</span>`;

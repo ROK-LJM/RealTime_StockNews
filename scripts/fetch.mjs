@@ -21,7 +21,7 @@ import {
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
-import { dartEnabled, resetDart, dartHalted, ensureCorpTable, getDisclosures, MINOR_DISC_RE, discDir, discSeen } from './dart.mjs';
+import { dartEnabled, resetDart, dartHalted, ensureCorpTable, getDisclosures, MINOR_DISC_RE, VAGUE_DISC_RE, discDir, discSeen } from './dart.mjs';
 import { calendarDue, buildCalendar } from './calendar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -567,7 +567,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     const keepFrom = ymdIn(now - MOVE_KEEP_DAYS * 86400e3, MARKET_TZ.KR);
     const rank = { ai: 3, disc: 2, news: 1, mkt: 0.8 }; // 시장 흐름(32차)은 뉴스 아래·정정 공시 위
     // 정정·자회사 공시 이유는 뉴스보다 아래(0.5) — 맞는 뉴스가 생기면 그것으로 바꾼다. 이유 글은 '[종류] 제목'
-    const rankOf = (x) => (!x || !x.s ? 0 : x.s === 'disc' && MINOR_DISC_RE.test(String(x.r ?? '').replace(/^\[[^\]]*\]\s*/, '')) ? 0.5 : rank[x.s] || 0);
+    // 이름만으론 무슨 일인지 모르는 공시 이유(161차)는 뉴스 바로 아래(0.9) — 그날 맞는 기사가 생기면 그것으로 바꾸고, 시장 흐름보다는 위
+    const rankOf = (x) => (!x || !x.s ? 0 : x.s === 'disc' && MINOR_DISC_RE.test(String(x.r ?? '').replace(/^\[[^\]]*\]\s*/, '')) ? 0.5 : x.s === 'disc' && VAGUE_DISC_RE.test(String(x.r ?? '')) ? 0.9 : rank[x.s] || 0);
     const cut = (s) => (s.length > MOVE_REASON_MAX ? `${s.slice(0, MOVE_REASON_MAX - 1)}…` : s);
     const moves = {};
     let recorded = 0, removed = 0, cleared = 0;
@@ -600,7 +601,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           // 11/23 한화솔루션 합병 결정 공시가 11/23 -3.09%·11/24 +6.22%·11/25 -3.35%(코스피 -6.34%보다 덜 내림) 세 날의 이유였다
           const discFrom = prevWeekday(day);
           const discs = (disclosures[it.code]?.items || []).filter((x) => x && x.key && x.title && x.date <= day && x.date >= discFrom && discDir(x.title) !== -Math.sign(q.changePct));
-          const d = discs.find((x) => !MINOR_DISC_RE.test(x.title)), dMinor = d ? null : discs[0] || null;
+          // 같은 날 내용이 있는 공시가 이름만으론 모르는 공시(161차)보다 먼저
+          const d = discs.find((x) => !MINOR_DISC_RE.test(x.title) && !VAGUE_DISC_RE.test(x.title)) || discs.find((x) => !MINOR_DISC_RE.test(x.title)), dMinor = d ? null : discs[0] || null;
           const n = pickReasonNews((news[it.code]?.items || []).filter((x) => x && Number.isFinite(x.pubMs)), // 기사 기간은 pickReasonNews가 앞 평일부터(146차 — 예전엔 하루 전 날짜부터라 월요일에 토요일 기사가 빠졌다)
             q.changePct, day, (ms) => ymdIn(ms, tz), names, now); // now — 개장 전·주말엔 그날 뒤 기사를 그날 이유로 안 씀(134차)
           // 시장 흐름(32차, 화면 '왜 움직였나'와 같은 기준) — 지수가 1% 넘게 움직인 날 같은 방향으로 지수보다 1%p 넘게 더 움직이지 않았으면
@@ -621,10 +623,12 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           // 12/7 OCI홀딩스 기록이 10:31부터 '코스피 -1.48%보다 7.63%p 더 하락 — …'에서 AI 한 줄 진단 '뚜렷한 재료 없이 시장 흐름 따라 급락'(순위가 높아)으로 바뀌어
           // 코스피가 오름으로 돌아선 뒤에도 남았다
           const aiDay = a && a.headline && Number.isFinite(a.at) && ymdIn(a.at, tz) >= day, aiNc = aiDay && aiNoCauseOf(a.headline, q.changePct, ix);
+          // 이름만으론 무슨 일인지 모르는 공시(161차)는 그날 맞는 기사(약한 제목 아닌 것)가 있으면 그 기사 — 기사가 시장 흐름에 밀리면 공시가 시장 흐름보다 먼저
+          const dWhy = d && { r: `[${d.tag || '공시'}] ${d.title}`, s: 'disc' }, dVague = !!d && VAGUE_DISC_RE.test(d.title) && !!n && !weakTitle(n.title);
           const why = aiNc ? usWhy || { r: noCauseLine(q.changePct, ix), s: 'mkt' }
             : aiDay ? { r: toneTail(a.headline, q.changePct), s: 'ai' }
-            : d ? { r: `[${d.tag || '공시'}] ${d.title}`, s: 'disc' } : n && (mk ? strongNews(n, q.changePct, names) : !((mkB || usWhy) && weakTitle(n.title))) ? { r: n.title, s: 'news' }
-            : usWhy || mkWhy || (n ? { r: n.title, s: 'news' } : dMinor ? { r: `[${dMinor.tag || '공시'}] ${dMinor.title}`, s: 'disc' } : { r: '', s: '' });
+            : d && !dVague ? dWhy : n && (mk ? strongNews(n, q.changePct, names) : !((mkB || usWhy) && weakTitle(n.title))) ? { r: n.title, s: 'news' }
+            : dWhy || usWhy || mkWhy || (n ? { r: n.title, s: 'news' } : dMinor ? { r: `[${dMinor.tag || '공시'}] ${dMinor.title}`, s: 'disc' } : { r: '', s: '' });
           const old = i >= 0 ? list[i] : null;
           // 예전에 남긴 뉴스 이유도 지금 규칙으로 다시 본다 — 시세 안내·방향이 반대인 기사(내린 날의 호재 기사 등)면
           // 지킬 만한 이유가 아니다(더 나은 게 없으면 비운다). 호재·악재 태그는 제목만으로 정해져 다시 계산해도 같다

@@ -7830,6 +7830,82 @@ await test("자동 시세·수급 기사(160차, 봇·화면 같음 — 12/7 SK�
     ['SK하이닉스, HBM 경쟁사와 격차 확대', '호재'], ['LS ELECTRIC, 북미 수주 확대', '호재'], ['"SK텔레콤, 배당 불확실성 확대…11월 이후 매수 권고"-하나', '호재']]) assert.equal(src.tagSentiment(t).label, label, '태그: ' + t);
 });
 
+await test("이유(161차 — 12/7 현대건설 +2~4%의 '왜 움직였나'·급등락 기록 이유가 하루 내내 '[주요사항] 투자판단관련주요경영사항'이었다): 이름만으론 무슨 일인지 모르는 공시는 그날 맞는 기사(약한 제목 아닌 것)가 있으면 그 기사 · 약한 제목뿐이거나 없으면 그 공시 · 기사가 시장 흐름에 밀리면 공시가 시장 흐름보다 먼저 · 같은 날 내용이 있는 공시 먼저 · 예전 기록도 기사가 생기면 바꿈(순위는 뉴스 아래·시장 흐름 위) · 봇·화면 같음", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const VAGUE_DISC_RE = (\/.+\/);/)[1], String(dartm.VAGUE_DISC_RE), '화면 = 봇');
+  for (const [t, m] of [['투자판단관련주요경영사항', true], ['풍문또는보도에대한해명(미확정)', true], ['기타경영사항(자율공시)', true], ['기타시장안내', true], ['조회공시요구(현저한시황변동)', true],
+    ['단일판매ㆍ공급계약체결', false], ['주요사항보고서(유상증자결정)', false], ['연결재무제표기준영업(잠정)실적(공정공시)', false], ['타법인주식및출자증권취득결정', false]]) assert.equal(dartm.VAGUE_DISC_RE.test(t), m, t);
+  // 화면 '왜 움직였나'(whyOf · 이유 칸 whyCell)
+  const fmt = appJs.slice(appJs.indexOf('function fmtPct('), appJs.indexOf('function dirClass('));
+  const escFn = appJs.slice(appJs.indexOf('function esc('), appJs.indexOf('\n', appJs.indexOf('function esc(')));
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const kstYmd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const today = kstYmd(Date.now());
+  const ctx = { state: { analysis: {}, news: {}, disc: {} }, kstYmd };
+  const f = vm.runInNewContext(fmt + '\n' + escFn + '\n' + block + '\n' + why + '; ({ whyOf, whyCell, vsMarket })', ctx);
+  const q = (pct = 3.52) => ({ code: 'H', name: '현대건설', market: 'KR', exch: 'KOSPI', ok: true, changePct: pct, asOf: new Date().toISOString() });
+  const VG = { key: true, date: today, tag: '주요사항', title: '투자판단관련주요경영사항' };
+  const RUMOR = { key: true, date: today, tag: '해명', title: '풍문또는보도에대한해명(미확정)' };
+  const DEAL = { key: true, date: today, tag: '계약', title: '단일판매ㆍ공급계약체결' };
+  const MINOR = { key: true, date: today, tag: 'M&A', title: '[기재정정]타법인주식및출자증권취득결정' };
+  const REAL = '현대건설, 1조 1000억원 규모 마천5구역 재개발사업 수주', FLOW = '현대건설 외국인·기관 순매수 230억원 웃돌아…4거래일 상승', PLAIN = '현대건설, 정기 임원 인사 발표';
+  const VGT = '[주요사항] 투자판단관련주요경영사항';
+  const set = (discs, ...titles) => { ctx.state.disc.H = { items: discs }; ctx.state.news.H = { items: titles.map((title, i) => ({ title, pubMs: Date.now() - (i + 1) * 600e3 })) }; };
+  const w = (pct) => { const x = f.whyOf(q(pct)); return x && [x.src, x.text]; };
+  set([VG], REAL);
+  assert.deepEqual(w(), ['뉴스', REAL], '이름만으론 모르는 공시보다 그날 맞는 기사');
+  assert.equal(f.whyOf(q()).alt.text, VGT, '고른 기사에 그 공시를 alt로');
+  set([RUMOR], REAL);
+  assert.deepEqual(w(), ['뉴스', REAL], "'[해명] 풍문또는보도에대한해명(미확정)'도");
+  set([VG], FLOW);
+  assert.deepEqual(w(), ['공시', VGT], '맞는 기사가 약한 제목(외국인·기관 매매만 — 160차)뿐이면 그 공시');
+  set([VG]);
+  assert.deepEqual(w(), ['공시', VGT], '기사가 없으면 그 공시');
+  set([VG, DEAL], REAL);
+  assert.deepEqual(w(), ['공시', '[계약] 단일판매ㆍ공급계약체결'], '같은 날 내용이 있는 공시가 먼저');
+  set([MINOR, VG]);
+  assert.deepEqual(w(), ['공시', VGT], '정정 공시보다는 이름만으론 모르는 공시');
+  set([MINOR], FLOW);
+  assert.deepEqual(w(), ['뉴스', FLOW], '정정 공시는 약한 제목 기사보다도 아래(23차 그대로)');
+  // 시장 흐름(31차) — 기사가 시장 흐름에 밀리면 이름만으론 모르는 공시가 시장 흐름보다 먼저(봇과 같음)
+  const idx = [{ symbol: '^KS11', changePct: 3 }];
+  const cell = (pct = 2.5) => f.whyCell(q(pct), f.vsMarket(q(pct), idx));
+  set([], PLAIN);
+  assert.ok(cell().includes('코스피 +3.00% 흐름 — 종목만의 이유 기사 없음'), '공시가 없으면 시장 흐름(31차 그대로): ' + cell());
+  set([VG], PLAIN);
+  assert.ok(cell().includes(VGT) && !cell().includes('흐름 —'), '방향 모를 기사가 시장 흐름에 밀리면 그 공시: ' + cell());
+  // 봇 급등락 기록(moves.json)
+  await withDartKey(async () => {
+    const list = { v: 2, kr: [['005930', '삼성전자', 'KOSPI', 1], ['000660', 'SK하이닉스', 'KOSPI', 2]], us: [['AAPL', '애플', 'Apple Inc.', 'NASDAQ', 1]], meta: {} };
+    const item = (t, i) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/${i}</link><pubDate>${new Date(Date.now() - (i + 1) * 600e3).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`;
+    const newsOf = (...tails) => (m, u) => text(`<?xml version="1.0"?><rss><channel>${tails.map((t, i) => item(queryName(u) + t, i)).join('')}</channel></rss>`);
+    const VAGUE = ['20261015000999', '투자판단관련주요경영사항'], DEALR = ['20261015000321', '단일판매ㆍ공급계약체결'], MINORR = ['20261015001000', '[기재정정]타법인주식및출자증권취득결정'];
+    const base = { gemini: () => text('upstream error', 500), krAt: NOW_KR, idxPct: -1.2, dartRows: { '00126380': [VAGUE] } };
+    const mv = async (opts, old) => {
+      const r = workspace();
+      writeData(r, 'stocklist.json', list);
+      if (old) writeData(r, 'moves.json', { '005930': [{ d: '20261015', p: 4, ...old }] });
+      await pipeline(r, { ...base, ...opts });
+      const x = read(r, 'moves.json')['005930'][0];
+      return [x.s, x.r];
+    };
+    const DISC = ['disc', VGT], NEWS = ['news', '삼성전자, 5조원 규모 재건축 본계약 체결'];
+    assert.deepEqual(await mv({ news: newsOf(', 5조원 규모 재건축 본계약 체결') }), NEWS, '그날 맞는 기사');
+    assert.deepEqual(await mv({ news: newsOf(' 외국인·기관 순매수 230억원 웃돌아…4거래일 상승') }), DISC, '약한 제목뿐이면 그 공시');
+    assert.deepEqual(await mv({ news: newsOf() }), DISC, '기사가 없으면 그 공시');
+    assert.deepEqual(await mv({ idxPct: 3.5, news: newsOf(', 정기 임원 인사 발표') }), DISC, '방향 모를 기사가 시장 흐름(코스피 +3.50%)에 밀리면 시장 흐름보다 그 공시');
+    assert.deepEqual(await mv({ idxPct: 3.5, news: newsOf(', 정기 임원 인사 발표'), dartRows: {} }), ['mkt', '코스피 +3.50% 흐름 — 종목만의 이유 기사 없음'], '공시가 없으면 시장 흐름(32차 그대로)');
+    assert.deepEqual(await mv({ news: newsOf(', 5조원 규모 재건축 본계약 체결'), dartRows: { '00126380': [VAGUE, DEALR] } }), ['disc', '[계약] 단일판매ㆍ공급계약체결'], '같은 날 내용이 있는 공시가 먼저');
+    assert.deepEqual(await mv({ news: newsOf(), dartRows: { '00126380': [MINORR, VAGUE] } }), DISC, '정정 공시보다는 이름만으론 모르는 공시');
+    // 예전 기록 — 이름만으론 모르는 공시 이유는 뉴스 아래(그날 맞는 기사가 생기면 바꿈)·시장 흐름 위(공시 목록에서 빠져도 시장 흐름으로 안 바꿈) · 예전 기사 이유는 그 공시로 안 바꿈
+    const OLD = { r: VGT, s: 'disc' };
+    assert.deepEqual(await mv({ news: newsOf(', 5조원 규모 재건축 본계약 체결'), dartRows: {} }, OLD), NEWS, '예전 공시 이유 → 그날 맞는 기사');
+    assert.deepEqual(await mv({ idxPct: 3.5, news: newsOf(), dartRows: {} }, OLD), DISC, '예전 공시 이유는 시장 흐름으로 안 바꿈');
+    assert.deepEqual(await mv({ news: newsOf() }, { r: NEWS[1], s: 'news' }), NEWS, '예전 기사 이유는 그 공시로 안 바꿈');
+  });
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
