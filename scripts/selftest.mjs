@@ -8030,6 +8030,69 @@ await test("이유에서 뺄 글(163차, 봇·화면 같음 — 12/8 LIG D&A -6.
   assert.ok(body.includes('오늘 美 변압기 공장 증설') && body.includes('북미 변압기 수주 2조'), '그날 오늘 기사·오늘 없는 지난 기사는 넘김: ' + body.slice(0, 700));
   assert.ok(!body.includes('10종목 오늘 공매도 금지'), '거래일 전 오늘 기사는 뺌');
 });
+await test("기사 아닌 페이지·물음 꼬리(164차 — 12/7 플러그파워 -4.53%의 급등락 기록 이유가 야후 옵션 시세 페이지 'PLUG Dec 2026 1.500 put (PLUG261231P00001500) Interactive Stock Chart - Yahoo Finance', LG생활건강 +2.05%가 토스 쇼핑 '…명절 선물세트, 쇼핑백 포함, 9세트'): 시세·토큰 주식·옵션·토론방 페이지와 쇼핑 상품 목록은 받을 때 뺌 · 물음표 뒤에 꼭지 꼬리가 붙은 제목도 약한 글(봇·화면 같음)", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  assert.equal(appJs.match(/const SPEC_RE = (.+);/)[1], srcJs.match(/const SPEC_RE = (.+);/)[1], '화면 = 봇 SPEC_RE');
+  // 기사 아닌 페이지 — 10/20~12/8 뉴스 제목 18,166건 중 55건(모두 기사 아님)
+  for (const t of ['PLUG Dec 2026 1.500 put (PLUG261231P00001500) Interactive Stock Chart - Yahoo Finance', 'Apple Inc. (AAPL19.BK) interactive stock chart', 'PLUG 261120 1.00C (PLUG261120C1000)',
+    'MSFT,KLAC,YUM,AAPL,MGM,MA,QCOM,V,CAKE,AMT,FE | stock prices | quote comparison', 'SPCX Stock Quote Price and Forecast',
+    'Apple Tokenized Stock (Robinhood) price today, AAPL to USD live price, marketcap and chart', 'Microsoft (Ondo Tokenized Stock) Price: MSFTON/USD Live Price Chart, Market Cap & News Today',
+    'ChangXin Memory Technologies (Derivatives) Price (CXMT/USD) Today | Live Price, Market Cap & Chart', 'Super Micro Computer Stock Price: SMCI Stock Chart, Market Cap & News Today',
+    'SpaceX (SPCX) Stock Live Price, Chart & News', 'TSMC Tokenized Stock (Robinhood) Price ()', 'MSFT to SGD: Microsoft (Securitize Tokenized Stock) Price in Singapore Dollar',
+    'TSLA 261111 297.50P (TSLA261111P297500) Stock Options Chain | Quotes & News', 'Apple(AAPL) Stock Options Chain | Quotes & News', 'TSM 261120 560.00C (TSM261120C560000) Stock Community & Discussion',
+    'Plug Power Inc. (PLUG.SW) Stock Forum & Discussion - Yahoo Finance', 'Amazon (AMZN) Stock Forum and Discussion', 'Amazon.com, Inc. | AMZN Stock Price & Real-time Quotes', 'Tesla Inc (TSLA) stock price, chart and posts'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), true, '페이지: ' + t);
+  // 옵션·토큰 주식·차트를 다룬 기사는 그대로
+  for (const t of ['Amazon options chain signals 8% earnings swing as huge call wall looms (AMZN:NASDAQ)', 'Microsoft earnings: Options traders bet on $555 calls while stacking $460 puts (MSFT:NASDAQ)',
+    'Robinhood launches tokenized stocks for EU customers', 'This Nvidia chart shows why the AI compute shortage remains acute', 'Nvidia Rebounds but Its Stock Chart Is Looking Really Ugly',
+    'Mizuho Issues Positive Forecast for Amazon.com (NASDAQ:AMZN) Stock Price', 'Apple stock may move 3.6% on earnings release, options show', 'Nvidia stock: live price updates as earnings near'])
+    assert.equal(src.QUOTE_PAGE_RE.test(t), false, '기사: ' + t);
+  // 쇼핑 상품 목록 — 끝이 ', 9세트'·', 2개입'처럼 수량이거나 '쇼핑백 포함' · 가운데 ', 3개 사업부'·'선물세트 120종'은 아님
+  for (const t of ['LG생활건강 유럽트레블 뉴월드에디션 명절 선물세트, 쇼핑백 포함, 9세트', '아모레퍼시픽 설화수 윤조에센스 세트, 2개입', 'CJ제일제당 비비고 왕교자, 1.05kg, 2개입', '아모레퍼시픽 설화수 명절 선물세트 (쇼핑백 포함)'])
+    assert.equal(src.SPAM_RE.test(t), true, '쇼핑: ' + t);
+  for (const t of ['LG생활건강, 설 선물세트 120종 출시', 'CJ제일제당, 3개 사업부 통합…식품 경쟁력 강화', '삼성전자, 갤럭시 신제품 3종 공개…AI 기능 강화', '아모레퍼시픽 3분기 영업익 32% 증가'])
+    assert.equal(src.SPAM_RE.test(t), false, '기사: ' + t);
+  // 물음표 뒤 꼬리 — 약한 글(봇·화면 같음) · 가운데서 묻고 원인을 잇는 제목·물음표 없는 꼭지 꼬리는 그대로
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ weakTitle, pickReasonNews, priceOnly })`, {});
+  // 비건뉴스 자동 시세·수급 기사 꼴 — '전일보다'·'43억8000만원'·'1조2000억원'·매매 글의 '대금'(봇·화면 같음) · 다른 말이 섞이거나 매매 말이 없으면 아님
+  for (const [t, p, w] of [['샌즈랩 8110원 마감…전일보다 12.48% 상승', true, false], ['삼성전자 25만3000원 마감…거래대금 1조2000억원', true, false], ['로보티즈 기관 1만6503주 순매도…대금 43억8000만원', false, true],
+    ['샌즈랩, 전일보다 12% 상승…AI 보안 수요 기대', false, false], ['로보티즈, 휴머노이드 부품 대금 43억원 수령', false, false]]) {
+    assert.equal(src.priceOnly(t), p, '시세 안내: ' + t); assert.equal(f.priceOnly(t), p, '화면 시세 안내: ' + t);
+    assert.equal(src.weakTitle(t), w, '약한 글: ' + t); assert.equal(f.weakTitle(t), w, '화면 약한 글: ' + t);
+  }
+  for (const t of ['“141만원이 400만원 된다고?”…SK하이닉스, 지금이 기회?[종목e슈]', '고점 대비 64% 폭락, 현대차 주가 반등 조건은? [뉴스Q]', 'Will Nvidia Come Unglued? (NVDA)',
+    'Tesla earnings preview: Fireworks or the calm before the SpaceX merger? (TSLA:NASDAQ)', '외국인 1.1조 차익 실현! 빠져나간 자금이 이틀 연속 몰린 의외의 업종은? (12.04)', '현대차, 판매량 11% 감소에도 이익은 증가…실적 방어의 비결은?(2026년_2Q)',
+    'Is Nvidia Stock a Buy After Its Latest Pullback? (Hint: The Valuation Says Yes)']) {
+    assert.equal(src.weakTitle(t), true, t); assert.equal(f.weakTitle(t), true, '화면 ' + t);
+  }
+  for (const t of ['Why Is Super Micro Stock Up Today? Shares Jump 8% as Supermicro Unveils New AI Servers (SMCI)', '삼성전자, 3분기 영업익 12조…시장 예상 웃돌아 [종목+]']) {
+    assert.equal(src.weakTitle(t), false, t); assert.equal(f.weakTitle(t), false, '화면 ' + t);
+  }
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const day = '20261202', at = T('2026-12-02T11:40:00+09:00');
+  const it = (title) => ({ title, pubMs: at, sentiment: src.tagSentiment(title) });
+  const Q = '고점 대비 64% 폭락, 현대차 주가…기아와 엇갈린 美 판매량, 반등 조건은? [뉴스큐]', CAUSE = '현대차, 11월 美 판매량 12% 감소…관세 부담에 약세';
+  assert.equal(src.pickReasonNews([it(Q), it(CAUSE)], -2.3, day, kst, ['현대차'])?.title, CAUSE, '원인 기사 먼저(봇)');
+  assert.equal(f.pickReasonNews([it(Q), it(CAUSE)], -2.3, day, kst, ['현대차'])?.title, CAUSE, '원인 기사 먼저(화면)');
+  // 봇 — 받을 때 뺀다(뉴스 칸·AI 입력·이유 모두)
+  const item = (t, i) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/p164-' + i + '</link><pubDate>' + RSS_PUB + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
+  const feed = (ts) => text('<?xml version="1.0"?><rss><channel>' + ts.map(item).join('') + '</channel></rss>');
+  const root = workspace();
+  await pipeline(root, { news: (m, u) => {
+    const q = new URL(u).searchParams.get('q');
+    if (/AAPL/.test(q)) return feed(['Apple Inc. (AAPL19.BK) interactive stock chart', 'Apple Tokenized Stock (Robinhood) price today, AAPL to USD live price, marketcap and chart',
+      'AAPL 261123 320.00C (AAPL261123C320000) Stock Options Chain | Quotes & News', 'Apple (AAPL) Stock Forum and Discussion', 'Apple (AAPL) wins EU approval for new chip plant', 'AAPL shares rise on iPhone demand', 'Apple AAPL supplier deal expands']);
+    if (/삼성전자/.test(q)) return feed(['삼성전자 비스포크 큐커 멀티 명절 선물세트, 쇼핑백 포함, 1세트', '삼성전자, 평택 새 공장 착공', '삼성전자 노조 임금 협상 타결']);
+    return text(rss('', queryName(u)));
+  } });
+  const titles = (code) => (read(root, 'news.json')[code]?.items || []).map((x) => x.title);
+  assert.deepEqual(titles('AAPL').filter((t) => /chart|Tokenized|Options Chain|Forum/i.test(t)), [], '페이지 뺌: ' + titles('AAPL').join(' / '));
+  assert.ok(titles('AAPL').includes('Apple (AAPL) wins EU approval for new chip plant'), '기사는 그대로: ' + titles('AAPL').join(' / '));
+  assert.ok(!titles('005930').some((t) => /쇼핑백/.test(t)) && titles('005930').includes('삼성전자, 평택 새 공장 착공'), '쇼핑 상품 목록 뺌: ' + titles('005930').join(' / '));
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
