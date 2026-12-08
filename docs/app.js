@@ -716,12 +716,15 @@ const priceOnly = (title) => { const t = coreTitle(title); return PRICE_ONLY.som
 // ① 그날 나온 같은 방향의 [특징주] → ② 같은 방향 기사(미국은 티커 뒤에 움직임 + 원인이 오는 제목 먼저) → ③ 방향을 알 수 없는 기사 → ④ 여러 종목 나열·'[오늘의 …]' 모음·리포트 요약·주가 전망 글·칼럼 꼭지 순.
 // 같은 등급 안에서는 최신순. 방향은 제목의 오름·내림 말, 없으면 호재·악재 태그(내린 날의 '수주 1조 돌파' 같은 호재 기사는 이유 아님).
 const LISTING_RE = /(ELW|ETN|ETF|리츠|스팩)[^…]{0,30}상장|신규\s*상장/;
+// 공시 모음 기사('[개장 전 주요 공시]롯데렌탈·코오롱티슈진·배럴·LIG D&A 등')는 이유 아님 · 날짜로 시작하는 기사는 그 날짜가 거래일일 때만(163차, scripts/sources.mjs와 같음)
+const DISC_ROUNDUP_RE = /^\[[^\]]*공시[^\]]*\](?=(?:[^·ㆍ・,]*[·ㆍ・,]){2}).*\s(?:등|외)(?:\s?\.{2,3}\s?\d+건)?\s*$/;
+const otherDayLead = (t, day) => { const m = /^(\d{1,2})일,/.exec(String(t ?? '')); return !!m && +m[1] !== +String(day).slice(6, 8); };
 // 기부·봉사 같은 사회공헌 기사('…김장 김치 2500박스 이웃에 전달') — 주가 움직임의 원인이 아니라 이유에서 뺀다(31차, 봇·화면 같게)
 // 채용(공채)·사내 행사 기사도 같은 규칙(39차 — '안랩, 하반기 공채…', 'HD현대중공업, 난타 공연 관람…근로자 화합 목적', 'K리그-HD현대일렉트릭, 축구 교실')
 // 미국 13F 보유 변동 공시('… $AMZN Shares Sold by … LLC')도 이유 아님(48차 — 봇은 받을 때도 뺀다)
 // 인버스 상품 기사('SOL SK하이닉스 인버스2X 지난주 수익률 1위')·관람 행사('근로자 난타 관람')·수상 홍보('… 대표 글로벌품질경영인대상 수상')도 이유 아님(52차)
 // 스포츠 기사(103차 — scripts/sources.mjs SPORTS_RE와 같은 글 · 봇은 받을 때도 뺀다)
-const SPORTS_RE = /(?<!지)배구|V-?리그|KOVO|K리그|범실|블로킹|서브\s?리시브|승점|\d연승|\d연패|홈\s?개막전|홈경기|원정경기|\[(?:IS\s[^\]]*|게임노트)\]|\d\s?(?:대|-|:)\s?\d\s*(?:완승|완패|완파|승리|패배|격파|일축|역전)|라이온즈|트윈스|이글스|베어스|타이거즈|자이언츠|랜더스|히어로즈|다이노스|스코어\s?예측|승리\s?확률/;
+const SPORTS_RE = /(?<!지)배구|V-?리그|KOVO|K리그|범실|블로킹|서브\s?리시브|승점|\d연승|\d연패|홈\s?개막전|홈경기|원정경기|\[(?:IS\s[^\]]*|게임노트)\]|\d\s?(?:대|-|:)\s?\d\s*(?:완승|완패|완파|승리|패배|격파|일축|역전)|라이온즈|트윈스|이글스|베어스|타이거즈|자이언츠|랜더스|히어로즈|다이노스|스코어\s?예측|승리\s?확률|경기\s?(?:결과|일정)|선발\s?라인업|슈퍼리그|프리미어\s?리그|분데스리가|라리가|세리에\s?A|챔피언스\s?리그|직관\s?(?:경기|맞대결|빅매치)|원더독스|신인감독/;
 // 스포츠 기사(SPORTS_RE)·'우승'·[사진]·[포토] 사진 기사도 이유 아님(103차 — '삼성 우승 기념? …주가 급락에 개미들 풍자'·'[사진]현대건설 조던, '대각선 공격'')
 // 고객 행사·경품·포인트·할인과 ESG 평가 기사도 이유 아님(159차, 봇과 같음 — 12/7 SK텔레콤 +4.70%의 AI 진단 '여행 일정 등록 고객 대상 포인트 제공 이벤트로 상승'·HD건설기계 +2.80%
 // 'CDP 기후변화 대응 평가 2년 연속 최고 등급'). '특가법'·'세제 혜택'·'코스피 300포인트'·'투자 포인트'·'빅이벤트'는 그대로
@@ -777,7 +780,8 @@ const REPORT_RE = /^\[리포트\s?브리핑\]|목표가\s*[\d,]+\s*원/;
 // '…저평가론 고개' 같은 의견 글도(107차 — 11/25 효성중공업 -8.68%의 이유가 11/24 '목표가 낮춰도 주가는 한참 아래…효성중공업·HD현대일렉 저평가론 고개')
 // 물음표가 든 꼭지의 해설·인물 연재('[💸이 기업은 어떻게 돈을 버는가?] …'·'[Who Is ?] …')와 영어 낚시 제목('Did Plug Power's Fall Catch You Out? What Investors Missed'·
 // '… The Answer Might Surprise You'·'… Here's My Honest Take.'·'SA Asks: …'·GuruFocus '… -- Now Undervalued? GF Score: 100/100')도 같은 등급(159차, 봇과 같음)
-const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분석|횡보|무슨\s?일|주가\s?전망|봤더니|[‘'"]이것[’'"]|[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|\?\s*$|^\[[^\]]*[①-⑳][^\]]*\]|\[[^\]]*(?:이\s?종목|[eE]종목|추천|전망|리포트|고수|탐구|풍향계|돋보기|줌인|종목\s?분석|종목\s?진단)[^\]]*\]|\b[Ss]tock\s+[Ff]orecasts?\b|\b[Pp]rice\s+[Pp]redictions?\b|\b[Pp]rice\s+[Ff]orecasts?\b|\b[Tt]rending\s+[Ss]tock\b|\[(?:장중)?수급포착\]|\[MK시그널\]|\[공매도[^\]]*\]|^\[(?:거래소|유가증권|코스피|코스닥)\s?(?:외국인|기관|개인)[^\]]*\]|\d{1,2}월\s*(?:\d\s*주차|첫째\s?주|둘째\s?주|셋째\s?주|넷째\s?주|다섯째\s?주)|최근\s*\d+\s*거래일|\d+\s*거래일\s*연속|[‘'"]이\s?(?:주식|종목)[’'"]|대응\s?전략|^[\d.]+%\s*(?:상승|하락)한\s[^,]+,\s|(?:점검|짚은|짚어본|살펴본)한?\s[^,]+,\s*[\d.]+%\s*(?:상승|하락)$|\s[\d.]+%\s*(?:상승|하락)…\s*[^…]+(?:변수|관건|주목)$|에\s*시선(?:…|$)|\(Rating\s(?:Upgrade|Downgrade)\)|^[^:]{2,50}:\s.+\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN):[A-Z.]+\)$|^[^:]{2,40}:\s*(?:Strong\s)?(?:Buy|Sell|Hold)\b|\bLooks?\s(?:Fully|Fairly|Over|Under)\s?(?:Priced|Valued)\b|\b(?:May\sBe|Looks)\s(?:Undervalued|Overvalued)\b|^Prediction:|\s-\s*Here'?s\sWhy$|저평가론|고평가론|\[산업\s?오늘\]|(?<![-–]\s?)(?![어아])[가-힣]나\s*$|(?:노려라|눈여겨\s?(?:봐라|보라)|주목을)\s*$|\[[^\]]*(?:지수선물|주식선물)[^\]]*\]|(?:이유|까닭|배경|비결|원인)(?:는|은)?\s*['"’”]?\s*$|\[[^\]]*[?？][^\]]*\]|What\s+Investors\s+Missed|Answer\s+(?:Might|May|Could|Will)\s+Surprise|My\s+Honest\s+(?:Take|Answer)|^SA\s+Asks:|\s--\s.*\bGF\s+(?:Score|Value)\b|^Got\s+\$[\d,.]+\s*[KkMm]?\?/;
+// 날짜로 시작하는 자동 수급 기사('07일, 기관 코스닥에서 …')·주간 수급 꼭지('[주간 코스닥 기관] …')도 같은 등급(163차, 봇과 같음)
+const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분석|횡보|무슨\s?일|주가\s?전망|봤더니|[‘'"]이것[’'"]|[가-힣]까\s*(?:[?？]|$|…|\.\.\.|\s:\s)|\?\s*$|^\[[^\]]*[①-⑳][^\]]*\]|\[[^\]]*(?:이\s?종목|[eE]종목|추천|전망|리포트|고수|탐구|풍향계|돋보기|줌인|종목\s?분석|종목\s?진단)[^\]]*\]|\b[Ss]tock\s+[Ff]orecasts?\b|\b[Pp]rice\s+[Pp]redictions?\b|\b[Pp]rice\s+[Ff]orecasts?\b|\b[Tt]rending\s+[Ss]tock\b|\[(?:장중)?수급포착\]|\[MK시그널\]|\[공매도[^\]]*\]|^\[(?:거래소|유가증권|코스피|코스닥)\s?(?:외국인|기관|개인)[^\]]*\]|\d{1,2}월\s*(?:\d\s*주차|첫째\s?주|둘째\s?주|셋째\s?주|넷째\s?주|다섯째\s?주)|최근\s*\d+\s*거래일|\d+\s*거래일\s*연속|[‘'"]이\s?(?:주식|종목)[’'"]|대응\s?전략|^[\d.]+%\s*(?:상승|하락)한\s[^,]+,\s|(?:점검|짚은|짚어본|살펴본)한?\s[^,]+,\s*[\d.]+%\s*(?:상승|하락)$|\s[\d.]+%\s*(?:상승|하락)…\s*[^…]+(?:변수|관건|주목)$|에\s*시선(?:…|$)|\(Rating\s(?:Upgrade|Downgrade)\)|^[^:]{2,50}:\s.+\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN):[A-Z.]+\)$|^[^:]{2,40}:\s*(?:Strong\s)?(?:Buy|Sell|Hold)\b|\bLooks?\s(?:Fully|Fairly|Over|Under)\s?(?:Priced|Valued)\b|\b(?:May\sBe|Looks)\s(?:Undervalued|Overvalued)\b|^Prediction:|\s-\s*Here'?s\sWhy$|저평가론|고평가론|\[산업\s?오늘\]|(?<![-–]\s?)(?![어아])[가-힣]나\s*$|(?:노려라|눈여겨\s?(?:봐라|보라)|주목을)\s*$|\[[^\]]*(?:지수선물|주식선물)[^\]]*\]|(?:이유|까닭|배경|비결|원인)(?:는|은)?\s*['"’”]?\s*$|\[[^\]]*[?？][^\]]*\]|What\s+Investors\s+Missed|Answer\s+(?:Might|May|Could|Will)\s+Surprise|My\s+Honest\s+(?:Take|Answer)|^SA\s+Asks:|\s--\s.*\bGF\s+(?:Score|Value)\b|^Got\s+\$[\d,.]+\s*[KkMm]?\?|^\d{1,2}일,\s?(?:외국인|외인|기관|개인)|\[주[간가]\s?(?:코스닥|코스피|거래소|유가증권)?\s?(?:외국인|외인|기관|개인|순매수|순매도)/;
 // 물음표 없이 '…이유는·까닭은·배경은·비결은'으로 끝나는 제목도 같은 등급(136차, 봇과 같음)
 // 개별 주식선물 시황 꼭지('[코스피 지수선물 옵션] …')도 같은 등급(132차, 봇과 같음) // 끝 '…노려라·…눈여겨 봐라·…주목을' 종목 추천 꼭지(127차 — 11/30 대덕전자 +9.74%의 이유가 11/29 '…삼성전기·대덕전자 눈여겨 봐라')
 const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c); };
@@ -807,6 +811,8 @@ const moveWhy = (t, names) => (names || []).some((n) => { const i = tickerAt(t, 
 // 154차 — '…134% 폭등'·'주가 폭락'·'[이주의 Bull기둥]'(주간 급등 종목 꼭지)도 그날 거래를 전한 말(12/7 엑스게이트 +0.95%의 이유가 12/5 '…일주일 새 134% 폭등 [이주의 Bull기둥]')
 const PAST_MOVE_RE = /\[(?:ET|美|미국\s?)?특징주\]|\[마감분석\]|^[^\s,…·[]+(?:\s[^\s,…·]+)?,?\s(?:장중\s*)?\d[\d만,.]*원(?:\s*(?:진입|돌파|회복|안착|터치|도달|거래|기록))?\s*…|장중|장\s?초반|애프터마켓|프리마켓|시간외|불기둥|bull\s?기둥|상한가|하한가|주가[가는]?\s?(?:약세|강세|상승|하락|급등|급락|폭등|폭락|보합)|\d+(?:\.\d+)?(?:%|퍼센트)\s?대?\s?(?:상승|하락|급등|급락|폭등|폭락|강세|약세|조정|올라|오른|올랐|내려|내린|내렸|떨어|뛰었|빠졌|오름|내림|↑|↓)|\d[\d,]*원\s?(?:대\s?)?(?:으로\s?)?(?:약세|강세|상승|하락|급등|급락|마감|내려|올라|내린|오른)|\b(?:ris(?:e|es|ing)|rose|fall(?:s|ing)?|fell|jump(?:s|ed)?|drop(?:s|ped)?|gain(?:s|ed)?|slid(?:e|es|ing)?|sink(?:s|ing)?|sank|surg(?:e|es|ed)|climb(?:s|ed)?|tumbl(?:e|es|ed)|plung(?:e|es|ed)|soar(?:s|ed)?|slip(?:s|ped)?)\s+(?:by\s+)?[\d.]+%|(?:강세|약세|상승|하락|급등|급락|반등)\s*…\s*[+-]?\d+(?:\.\d+)?%\s*$/i;
 // 끝이 '…강세…3.01%'처럼 그날 등락률로 끝나는 자동 기사도 그날 거래를 전한 말(139차, 봇과 같음)
+// 거래일 전 기사 제목의 '오늘·금일'은 그 기사 날 일(163차, 봇과 같음 — '오늘날'은 아님)
+const TODAY_WORD_RE = /오늘(?!날)|금일/;
 // 앞 평일(YYYYMMDD) — 봇 scripts/util.mjs prevWeekday와 같음(토·일을 건너뜀 · 공휴일은 모름)
 function prevWeekdayYmd(ymd) {
   const t = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8));
@@ -820,10 +826,12 @@ function pickReasonNews(items, pct, day, ymd, names = [], now = null) {
   const dir = (it) => newsDir(it, names);
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
-  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
+  return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && prNews(it.title))
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         || (weakTitle(it.title) && !REPORT_RE.test(it.title)))) // 지난 날의 약한 글도 오늘 이유 아님 — 증권사 리포트 요약은 그대로(138차, 봇과 같음)
       && !(day && Number.isFinite(it.pubMs) && ymd(it.pubMs) < prevWeekdayYmd(day)) // 앞 평일보다 오래된 기사는 오늘 이유 아님(146차, 봇과 같음)
+      && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && TODAY_WORD_RE.test(it.title)) // 거래일 전 기사 제목의 '오늘·금일'은 그 기사 날 일(163차, 봇과 같음)
+      && !(day && otherDayLead(it.title, day)) // 'DD일, …'로 시작하는 기사는 그 날짜가 거래일일 때만(163차, 봇과 같음)
       && !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day)) // 거래일이 지난 뒤엔 그 뒤에 나온 기사도 그날 이유 아님(134차, 봇과 같음 — 개장 전 '왜 움직였나'는 지난 거래일 것)
     .map((it, i) => [tier(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2] || null;
 }

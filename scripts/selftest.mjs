@@ -7968,6 +7968,68 @@ await test("지수 핵심 기사(162차 — 12/8 09:29 코스피 5,222 '오늘�
   } finally { Date.now = realNow; }
   assert.deepEqual(heads, ['코스피, 외국인 매도에 2600선 후퇴', '코스피, 2750선에서 밀려 하락 출발'], heads.join(' / '));
 });
+await test("이유에서 뺄 글(163차, 봇·화면 같음 — 12/8 LIG D&A -6.21%의 이유가 '[개장 전 주요 공시]롯데렌탈·코오롱티슈진·배럴·LIG D&A 등', 심텍 -2.74%가 12/7 18:35 '07일, 기관 코스닥에서 …', HD현대일렉트릭 -5.22%가 12/7 08:32 '…10종목 오늘 공매도 금지'): 공시 모음은 뺌 · 'DD일, …' 자동 수급은 그 날짜가 거래일일 때만(약한 글) · 주간 수급 꼭지는 약한 글 · 거래일 전 '오늘·금일' 기사는 이유·AI 입력에서 뺌(큰 소식 되짚기엔 안 씀) · 스포츠 더함", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  for (const k of ['DISC_ROUNDUP_RE', 'TODAY_WORD_RE', 'SPEC_RE', 'SPORTS_RE', 'PAST_MOVE_RE', 'otherDayLead']) assert.equal(appJs.match(new RegExp(`const ${k} = (.+);`))[1], srcJs.match(new RegExp(`const ${k} = (.+);`))[1], '화면 = 봇 ' + k);
+  // 공시 모음 — 10/20~12/8 뉴스 제목 18,166건 중 27건(모두 여러 회사의 공시를 늘어놓은 것) · 회사 하나의 공시 기사·끝의 '급등'·다른 꼭지는 아님
+  for (const t of ['[개장 전 주요 공시]롯데렌탈·코오롱티슈진·배럴·LIG D&A 등', '[주요공시] 삼성전자, SK하이닉스, 삼성이앤에이, 인화정공, 진도, 미래아이앤지 외',
+    "[공시] CJ ENM·휴림로봇 '공매도 금지', 대한광통신·썸에이지 '투자경고' 등...52건", '[전일 주요공시] SK하이닉스ㆍLG화학ㆍ현대건설ㆍ삼성전기 등', '[전날 주요공시] 삼성전자·기아·삼성전기 등'])
+    assert.equal(src.DISC_ROUNDUP_RE.test(t), true, t);
+  for (const t of ['[공시] 삼성E&A, 삼성전자 기흥 골조공사 계약', '[공시]HD현대중공업, 1조원 규모 LNG선 수주', '[공시] 삼성전자, 자사주 소각 등', '[공시 Pick] 삼성E&A, 3분기 호실적·자사주 소각 결정에 주가 15% 급등',
+    '롯데렌탈·코오롱티슈진·배럴·LIG D&A 등 [개장 전 주요 공시]', '[단독] 삼성전자·SK하이닉스·LG전자, 美 관세 대응 협의체 구성 등'])
+    assert.equal(src.DISC_ROUNDUP_RE.test(t), false, t);
+  // 거래일 전 기사 제목의 '오늘·금일' — '오늘날'은 아님 · 지난 시세 말(PAST_MOVE_RE)엔 안 넣음: 큰 소식 되짚기에서 개장 전 '…오늘 3분기 실적 발표'가 빠지지 않게
+  for (const [t, m] of [['HD현대일렉트릭·카카오페이 등 10종목 오늘 공매도 금지', true], ['삼성전자 주가, 오늘 왜 급락했나?', true], ['금일 상한가 종목', true], ['오늘날 반도체 산업의 위상', false], ['HD현대일렉트릭, 美 변압기 수주', false]])
+    assert.equal(src.TODAY_WORD_RE.test(t), m, t);
+  assert.equal(src.PAST_MOVE_RE.test('SK하이닉스, 오늘 3분기 실적·주주환원 발표'), false, '지난 시세 말은 그대로');
+  assert.equal(src.themeRecap('SK하이닉스, 오늘 3분기 실적·주주환원 발표', [{ code: '000660', name: 'SK하이닉스' }]), false, '큰 소식 되짚기 아님');
+  // 이유 고르기(pickReasonNews) — 봇·화면 같음
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews, weakTitle })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const day = '20261208';
+  const it = (title, iso) => ({ title, pubMs: T(iso), sentiment: src.tagSentiment(title) });
+  const both = (list, pct, names = []) => {
+    const a = src.pickReasonNews(list, pct, day, kst, names), b = f.pickReasonNews(list, pct, day, kst, names);
+    assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음: ' + list.map((x) => x.title).join(' / '));
+    return a?.title ?? null;
+  };
+  const HDX = 'HD현대일렉트릭·카카오페이 등 10종목 오늘 공매도 금지';
+  assert.equal(both([it(HDX, '2026-12-07T08:32:00+09:00')], -5.22, ['HD현대일렉트릭']), null, '거래일 전 오늘 기사는 이유 아님');
+  assert.equal(both([it(HDX, '2026-12-08T08:32:00+09:00')], -5.22, ['HD현대일렉트릭']), HDX, '그날 나온 오늘 기사는 그대로');
+  const F7 = '07일, 기관 코스닥에서 주성엔지니어링(-5.89%), 심텍(-5.87%) 등 순매도', F8 = '08일, 기관 코스닥에서 심텍(-3.02%), 주성엔지니어링(-2.11%) 등 순매도';
+  assert.equal(both([it(F7, '2026-12-07T18:35:00+09:00')], -2.74, ['심텍']), null, '지난 날 자동 수급');
+  assert.equal(both([it(F7, '2026-12-08T00:20:00+09:00')], -2.74, ['심텍']), null, '날짜가 거래일과 다름(그날 새벽에 나온 07일 기사)');
+  assert.equal(both([it(F8, '2026-12-08T18:35:00+09:00')], -3.02, ['심텍']), F8, '날짜가 거래일이면 그대로(약한 글이라 다른 원인이 없을 때만)');
+  const REAL = '심텍, 4분기 실적 눈높이 하향에 약세';
+  assert.equal(both([it(F8, '2026-12-08T18:35:00+09:00'), it(REAL, '2026-12-08T10:00:00+09:00')], -3.02, ['심텍']), REAL, '원인 기사 먼저');
+  const NC = '12일 美 소비자물가 발표 앞두고 심텍 등 반도체 기판주 약세';
+  assert.equal(both([it(NC, '2026-12-08T10:00:00+09:00')], -3.02, ['심텍']), NC, "'DD일 …'(쉼표 없음)은 날짜로 시작하는 기사 아님");
+  const LIG = '[개장 전 주요 공시]롯데렌탈·코오롱티슈진·배럴·LIG D&A 등';
+  assert.equal(both([it(LIG, '2026-12-08T08:25:00+09:00')], -6.21, ['LIG D&A']), null, '공시 모음은 이유 아님');
+  const ONE = '[공시] 삼성E&A, 삼성전자 기흥 골조공사 계약';
+  assert.equal(both([it(ONE, '2026-12-08T08:25:00+09:00')], 3.1, ['삼성E&A']), ONE, '회사 하나의 공시 기사는 그대로');
+  // 약한 글 — 날짜로 시작하는 자동 수급·주간 수급 꼭지('주가'로 잘못 쓴 것 포함)
+  for (const t of [F7, '[주간 코스닥 기관] 로봇주 팔았다…', '[주가 코스닥 외국인] 로보티즈·레인보우로보틱스 집중 매수', '삼성전자 1위 [주간 코스닥 순매수- 2026년 11월30일~12월4일]']) {
+    assert.equal(src.weakTitle(t), true, t); assert.equal(f.weakTitle(t), true, '화면 ' + t);
+  }
+  for (const t of ['07일, 삼성전자 HBM4 공급 계약', '주간 외국인 순매수 1위 삼성전자, HBM 공급 확대', NC]) { assert.equal(src.weakTitle(t), false, t); assert.equal(f.weakTitle(t), false, '화면 ' + t); }
+  // 스포츠 — 해외 축구 경기 결과·라인업·리그 이름·예능 '신인감독 김연경' 직관 경기 · '축구장 10배'·'직관적'·'경기 둔화'·'경기도'는 아님
+  for (const t of ['루체른 대 파두츠 경기 결과', '신인감독 김연경 원더독스 직관 경기', '프리미어리그 선발 라인업 발표', '챔피언스리그 16강 대진', '세리에 A 개막전', '토트넘 경기일정', '분데스리가 득점 순위', '라리가 엘클라시코', '슈퍼리그 개막'])
+    assert.equal(src.SPORTS_RE.test(t), true, t);
+  for (const t of ['축구장 10배 규모 데이터센터', '직관적인 UI로 승부', '경기 둔화 우려에 코스피 하락', '경기 부양책 기대', '경기도 일정 조율']) assert.equal(src.SPORTS_RE.test(t), false, t);
+  // AI 입력 — 거래일 전 '오늘' 기사는 종합분석에 넘기지 않음 · 그날 '오늘' 기사·'오늘' 없는 지난 기사는 그대로
+  src.resetState(); src.setAiBudget(null);
+  NET.routes = routes(); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  const quote = { ok: true, code: '267260', market: 'KR', name: 'HD현대일렉트릭', price: 700000, changePct: -5.22, high: 740000, low: 695000, asOf: '2026-12-08T10:30:00+09:00' };
+  const items = [it('HD현대일렉트릭, 오늘 美 변압기 공장 증설 발표', '2026-12-08T09:10:00+09:00'), it(HDX, '2026-12-07T08:32:00+09:00'), it('HD현대일렉트릭, 북미 변압기 수주 2조 돌파', '2026-12-07T15:00:00+09:00')];
+  await src.aiStockAnalysis({ quote, news: { ok: true, items }, flow: null, history: null, disclosures: null, schedule: [], now: T('2026-12-08T10:31:00+09:00') });
+  const body = NET.bodies.find((b, i) => isGemini(NET.calls[i])) || '';
+  assert.ok(body.includes('오늘 美 변압기 공장 증설') && body.includes('북미 변압기 수주 2조'), '그날 오늘 기사·오늘 없는 지난 기사는 넘김: ' + body.slice(0, 700));
+  assert.ok(!body.includes('10종목 오늘 공매도 금지'), '거래일 전 오늘 기사는 뺌');
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
