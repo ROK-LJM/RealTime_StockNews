@@ -1701,6 +1701,35 @@ export function mergeHeads(own, peer, now = Date.now()) {
   return all.map((h, i) => ({ h, i, p: priceOnly(h.title) ? 1 : 0 }))
     .sort((a, b) => a.p - b.p || (b.h.pubMs || 0) - (a.h.pubMs || 0) || a.i - b.i).map((x) => x.h).slice(0, INDEX_POOL);
 }
+// 162차 — 오늘 핵심 기사가 아닌 지수 기사. ① 장중엔 오늘 개장 전에 나온 국내 '…마감' 기사(지난 장 마감 시황 — 12/8 09:29 코스피 '오늘의 핵심' 넷째가 12/7 17:05
+// '코스피, 장중 등락 거듭 약보합 마감…'이었고, 09:20 코스닥 AI 핵심 '…코스닥 지수가 1.31% 하락'의 근거가 12/7 'AI 투심 위축 속 코스피 5220선 마감…코스닥도 0.58% 하락'이었다 ·
+// 11/16~12/8 장중 274회차 중 44회차에 화면 앞 3건에 섞였고 10회차는 그날 개장 뒤 판단의 근거). 미국 장 마감 기사('뉴욕증시, … 하락 마감')는 오늘 원인일 수 있어 그대로
+const US_MKT_RE = /뉴욕|나스닥|다우|S&P|월가|[美미]\s?(?:국\s?)?증시|Nasdaq|Dow\b|Wall\s?St/i;
+export const pastCloseHead = (h, openMs) => !!h && Number.isFinite(h.pubMs) && h.pubMs < openMs && /마감/.test(String(h.title)) && !US_MKT_RE.test(String(h.title));
+// ② 제목 속 지수 수준('코스피, 장중 5580 돌파'·'코스닥 700선')이 모두 지금 지수·전날 종가 ±5% 밖인 기사 — 지난 기사를 다시 올린 글(12/8 09:29 코스피 5,222에 TradingView가
+// 01:19로 올린 '삼전·하이닉스 쌍끌이…코스피, 장중 5580 돌파 '새 역사'')·먼 전망('코스피 3900선까지 급락할 수도…')·회고('’9000피’ 때 팔린 ELS…') · 11/16~12/8 되짚기에서
+// 수준이 든 지수 기사 267건 중 12건, 모두 그날 원인 아님. 수준은 제목에 그 지수 이름이 있을 때 코스피 2000~9999·코스닥 300~1500의 숫자(뒤에 %·억·원·년·월·'마감' 같은
+// 말이 붙거나 더 긴 숫자의 일부면 아님 — '3,200억 순매수'·'2026년'·'[1201마감체크]'·'코스닥:122640') · 띠(bands)는 fetch.mjs가 지수 이름별로 levelBand로 넘긴다
+const IDX_RANGE = { 코스피: [2000, 9999], 코스닥: [300, 1500] };
+const LEVEL_RE = /(?<![\d.,])(\d{1,2},\d{3}|\d{3,4})(?:\.\d+)?(?!\d|,\d|\.\d|\s?(?:%|퍼센트|조|억|만|천|원|년|월|일|주|개|명|배|달러|위|호|차|건|가구|세대|종|곳|회|번|마감|bp))/g;
+export const levelBand = (price, pct) => {
+  if (!(price > 0)) return null;
+  const prev = Number.isFinite(pct) && pct > -100 ? price / (1 + pct / 100) : price;
+  return [Math.min(price, prev) * 0.95, Math.max(price, prev) * 1.05];
+};
+// 대괄호 꼬리표 속 숫자는 지수 수준이 아니다 — 12/4 코스닥 기사 '코스닥 반등의 ‘복병’ 된 CB…주가 급락에 불어난 잠재 매물 [투자360]'의 360(꼭지 이름)·'[1208 장중시황]'(날짜)
+const TITLE_TAG_RE = /\[[^\]]*\]|【[^】]*】/g;
+export function levelOff(title, bands) {
+  const t = String(title ?? ''), lv = [];
+  for (const m of t.replace(TITLE_TAG_RE, ' ').matchAll(LEVEL_RE)) {
+    const v = Number(m[1].replace(/,/g, ''));
+    for (const [name, [lo, hi]] of Object.entries(IDX_RANGE)) {
+      const b = bands && bands[name];
+      if (b && v >= lo && v <= hi && t.includes(name)) lv.push(v >= b[0] && v <= b[1]);
+    }
+  }
+  return lv.length > 0 && lv.every((ok) => !ok);
+}
 // 원인 말(150차) — 제목에서 원인을 담은 말의 낱말: 따옴표 말 뒤 '에·發·여파·쇼크·충격·우려·공포·소식·탓'('…'오픈AI 매출부진'에 하락 전환' → 오픈AI·매출부진) ·
 // '…發'('미국 AI發 투심 악화' → AI) · '… 소식에'·'… 우려에(로·속·확산)'·'… 여파'·'… 쇼크'·'… 충격'·'… 공포'·'… 탓'('오픈AI 매출 부진 소식에 코스닥 급락' → 오픈AI·매출).
 // 지수·수급·등락·나라 이름 같은 흔한 말은 뺀다('외국인 매도 우려에 하락' → 없음) · '공포지수'처럼 뒤에 말이 붙으면 원인 말 아님 · 맨 앞 '[속보]' 같은 꼭지는 뗌
@@ -1759,7 +1788,7 @@ export function indexQuery(name, changePct, open) {
 }
 export const indexNews = (q) => googleNews(q, true, 2);
 // items: 미리 받은 이 지수 기사(150차 — fetch.mjs가 두 지수 기사를 먼저 받는다 · 없으면 여기서 받음) · peer: 같은 방향으로 크게 움직이는 다른 지수의 기사(함께 씀)
-export async function getIndexReason(name, changePct, prev = null, now = Date.now(), open = isKrSession(now), { items: got = null, peer = null } = {}) {
+export async function getIndexReason(name, changePct, prev = null, now = Date.now(), open = isKrSession(now), { items: got = null, peer = null, bands = null } = {}) {
   const { dir, q } = indexQuery(name, changePct, open);
   // (aiSig가 없던 이전 형식은 sig가 곧 판단 당시 입력)
   // 판단 근거 검색어(aiQuery, 68차) — 장중엔 지금 검색어와 다른 기사로 만든 판단을 90분 안이어도 다시 한다(67차 직전 13:45 '증시 마감' 기사로 만든
@@ -1770,7 +1799,9 @@ export async function getIndexReason(name, changePct, prev = null, now = Date.no
     ? { ai: prev.ai, aiAt: prev.aiAt ?? null, aiSig: prev.aiSig ?? prev.sig ?? null, aiQuery: basisQ, aiPct: Number.isFinite(prev.aiPct) ? prev.aiPct : Number(sigMove(prev.aiSig ?? prev.sig) || NaN) }
     : { ai: null, aiAt: null, aiSig: null, aiQuery: null, aiPct: null };
   try {
-    const items = mergeHeads(Array.isArray(got) ? got : await indexNews(q), peer, now);
+    // 162차 — 오늘 핵심 기사가 아닌 것(장중의 지난 장 국내 마감 기사·제목 속 지수 수준이 지금과 동떨어진 기사)은 빼고 고른다(화면 기사·AI 입력 모두)
+    const openMs = krOpenAt(now), fit = (list) => (Array.isArray(list) ? list : []).filter((h) => h && !(open && pastCloseHead(h, openMs)) && !levelOff(h.title, bands));
+    const items = mergeHeads(fit(Array.isArray(got) ? got : await indexNews(q)), peer && fit(peer), now);
     const sig = `${Math.round(changePct ?? 0)}|${items.slice(0, 4).map((i) => i.title).join('|')}`;
     let { ai, aiAt, aiSig, aiQuery, aiPct } = keep;
     // 137차 — 보합(±1%) 안에서도 판단 때와 방향이 뒤집혀 0.5%p 넘게 움직였으면 90분 안이어도 다시(12/2 13:45 코스닥 +0.75%에 만든 '…코스닥 지수가 0.75% 상승세'가

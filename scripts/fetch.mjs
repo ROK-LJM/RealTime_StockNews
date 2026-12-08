@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
   aiNoCauseOf, noCauseLine, PROMO_RE,
@@ -141,10 +141,12 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
         });
         // 150차 — 두 지수 기사를 먼저 받아, 같은 방향으로 크게 움직이면(둘 다 급락·급등) 서로의 오늘 기사를 함께 쓴다(12/4 코스닥 검색은 어제·아침 기사만 물고 있었다)
         const got = await Promise.all(plan.map((p) => (p.pre ? null : indexNews(p.q).catch(() => null))));
+        // 162차 — 지수 이름별 수준 띠(지금 지수·전날 종가 ±5%) — 제목 속 수준이 모두 띠 밖인 기사(다시 올린 지난 기사·먼 전망)는 핵심 기사에서 뺀다
+        const bands = Object.fromEntries(plan.map((p) => [p.nm, levelBand(p.idx?.price, p.changePct)]));
         for (const [k, p] of plan.entries()) {
           const { naverSym, nm, idx, changePct, prevBrief, prevReason, open, pre } = p, o = plan[1 - k];
           const peer = p.dir !== 'flat' && o.dir === p.dir ? got[1 - k] : null;
-          const [flow0, reason] = await Promise.all([getIndexFlow(naverSym), pre ? prevReason : getIndexReason(nm, changePct, prevReason, now, open, { items: got[k], peer })]);
+          const [flow0, reason] = await Promise.all([getIndexFlow(naverSym), pre ? prevReason : getIndexReason(nm, changePct, prevReason, now, open, { items: got[k], peer, bands })]);
           // 139차 — 개장 전(동시호가)엔 오늘 수급이 아직 0이라(화면 '외국인 0억·기관 0억·개인 0억 · 오늘') 지난 장 확정치를 그대로 둔다(화면 '12/3 기준') —
           // 장이 열려 숫자가 생기면 오늘 값 · 지난 값도 없거나 0이면 받은 그대로
           const noFlow = (f) => !f || (!f.personal && !f.foreign && !f.institution);

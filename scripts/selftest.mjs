@@ -70,6 +70,8 @@ const trendIndex = { bizdate: '20261015', personalValue: '+1,000', foreignValue:
 const queryName = (u) => String(new URL(u).searchParams.get('q') || '').replace(/\s+when:\S+/, '').replace(/\s+(주가|stock)$/, '').trim();
 // 가짜 기사 시각은 한 번 실행하는 동안 고정 — 넓혀 찾는 두 번째 검색(37차)과 시각이 1초 갈리면 같은 소식 중 남는 제목이 달라져 테스트가 흔들렸다
 const RSS_PUB = new Date(Date.now() - 3600e3).toUTCString();
+// 10분 전 기사 시각도 한 번 실행하는 동안 고정(162차) — 부를 때마다 만들면 넓혀 찾는 두 번째 검색이 1초 경계를 넘을 때 두 번째 검색어로 만든 제목('삼성전자 OR 삼전, 정기 임원 인사 발표')이 남아 32차 시험이 흔들렸다
+const PUB10 = new Date(Date.now() - 600e3).toUTCString();
 function rss(tag = '', name = '') {
   const pub = RSS_PUB; // 최근 2일 필터 통과
   const items = [1, 2, 3].map((i) => `<item><title>${tag ? `${tag} ` : ''}${name ? `${name} ` : ''}테스트 뉴스 ${i} 급등 - 테스트일보</title><link>https://news.example.com/a${i}</link><pubDate>${pub}</pubDate><source url="https://news.example.com">테스트일보</source></item>`).join('');
@@ -1639,7 +1641,7 @@ await test('급등락 기록(24차): 우선주는 기사 속 보통주 이름으
 await test('급등락 기록(23차): 정정·자회사 공시는 맞는 뉴스가 없을 때만 이유 · 예전에 남긴 그런 공시 이유는 맞는 뉴스가 생기면 바꿈', async () => {
   await withDartKey(async () => {
     const rows = { ...DART_ROWS, '00126380': [['20261015000999', '[기재정정]타법인주식및출자증권취득결정']] };
-    const item = (t) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/1</link><pubDate>${new Date(Date.now() - 600e3).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`;
+    const item = (t) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/1</link><pubDate>${PUB10}</pubDate><source url="https://news.example.com">테스트일보</source></item>`;
     const noNews = () => text('<?xml version="1.0"?><rss><channel></channel></rss>');
     const withNews = (m, u) => text(`<?xml version="1.0"?><rss><channel>${item(`${queryName(u)}, 대규모 수주 소식에 급등`)}</channel></rss>`);
     const root = workspace();
@@ -1662,7 +1664,7 @@ await test('급등락 기록: 이유로 쓸 뉴스는 시세 안내 기사를 �
   // 예전 기록에 시세 안내 기사가 이유로 남아 있고 지금도 그런 기사뿐이면 그 이유를 지키지 않고 비운다
   const r2 = workspace();
   writeData(r2, 'moves.json', { '005930': [{ d: '20261015', p: 4, r: '삼성전자 주가, 10월 15일 장중 70,000원 4.00% 상승', s: 'news' }] });
-  const onlyPrice = (m, u) => { const name = queryName(u); return text(`<?xml version="1.0"?><rss><channel><item><title>${name} 주가 상승 중 - 테스트일보</title><link>https://news.example.com/p</link><pubDate>${new Date(Date.now() - 600e3).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`); };
+  const onlyPrice = (m, u) => { const name = queryName(u); return text(`<?xml version="1.0"?><rss><channel><item><title>${name} 주가 상승 중 - 테스트일보</title><link>https://news.example.com/p</link><pubDate>${PUB10}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`); };
   await pipeline(r2, { gemini: () => text('upstream error', 500), krAt: NOW_KR, news: onlyPrice });
   assert.deepEqual(read(r2, 'moves.json')['005930'][0], { d: '20261015', p: 4.2, r: '', s: '' });
   // 18차: 예전 뉴스 이유가 오늘 움직임과 반대 성격(오른 날의 악재 기사)이면 지키지 않고, 같은 성격이면 지킨다
@@ -1949,7 +1951,7 @@ await test('이유(30차): 오늘 움직임과 방향이 반대인 공시(내린
 });
 await test('급등락 기록(30차): 그날 움직임과 방향이 반대인 공시는 이유가 아님(내린 날의 공급계약 체결 → 뉴스) · 방향이 맞는 공시는 그대로 · 예전에 남긴 반대 방향 공시 이유는 바꿈', async () => {
   await withDartKey(async () => {
-    const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + new Date(Date.now() - 600e3).toUTCString() + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
+    const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + PUB10 + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
     const downNews = (m, u) => text('<?xml version="1.0"?><rss><channel>' + item(queryName(u) + ', 반도체 업황 우려에 급락') + '</channel></rss>');
     const base = { gemini: () => text('upstream error', 500), krAt: NOW_KR, krPct: { '005930': -4.2, '000660': 0.3 }, news: downNews };
     const contract = { ...DART_ROWS, '00126380': [['20261015000321', '단일판매ㆍ공급계약체결']] };
@@ -1968,7 +1970,7 @@ await test('급등락 기록(30차): 그날 움직임과 방향이 반대인 공
 await test('급등락 기록(111차): 지난 공시는 앞 평일 것까지만(월요일엔 금요일까지) — 이틀 전 합병 결정 공시는 오늘 이유가 아님 · 예전에 남긴 오늘 공시 이유도 그 창 밖이면 바꿈 · [첨부추가]는 정정 공시처럼 원래 공시 뒤(봇·화면 같음)', async () => {
   assert.deepEqual(['20261015', '20261012', '20261013', '20261011', '20261017'].map((d) => util.prevWeekday(d)), ['20261014', '20261009', '20261012', '20261009', '20261016'], '목→수 · 월→금 · 화→월 · 일→금 · 토→금');
   await withDartKey(async () => {
-    const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + new Date(Date.now() - 600e3).toUTCString() + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
+    const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + PUB10 + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
     const downNews = (m, u) => text('<?xml version="1.0"?><rss><channel>' + item(queryName(u) + ', 반도체 업황 우려에 급락') + '</channel></rss>');
     const base = { gemini: () => text('upstream error', 500), krAt: NOW_KR, krPct: { '005930': -4.2, '000660': 0.3 }, news: downNews };
     const rows = (...r) => ({ ...DART_ROWS, '00126380': r });
@@ -2141,7 +2143,7 @@ await test('이유(31차): 시장보다 덜 움직인 종목도 방향 모를 �
 });
 await test('급등락 기록(32차): 시장보다 덜 움직인 날은 방향 모를 기사 대신 시장 흐름 이유 · 같은 방향 기사는 그대로 · 시장보다 더 움직였으면 기사 · 예전 약한 기사·시장 흐름 이유 다시 보기 · 화면 지난 급등락은 흐린 글자 · 시세 안내 "…상승 기록" · 영어 전망 글 맨 뒤(봇·화면 같음)', async () => {
   const list = { v: 2, kr: [['005930', '삼성전자', 'KOSPI', 1], ['000660', 'SK하이닉스', 'KOSPI', 2]], us: [['AAPL', '애플', 'Apple Inc.', 'NASDAQ', 1]], meta: {} };
-  const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + new Date(Date.now() - 600e3).toUTCString() + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
+  const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + PUB10 + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
   const newsOf = (tail) => (m, u) => text('<?xml version="1.0"?><rss><channel>' + (tail ? item(queryName(u) + tail) : '') + '</channel></rss>');
   const base = { gemini: () => text('upstream error', 500), krAt: NOW_KR, idxPct: -6 };
   const mv = (root) => read(root, 'moves.json')['005930'][0];
@@ -2236,7 +2238,7 @@ await test('스포츠 기사(103차): 현대건설 여자배구단·삼성 라�
   const op = '목표가 낮춰도 주가는 한참 아래…효성중공업·HD현대일렉 저평가론 고개';
   assert.equal(src.weakTitle(op), true, '봇 저평가론'); assert.equal(f.weakTitle(op), true, '화면 저평가론');
   // 봇 — 받을 때 뺌([사진]은 목록에 둠)
-  const item = (t, i) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/s' + i + '</link><pubDate>' + new Date(Date.now() - 600e3).toUTCString() + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
+  const item = (t, i) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/s' + i + '</link><pubDate>' + PUB10 + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
   const feed = (ts) => text('<?xml version="1.0"?><rss><channel>' + ts.map(item).join('') + '</channel></rss>');
   const root = workspace();
   await pipeline(root, { news: (mm, u) => (queryName(u).includes('삼성전자')
@@ -2484,7 +2486,7 @@ await test('이유(99차): 지수와 같은 방향으로 더 움직인 종목은
     ['“환율·비용 직격탄에 꺾인 3분기 실적…하지만 한화오션엔 ‘3년치 곳간’이 있다”', '악재'], ['현대차, 美 관세에 수익성 적신호', '악재']]) assert.equal(src.tagSentiment(t).label, l, t);
   // 급등락 기록 — 같은 기준(코스피 -6%에 삼성전자 -8%)
   const list = { v: 2, kr: [['005930', '삼성전자', 'KOSPI', 1], ['000660', 'SK하이닉스', 'KOSPI', 2]], us: [['AAPL', '애플', 'Apple Inc.', 'NASDAQ', 1]], meta: {} };
-  const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + new Date(Date.now() - 600e3).toUTCString() + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
+  const item = (t) => '<item><title>' + t + ' - 테스트일보</title><link>https://news.example.com/1</link><pubDate>' + PUB10 + '</pubDate><source url="https://news.example.com">테스트일보</source></item>';
   const newsOf = (tail) => (m, u) => text('<?xml version="1.0"?><rss><channel>' + (tail ? item(queryName(u) + tail) : '') + '</channel></rss>');
   const base = { gemini: () => text('upstream error', 500), krAt: NOW_KR, idxPct: -6 };
   const mv = (root) => read(root, 'moves.json')['005930'][0];
@@ -4749,7 +4751,7 @@ await test("이유(134차): 그 거래일이 지난 뒤(다음 날 개장 전·�
   assert.equal(w.whyOf({ code: 'A', name: '가나', market: 'KR', ok: true, changePct: 5, asOf: new Date(Date.now() - 2 * 864e5).toISOString() }), null, '화면 — 지난 거래일 움직임에 오늘 기사 아님');
   assert.equal(w.whyOf({ code: 'A', name: '가나', market: 'KR', ok: true, changePct: 5, asOf: new Date().toISOString() })?.text, '가나, 대규모 수주 소식에 급등', '화면 — 오늘 움직임엔 오늘 기사');
   // 봇 급등락 기록: 시세는 10/15 것, 지금은 다음 날 개장 전 — 그 뒤에 나온 기사는 10/15 이유가 아니다(같은 기사도 10/15 장중이면 이유)
-  const news = (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)}, 대규모 수주 소식에 급등 - 테스트일보</title><link>https://news.example.com/n</link><pubDate>${new Date(Date.now() - 600e3).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
+  const news = (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)}, 대규모 수주 소식에 급등 - 테스트일보</title><link>https://news.example.com/n</link><pubDate>${PUB10}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
   const r1 = workspace(), r2 = workspace();
   await pipeline(r1, { gemini: () => text('upstream error', 500), krAt: NOW_KR, news });
   assert.equal(read(r1, 'moves.json')['005930'][0].s, 'news', '그날 장중엔 기사');
@@ -4979,7 +4981,7 @@ await test("왜 움직였나(143차): 국내 종목의 업종 대표 ETF가 간�
   assert.notEqual(read(r2, 'moves.json')['005930'][0].r, '간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', '지난날 받은 것은 안 씀');
   // 약한 글뿐이면 간밤 미국 업종 · 시장 흐름 안(코스피 +4%에 +4.2%)이면 시장 흐름 줄
   const NXF = { at: T('2026-10-14T22:30:00Z'), session: '20261014', sectors: [{ name: '반도체', etf: 'SOXX', pct: 4.35, codes: ['005930'] }], news: [] };
-  const weak = (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)} 주가 전망, 지지선 지킬까? - 테스트일보</title><link>https://news.example.com/w</link><pubDate>${new Date(Date.now() - 600e3).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
+  const weak = (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)} 주가 전망, 지지선 지킬까? - 테스트일보</title><link>https://news.example.com/w</link><pubDate>${PUB10}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
   const r3 = workspace();
   writeData(r3, 'overnight.json', NXF);
   await pipeline(r3, { gemini: () => text('upstream error', 500), news: weak, krAt: NOW_KR });
@@ -6944,7 +6946,9 @@ await test('지수 원인 빨리(150차): 원인 말(따옴표 말·發·소식�
   src.setAiBudget(null);
   // ⑤ 봇 — 두 지수 기사를 먼저 받아 같은 방향이면 함께(둘 다 -2.5%) · 방향이 다르면(코스닥 +0.3% 보합) 따로
   const feed = (list) => `<?xml version="1.0"?><rss><channel>${list.map((y, i) => `<item><title>${y.title} - 테스트일보</title><link>https://news.example.com/f${i}</link><pubDate>${new Date(y.pubMs).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`).join('')}</channel></rss>`;
-  const byQ = (m, u) => { const q = new URL(u).searchParams.get('q'); return text(feed(/^코스피 급락 이유/.test(q) ? [OPEN_AI, US_AI] : /^코스닥 (?:급락 이유|장중)/.test(q) ? KQ : [])); };
+  // 가짜 지수 값은 2,600 — 제목 속 지수 수준도 그 근처로(162차부터 지금·전날 종가 ±5% 밖 수준을 적은 지수 기사는 뺌)
+  const OPEN_AI_B = { ...OPEN_AI, title: "코스피 장중 2600 반납…'오픈AI 매출부진'에 하락 전환" };
+  const byQ = (m, u) => { const q = new URL(u).searchParams.get('q'); return text(feed(/^코스피 급락 이유/.test(q) ? [OPEN_AI_B, US_AI] : /^코스닥 (?:급락 이유|장중)/.test(q) ? KQ : [])); };
   const realNow = Date.now;
   try {
     Date.now = () => NOW; // 구글 뉴스 '최근 2일' 거름도 그 시각으로
@@ -6958,13 +6962,13 @@ await test('지수 원인 빨리(150차): 원인 말(따옴표 말·發·소식�
       return { kospi: bs.find((y) => y.key === 'KOSPI'), kosdaq: bs.find((y) => y.key === 'KOSDAQ'), prompt };
     };
     let p = await runAt(null);
-    assert.equal(p.kosdaq.reason.headlines[0].title, OPEN_AI.title, '코스닥 목록에 코스피 기사(오픈AI)');
-    assert.ok(p.prompt('코스닥').includes(OPEN_AI.title), '코스닥 AI 입력에도');
+    assert.equal(p.kosdaq.reason.headlines[0].title, OPEN_AI_B.title, '코스닥 목록에 코스피 기사(오픈AI)');
+    assert.ok(p.prompt('코스닥').includes(OPEN_AI_B.title), '코스닥 AI 입력에도');
     assert.ok(p.kospi.reason.headlines.some((y) => y.title === KQ[0].title), '코스피에도 코스닥 오늘 기사');
     assert.ok(!p.kospi.reason.headlines.some((y) => y.title === KQ[1].title), '다른 지수의 지난 날 기사는 아님');
     p = await runAt(0.3);
     assert.deepEqual(p.kosdaq.reason.headlines.map((y) => y.title), [KQ[0].title, KQ[1].title], '방향이 다르면 코스닥은 제 기사만');
-    assert.deepEqual(p.kospi.reason.headlines.map((y) => y.title), [OPEN_AI.title, US_AI.title], '코스피도 제 기사만');
+    assert.deepEqual(p.kospi.reason.headlines.map((y) => y.title), [OPEN_AI_B.title, US_AI.title], '코스피도 제 기사만');
   } finally { Date.now = realNow; }
   // ⑥ 화면 — 분석 뒤 새 기사(오늘·근거 뉴스와 다른 것·지금 방향과 반대 말만 있는 제목은 뺌) 최신 2건
   const vm = await import('node:vm');
@@ -7905,6 +7909,64 @@ await test("이유(161차 — 12/7 현대건설 +2~4%의 '왜 움직였나'·급
     assert.deepEqual(await mv({ idxPct: 3.5, news: newsOf(), dartRows: {} }, OLD), DISC, '예전 공시 이유는 시장 흐름으로 안 바꿈');
     assert.deepEqual(await mv({ news: newsOf() }, { r: NEWS[1], s: 'news' }), NEWS, '예전 기사 이유는 그 공시로 안 바꿈');
   });
+});
+await test("지수 핵심 기사(162차 — 12/8 09:29 코스피 5,222 '오늘의 핵심'에 TradingView가 01:19로 다시 올린 '…코스피, 장중 5580 돌파 '새 역사''·12/7 17:05 '…약보합 마감'이, 09:20 코스닥 AI 핵심 근거에 12/7 'AI 투심 위축 속 코스피 5220선 마감…'이 있었다): 장중엔 오늘 개장 전에 나온 국내 '…마감' 기사는 빼고(미국 장 마감 기사는 그대로) · 제목 속 지수 수준이 모두 지금 지수·전날 종가 ±5% 밖이면 뺌 · 봇이 지수별 띠를 넘김", async () => {
+  // 수준 띠 — 지금 지수·전날 종가(등락으로 셈) ±5%
+  const band = src.levelBand(5222.55, -0.03);
+  assert.ok(band[0] > 4961 && band[0] < 4962 && band[1] > 5485 && band[1] < 5486, String(band));
+  assert.equal(src.levelBand(0, 1), null, '지수 값이 없으면 띠 없음');
+  const bands = { 코스피: band, 코스닥: src.levelBand(698, -1.31) };
+  // 수준이 모두 띠 밖 — 11/16~12/8 되짚기 실제 제목 + 지어낸 것
+  for (const t of ["삼전·하이닉스 쌍끌이…코스피, 장중 5580 돌파 '새 역사'", '’9000피’ 때 팔린 ELS, 내달부터 만기…코스피 42% 급락에 긴장 By EBN', "\"코스피 3900선까지 급락할 수도…의무공개매수제도 '원점 재검토' 필요\"",
+    '코스피 5% 급락한 날 나온 ‘7000 전망’··· 자문사 CEO 3명 중 2명 예상', '내일 증시 ‘블랙먼데이’ 오나…삼성·하이닉스 해외 추정가 급락, 코스피 4500선 위협', '인공지능 투자 불확실성과 미국 금리 인상, 코스피 4,200선 위기',
+    '[AI 대전환의 명암] ③ 코스피 9000 끌어올렸다 반토막 ‘거품일까 혁명일까’', '코스닥 1000 시대 열릴까'])
+    assert.equal(src.levelOff(t, bands), true, '벗어남: ' + t);
+  // 그대로 — 띠 안 수준·수준 아닌 숫자(단위·날짜·더 긴 숫자·다른 지수 이름 없음)·둘 중 하나라도 띠 안
+  for (const t of ['엔비디아 급락에 삼전닉스도 ‘파란불’…코스피 장중 5100선 후퇴', 'AI 투심 위축 속 코스피 5220선 마감…코스닥도 0.58% 하락', '[속보] 코스피, 美 반도체주 약세에 2.11% 하락 출발...장중 낙폭 만회 시도',
+    '코스피 5,222.55(-0.03%) 마감', '코스닥 700선 붕괴', '코스피, 외국인 3,200억 순매수에 5300선 회복', '코스피 외국인 3,200억 순매도…기관은 매수', '[1201마감체크] 코스피, 외국인 매수에 4거래일 연속 상승... 코스닥은 하락',
+    '코스피200 선물 강세', '코스닥150 지수 하락', '코스피, 2026년 마지막 거래일 약보합', 'YEST(코스닥:122640)를 주목해야 할 이유는 다음과 같습니다.', 'S&P 500, 7,222선 마감…나스닥도 하락',
+    '코스피 장중 5580 돌파·코스닥 700선', '“어제는 5100, 오늘은 5580”…코스피 급등',
+    '코스닥 반등의 ‘복병’ 된 CB…주가 급락에 불어난 잠재 매물 [투자360]', '[1208 장중시황] 코스닥, 외국인 매도에 하락', '【1208 장중】 코스닥, 외국인 매도에 약세'])
+    assert.equal(src.levelOff(t, bands), false, '그대로: ' + t);
+  assert.equal(src.levelOff("삼전·하이닉스 쌍끌이…코스피, 장중 5580 돌파 '새 역사'", null), false, '띠가 없으면 안 봄');
+  assert.equal(src.levelOff('코스피 5%대 급락, 하루 만에 5000선 반납한 이유는? 엔비디아發 반도체 충격', { 코스피: src.levelBand(4697.51, -6.16) }), false, '전날 종가(5,006) 쪽 수준은 그날 기사(11/25)');
+  // 지난 장 국내 마감 기사 — 오늘 개장(12/8 09:00) 전에 나온 '…마감'
+  const openMs = src.krOpenAt(T('2026-12-08T09:29:00+09:00'));
+  const h = (title, at) => ({ title, pubMs: T(at) });
+  for (const x of [h('코스피, 장중 등락 거듭 약보합 마감…코스닥도 소폭 하락', '2026-12-07T17:05:00+09:00'), h('AI 투심 위축 속 코스피 5220선 마감…코스닥도 0.58% 하락', '2026-12-07T15:40:00+09:00'),
+    h('[환율마감] 강달러에 증시 급락까지 겹쳤는데… 원/달러 환율이 오히려 하락한 이유는?', '2026-12-07T15:50:00+09:00'), h('[11.26(목) 한국장 마감] 동반 상승 (코스피 +0.29%, 코스닥 +0.78%)', '2026-12-07T16:00:00+09:00')])
+    assert.equal(src.pastCloseHead(x, openMs), true, '지난 장 마감: ' + x.title);
+  for (const x of [h('뉴욕증시, 테슬라·엔비디아 급락에 3대 지수 모두 하락 마감…나스닥 1.49%↓', '2026-12-08T08:28:00+09:00'), h('반도체주 반등에 나스닥 상승, 11월은 하락 마감', '2026-12-08T06:30:00+09:00'),
+    h('[속보] 코스피, 美 반도체주 약세에 2.11% 하락 출발...장중 낙폭 만회 시도', '2026-12-08T09:05:00+09:00'), h('코스피 장중 등락…오전 장 마감 앞두고 약세', '2026-12-08T11:50:00+09:00'),
+    h("삼전·하이닉스 쌍끌이…코스피, 장중 5580 돌파 '새 역사'", '2026-12-08T01:19:00+09:00')])
+    assert.equal(src.pastCloseHead(x, openMs), false, '그대로: ' + x.title);
+  // getIndexReason — 장중엔 둘 다 빼고(다른 지수 기사도), 띠가 없으면 수준은 안 봄, 장 밖엔 마감 기사 그대로
+  src.resetState(); src.setAiBudget(null);
+  NET.routes = routes(); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  const now = T('2026-12-08T09:29:00+09:00');
+  const items = [h('엔비디아 급락에 삼전닉스도 ‘파란불’…코스피 장중 5100선 후퇴', '2026-12-08T09:18:00+09:00'), h('[속보] 코스피, 美 반도체주 약세에 2.11% 하락 출발...장중 낙폭 만회 시도', '2026-12-08T09:05:00+09:00'),
+    h("삼전·하이닉스 쌍끌이…코스피, 장중 5580 돌파 '새 역사'", '2026-12-08T01:19:00+09:00'), h('코스피, 장중 등락 거듭 약보합 마감…코스닥도 소폭 하락', '2026-12-07T17:05:00+09:00'),
+    h('뉴욕증시, 테슬라·엔비디아 급락에 3대 지수 모두 하락 마감…나스닥 1.49%↓', '2026-12-08T08:28:00+09:00')];
+  const titles = (r) => r.headlines.map((x) => x.title);
+  assert.deepEqual(titles(await src.getIndexReason('코스피', -0.03, null, now, true, { items, bands })), [items[0].title, items[1].title, items[4].title], '장중');
+  assert.equal((await src.getIndexReason('코스피', -0.03, null, now, true, { items })).headlines.length, 4, '띠가 없으면 지난 장 마감 기사만 뺌');
+  const r3 = titles(await src.getIndexReason('코스피', -0.03, null, T('2026-12-08T16:30:00+09:00'), false, { items, bands }));
+  assert.ok(r3.includes(items[3].title) && !r3.includes(items[2].title), '장 밖엔 마감 기사 그대로 · 수준 벗어난 기사는 뺌: ' + r3.join(' / '));
+  const peer = [h('코스닥 1000선 돌파 새 역사', '2026-12-08T01:30:00+09:00'), h('코스닥, 외국인 매도에 690선 후퇴', '2026-12-08T09:20:00+09:00')];
+  const r4 = titles(await src.getIndexReason('코스피', -1.5, null, now, true, { items: items.slice(0, 2), peer, bands }));
+  assert.ok(r4.includes(peer[1].title) && !r4.includes(peer[0].title), '다른 지수 기사도 같은 규칙: ' + r4.join(' / '));
+  // 봇(fetch.mjs) — 지수별 띠를 넘김: 코스피 2,600(-1.2%, 전날 2,631)에 '…3200선 돌파'는 빼고 '…2750선에서 밀려'·'…2600선 후퇴'는 그대로 · 장중이라 지난 장 마감 기사도 뺌
+  const idxItem = (t, ms) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/${encodeURIComponent(t)}</link><pubDate>${new Date(ms).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`;
+  const idxNews = (m, u) => (!/코스피|코스닥/.test(decodeURIComponent(u)) ? text(rss('', queryName(u)))
+    : text(`<?xml version="1.0"?><rss><channel>${idxItem('코스피, 외국인 매도에 2600선 후퇴', NOW_KR - 10 * MIN)}${idxItem("코스피, 장중 3200선 돌파 '새 역사'", NOW_KR - 20 * MIN)}${idxItem('코스피, 2750선에서 밀려 하락 출발', NOW_KR - 150 * MIN)}${idxItem('코스피, 기관 매수에 약보합 마감', NOW_KR - 20 * 3600e3)}</channel></rss>`));
+  const root = workspace(), realNow = Date.now;
+  let heads;
+  try {
+    Date.now = () => NOW_KR; // 구글 뉴스 '최근 2일' 거름도 그 시각으로(150차 시험과 같음)
+    await pipeline(root, { news: idxNews, krAt: NOW_KR });
+    heads = read(root, 'market.json').briefs.find((b) => b.key === 'KOSPI').reason.headlines.map((x) => x.title);
+  } finally { Date.now = realNow; }
+  assert.deepEqual(heads, ['코스피, 외국인 매도에 2600선 후퇴', '코스피, 2750선에서 밀려 하락 출발'], heads.join(' / '));
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
