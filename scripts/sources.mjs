@@ -1450,6 +1450,22 @@ export function historyStats(history, quote = null) {
 // 3 = 70차(배경지식 금지·그 종목 재료 없는 날·시세 안내 기사 뺌 — 11/13 '트럼프 당선 이후…'·'실적 부진 우려'가 그날 기록에 굳지 않게)
 //     74차 진단 짧은 끝맺음도 3(70차 배포 뒤 판 3 진단이 하나도 만들어지기 전에 배포 — 다시 분석할 땐 늘 그때 지시문을 쓴다)
 export const ANALYSIS_PV = 3;
+// 자회사 공시(181차) — '유상증자결정(종속회사의주요경영사항)'은 그 종목이 아니라 자회사(종속회사)의 증자다. AI 입력엔 '[증자·사채] 유상증자결정(종속회사의주요경영사항)'으로
+// 들어가 12/9 삼성전자(-2.41%) 한 줄 진단이 '모덱서스 인수 결정에도 불구하고 유상증자 등 공시 영향으로 하락'이었다(그날 삼성전자 공시 3건 중 자체 공시는
+// '타법인주식및출자증권취득결정' 1건 — 오늘 공시는 앞 2건만 넣어 자회사 공시 2건에 밀려 빠졌다). AI에겐 '[자회사 공시] 유상증자결정 — 이 회사가 아니라 자회사(종속회사)의 일'로 적고
+// 그 종목 자체 공시를 먼저 넣는다
+export const SUB_DISC_RE = /\((?:종속회사|자회사)의주요경영사항\)/;
+export const discForAi = (d) => (SUB_DISC_RE.test(d.title) ? `[자회사 공시] ${d.title.replace(SUB_DISC_RE, '')} — 이 회사가 아니라 자회사(종속회사)의 일` : `[${d.tag || '기타'}] ${d.title}`);
+const ownDiscFirst = (l) => [...l.filter((d) => !SUB_DISC_RE.test(d.title)), ...l.filter((d) => SUB_DISC_RE.test(d.title))];
+// AI가 자회사 공시의 증자·감자를 그 종목 일로 쓴 것(181차) — 결과에 증자(유증)·감자가 있는데 '자회사·종속'이라는 말이 없고, 입력(자회사 공시 마디를 뺀)에
+// 그 말이 없으면 그 말('증자'·'감자')을 돌려준다. 입력에 그 종목 자체의 증자 공시·기사가 있으면 그대로
+export function subMisread(text, src) {
+  const t = String(text ?? ''), own = String(src ?? '').replace(/\[자회사 공시\][^/\n]*/g, '');
+  if (/자회사|종속/.test(t)) return null;
+  if (/증자|유증/.test(t) && !/증자|유증/.test(own)) return '증자';
+  if (/감자/.test(t) && !/감자/.test(own)) return '감자';
+  return null;
+}
 // 뉴스·수급·추세·시세를 모두 넘겨 Gemini가 "오늘 왜 이렇게 움직이는지"를 종합 분석. 키 없거나 실패 시 null.
 export async function aiStockAnalysis({ quote, news, flow, history, disclosures, schedule, market = null, now = Date.now() }) {
   if (!GEMINI_KEY || !quote) return null;
@@ -1503,7 +1519,7 @@ export async function aiStockAnalysis({ quote, news, flow, history, disclosures,
   const discs = us ? [] : (disclosures?.items || []).slice(0, 5);
   const discLines = discs.map((d) => {
     const ds = String(d.date || '');
-    return `- ${ds === today ? '오늘' : `${ds.slice(4, 6)}/${ds.slice(6, 8)}`} [${d.tag || '기타'}] ${d.title}`;
+    return `- ${ds === today ? '오늘' : `${ds.slice(4, 6)}/${ds.slice(6, 8)}`} ${discForAi(d)}`; // 자회사 공시는 자회사의 일로(181차)
   }).join('\n');
   // 그 종목만의 재료가 없는 날(70차) — 수집된 뉴스(원인 아닌 기사·시세 안내 뺀)도 오늘 공시도 없으면 원인을 지어내지 말고 재료가 없다고, 요인도 확인되는 것만.
   // 지난 7일 뉴스 없이 만든 종합분석 31/384건에서 HD현대에너지솔루션 '트럼프 당선 이후 신재생에너지 정책 불확실성'(11/13)·안랩 '정치 테마주로서의 강한
@@ -1551,8 +1567,11 @@ export async function aiStockAnalysis({ quote, news, flow, history, disclosures,
     model: r.model,
     ...(mk ? { mkt: mk.name } : {}), // 화면 면책 문구의 근거에 '시장'
   };
-  const bad = inventedEvent([a.headline, a.summary, ...a.factors, a.outlook].join(' '), prompt); // 입력에 없는 큰 사건(154차 — 12/4 '비상계엄 선포에 따른 코스피 급락…')
+  const said = [a.headline, a.summary, ...a.factors, a.outlook].join(' ');
+  const bad = inventedEvent(said, prompt); // 입력에 없는 큰 사건(154차 — 12/4 '비상계엄 선포에 따른 코스피 급락…')
   if (bad) { console.log(`    종합분석 버림(${quote.code} — 입력에 없는 '${bad}'): ${a.headline}`); return null; }
+  const sub = subMisread(said, prompt); // 자회사 공시의 증자·감자를 이 회사 일로(181차)
+  if (sub) { console.log(`    종합분석 버림(${quote.code} — 자회사 공시의 '${sub}'를 이 회사 일로): ${a.headline}`); return null; }
   return a;
 }
 
@@ -1566,7 +1585,7 @@ export async function aiStockBriefs(list, now = Date.now()) {
   if (!GEMINI_KEY || rows.length < 2) return null;
   const sgn = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
   const today = new Date(now + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ''); // 한국 날짜 — 공시 접수일과 같은 기준
-  const lines = rows.map(({ quote: q, news, disclosures, market }, i) => {
+  const rowTexts = rows.map(({ quote: q, news, disclosures, market }, i) => {
     const us = q.market === 'US' || q.currency === 'USD';
     const tz = us ? 'America/New_York' : 'Asia/Seoul';
     const qt = Date.parse(q.asOf);
@@ -1576,13 +1595,14 @@ export async function aiStockBriefs(list, now = Date.now()) {
     const pub = (it) => (Number.isFinite(it.pubMs) ? it.pubMs : 0);
     const day = ymdIn(Number.isFinite(qt) ? qt : now, tz); // 그 종목 거래일 — 거래일 전 시세 기사는 뺌(104차)
     const heads = (news?.items || []).filter((it) => it && it.title && !CSR_RE.test(it.title) && !priceOnly(it.title) && !pastMove(it, tz, day)).sort((a, b) => pub(b) - pub(a)).slice(0, 3).map((it) => datedTitle(it, tz));
-    const discs = us ? [] : (disclosures?.items || []).filter((d) => d && d.title && String(d.date) === today).slice(0, 2).map((d) => `[${d.tag || '기타'}] ${d.title}`);
+    const discs = us ? [] : ownDiscFirst((disclosures?.items || []).filter((d) => d && d.title && String(d.date) === today)).slice(0, 2).map(discForAi); // 자체 공시 먼저 · 자회사 공시는 자회사의 일로(181차)
     const when = STATE_KO[q.marketStatus] || ''; // 장중 종목에 '마감했다'고 쓰지 않게(61차)
     return `[${i + 1}] ${q.name || q.code}(${us ? '미국' : '한국'} ${q.code}) · ${mdOf(ymdIn(Number.isFinite(qt) ? qt : now, tz))} 거래일 ${sgn(q.changePct ?? 0)}%${when ? `(${when})` : ''}`
       + (mk ? ` · 시장 ${mk.name} ${sgn(mk.pct)}%${Array.isArray(mk.events) && mk.events.length ? `(오늘 ${mk.events.join('·')})` : ''}` : '')
       + (discs.length ? `\n  오늘 공시: ${discs.join(' / ')}` : '')
       + `\n  뉴스: ${heads.length ? heads.join(' / ') : '(수집된 뉴스 없음)'}`;
-  }).join('\n');
+  });
+  const lines = rowTexts.join('\n');
   const prompt =
     `너는 증시 애널리스트다(답은 한국어로). 아래 종목들이 오늘 크게 움직였다. 종목마다 오늘 왜 움직였는지 핵심 원인을 한 문장으로 진단하라.\n` +
     `뉴스 앞 [월/일]은 기사 날짜 — 거래일 전 기사는 그날까지 이어진 재료일 때만 원인으로. 근거가 약하면 단정하지 말 것.\n` +
@@ -1601,7 +1621,9 @@ export async function aiStockBriefs(list, now = Date.now()) {
     const row = rows[(parseInt(x && x.no, 10) || 0) - 1], h = String((x && x.headline) || '').trim().replace(/[.。]+$/, ''); // 끝 마침표 뗌(74차)
     if (row && h && !out[row.quote.code]) {
       const bad = inventedEvent(h, prompt); // 입력에 없는 큰 사건(154차)
+      const sub = bad ? null : subMisread(h, rowTexts[rows.indexOf(row)]); // 자회사 공시의 증자·감자를 이 회사 일로(181차 — 그 종목 줄만 봄)
       if (bad) console.log(`    한 줄 진단 버림(${row.quote.code} — 입력에 없는 '${bad}'): ${h}`);
+      else if (sub) console.log(`    한 줄 진단 버림(${row.quote.code} — 자회사 공시의 '${sub}'를 이 회사 일로): ${h}`);
       else out[row.quote.code] = { headline: h.slice(0, 120), model: r.model };
     }
   }

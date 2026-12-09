@@ -8944,6 +8944,58 @@ await test("시장 일정 소식(180차, 12/9 사용자 '왜 큰 소식에 곧 �
   assert.equal(read(r4, 'macro.json').items.length, 2, '봇 기본은 켬');
 });
 
+await test("자회사 공시는 자회사의 일로(181차, AI 입력·결과 — 12/9 삼성전자 한 줄 진단 '모덱서스 인수 결정에도 불구하고 유상증자 등 공시 영향으로 하락': 그날 유상증자는 자회사 공시)", async () => {
+  // 공시를 AI 글로
+  assert.equal(src.discForAi({ tag: '증자·사채', title: '유상증자결정(종속회사의주요경영사항)' }), '[자회사 공시] 유상증자결정 — 이 회사가 아니라 자회사(종속회사)의 일');
+  assert.equal(src.discForAi({ tag: 'M&A', title: '타법인주식및출자증권취득결정(자회사의주요경영사항)' }), '[자회사 공시] 타법인주식및출자증권취득결정 — 이 회사가 아니라 자회사(종속회사)의 일', '자회사의주요경영사항도');
+  assert.equal(src.discForAi({ tag: 'M&A', title: '타법인주식및출자증권취득결정' }), '[M&A] 타법인주식및출자증권취득결정', '자체 공시는 그대로');
+  assert.equal(src.discForAi({ title: '기업설명회(IR)개최(안내공시)' }), '[기타] 기업설명회(IR)개최(안내공시)', '태그 없으면 기타');
+  // 결과 검사
+  const SUBL = '  오늘 공시: [M&A] 타법인주식및출자증권취득결정 / [자회사 공시] 유상증자결정 — 이 회사가 아니라 자회사(종속회사)의 일\n  뉴스: [12/9] 삼성전자, 美 모덱서스 19조원에 인수';
+  assert.equal(src.subMisread('모덱서스 인수 결정에도 불구하고 유상증자 등 공시 영향으로 하락', SUBL), '증자', '자회사 공시의 증자를 이 회사 일로');
+  assert.equal(src.subMisread('자회사 유상증자 결정에 하락', SUBL), null, '자회사라고 밝히면 그대로');
+  assert.equal(src.subMisread('종속회사 증자 부담에 하락', SUBL), null, '종속회사라고 밝혀도');
+  assert.equal(src.subMisread('모덱서스 인수 부담에 하락', SUBL), null, '증자·감자 말이 없으면 그대로');
+  assert.equal(src.subMisread('유상증자 결정에 급락', '  오늘 공시: [증자·사채] 유상증자결정\n  뉴스: (수집된 뉴스 없음)'), null, '자체 공시에 있으면 그대로');
+  assert.equal(src.subMisread('유상증자 결정에 급락', '  오늘 공시: [자회사 공시] 감자결정 — 이 회사가 아니라 자회사(종속회사)의 일 / [증자·사채] 유상증자결정'), null, '자회사 마디 뒤의 자체 공시');
+  assert.equal(src.subMisread('대규모 유상증자 우려에 하락', '  뉴스: [12/9] 가나, 3000억 유증 추진'), null, "기사의 '유증'");
+  assert.equal(src.subMisread('감자 결정에 하락', '  오늘 공시: [자회사 공시] 감자결정 — 이 회사가 아니라 자회사(종속회사)의 일'), '감자', '감자도');
+  assert.equal(src.subMisread('무상증자 기대에 상승', ''), '증자', '입력 어디에도 없으면');
+  assert.deepEqual([src.subMisread('', 'x'), src.subMisread(null, null)], [null, null]);
+  // 한 줄 진단 — 자체 공시 먼저·자회사 공시는 자회사의 일로 · 그 종목 줄만 보고 그 종목만 버림
+  src.resetState(); src.setAiBudget(null);
+  const reply = (o) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  const ask = async (o, fn) => { NET.routes = routes({ gemini: reply(o) }); NET.calls = []; NET.bodies = []; NET.blocked = []; const r = await quiet(fn); ask.lines = r.lines; return r.value; };
+  const body = () => JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
+  const D = (no, title, tag) => ({ date: '20261209', no, title, tag, key: true });
+  const SE_D = { ok: true, items: [D('20261209800011', '유상증자결정(종속회사의주요경영사항)', '증자·사채'), D('20261209800009', '타법인주식및출자증권취득결정(종속회사의주요경영사항)', 'M&A'), D('20261209800008', '타법인주식및출자증권취득결정', 'M&A')] };
+  const SE_N = { ok: true, items: [{ title: '삼성전자, 美 모덱서스 19조원에 인수', pubMs: T('2026-12-09T08:00:00+09:00'), link: 'https://news.example.com/se', source: '테스트일보' }] };
+  const SE = { quote: { code: '005930', name: '삼성전자', market: 'KR', changePct: -2.41, marketStatus: 'OPEN', asOf: '2026-12-09T10:59:00+09:00' }, news: SE_N, disclosures: SE_D };
+  const OT = { quote: { code: '000001', name: '가나', market: 'KR', changePct: -3.2, marketStatus: 'OPEN', asOf: '2026-12-09T10:59:00+09:00' }, news: { items: [] }, disclosures: { items: [D('20261209000001', '유상증자결정', '증자·사채')] } };
+  const now = T('2026-12-09T11:00:00+09:00');
+  const got = await ask({ items: [{ no: 1, headline: '모덱서스 인수 결정에도 불구하고 유상증자 등 공시 영향으로 하락' }, { no: 2, headline: '유상증자 결정에 하락' }] }, () => src.aiStockBriefs([SE, OT], now));
+  assert.deepEqual(Object.keys(got || {}), ['000001'], '자회사 공시의 증자를 쓴 삼성전자만 버림 — 가나는 자체 공시(다른 종목 줄의 유상증자는 안 셈)');
+  assert.ok(ask.lines.some((l) => l.includes("한 줄 진단 버림(005930 — 자회사 공시의 '증자'를 이 회사 일로): 모덱서스 인수")), ask.lines.join(' | '));
+  const p1 = body();
+  assert.ok(p1.includes('  오늘 공시: [M&A] 타법인주식및출자증권취득결정 / [자회사 공시] 유상증자결정 — 이 회사가 아니라 자회사(종속회사)의 일\n'), '자체 공시 먼저 · 2건까지: ' + p1);
+  assert.ok(p1.includes('  오늘 공시: [증자·사채] 유상증자결정\n'), '자체 공시는 그대로');
+  const ok2 = await ask({ items: [{ no: 1, headline: '모덱서스 인수 결정 속 반도체 약세에 하락' }, { no: 2, headline: '유상증자 결정에 하락' }] }, () => src.aiStockBriefs([SE, OT], now));
+  assert.deepEqual(Object.keys(ok2 || {}), ['005930', '000001'], '증자를 안 쓰면 그대로');
+  // 종합분석 — 공시 줄도 자회사의 일로 · 결과 버림
+  const quote = { ok: true, code: '005930', market: 'KR', name: '삼성전자', price: 100000, changePct: -2.41, high: 103000, low: 99000, marketStatus: 'CLOSE', asOf: '2026-12-09T15:30:00+09:00' };
+  const SA = (h, extra = {}) => ({ headline: h, summary: '모덱서스 인수 소식에도 반도체 업종 약세로 하락', factors: ['반도체 업종 약세'], outlook: '인수 세부 조건 확인 필요', ...extra });
+  const analyze = () => src.aiStockAnalysis({ quote, news: SE_N, flow: null, history: null, disclosures: SE_D, schedule: [], now: T('2026-12-09T16:00:00+09:00') });
+  assert.equal(await ask(SA('모덱서스 인수에도 유상증자 공시 영향으로 하락'), analyze), null, '종합분석 — 진단');
+  assert.ok(ask.lines.some((l) => l.includes("종합분석 버림(005930 — 자회사 공시의 '증자'를 이 회사 일로): 모덱서스 인수에도")), ask.lines.join(' | '));
+  const p2 = body();
+  assert.ok(p2.includes('- 오늘 [자회사 공시] 유상증자결정 — 이 회사가 아니라 자회사(종속회사)의 일\n') && p2.includes('- 오늘 [M&A] 타법인주식및출자증권취득결정\n'), '종합분석 공시 줄: ' + p2.slice(0, 1500));
+  assert.equal(await ask(SA('반도체 업종 약세로 하락', { factors: ['유상증자에 따른 지분 희석 우려'] }), analyze), null, '종합분석 — 요인');
+  assert.equal((await ask(SA('반도체 업종 약세로 하락', { factors: ['자회사 유상증자 참여 부담'] }), analyze))?.headline, '반도체 업종 약세로 하락', '자회사라고 밝히면 그대로');
+  assert.equal((await ask(SA('반도체 업종 약세로 하락'), analyze))?.headline, '반도체 업종 약세로 하락', '증자 말이 없으면 그대로');
+  // 도움말
+  assert.ok(fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8').includes('자회사(종속회사) 공시는 AI에게 ‘자회사의 일’이라고 밝혀 넘기고'), '도움말');
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
