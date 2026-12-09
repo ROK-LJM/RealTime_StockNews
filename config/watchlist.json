@@ -4,12 +4,12 @@
     { "code": "000660", "market": "KR", "name": "SK하이닉스" },
     { "code": "066575", "market": "KR", "name": "LG전자우", "ai": false },
     { "code": "440110", "market": "KR", "name": "파두" },
-    { "code": "034020", "market": "KR", "name": "두산에너빌리티" },
+    { "code": "034020", "market": "KR", "name": "두산에너빌리티", "ai": false },
     { "code": "009150", "market": "KR", "name": "삼성전기", "ai": false },
     { "code": "010120", "market": "KR", "name": "LS ELECTRIC" },
     { "code": "329180", "market": "KR", "name": "HD현대중공업", "ai": false },
     { "code": "042660", "market": "KR", "name": "한화오션", "ai": false },
-    { "code": "017670", "market": "KR", "name": "SK텔레콤" },
+    { "code": "017670", "market": "KR", "name": "SK텔레콤", "ai": false },
     { "code": "267270", "market": "KR", "name": "HD건설기계", "ai": false },
     { "code": "028050", "market": "KR", "name": "삼성E&A", "ai": false },
     { "code": "009830", "market": "KR", "name": "한화솔루션", "ai": false },
@@ -51,7 +51,7 @@
     { "code": "277810", "market": "KR", "name": "레인보우로보틱스" },
     { "code": "356680", "market": "KR", "name": "엑스게이트" },
     { "code": "456010", "market": "KR", "name": "아이씨티케이" },
-    { "code": "203650", "market": "KR", "name": "드림시큐리티" },
+    { "code": "203650", "market": "KR", "name": "드림시큐리티", "ai": false },
     { "code": "018260", "market": "KR", "name": "삼성에스디에스" },
     { "code": "263860", "market": "KR", "name": "지니언스" }
   ]
