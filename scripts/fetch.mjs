@@ -15,14 +15,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
-  getSidecarNews, sidecarEvents, mergeMeasures,
+  getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
   aiNoCauseOf, noCauseLine, PROMO_RE,
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
 import { dartEnabled, resetDart, dartHalted, ensureCorpTable, getDisclosures, MINOR_DISC_RE, VAGUE_DISC_RE, discDir, discSeen } from './dart.mjs';
-import { calendarDue, buildCalendar } from './calendar.mjs';
+import { calendarDue, buildCalendar, macroEvents } from './calendar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -83,7 +83,8 @@ async function marketMeasures(prev, quotes, indices, now) {
 // now: 이번 회차 기준 시각 — AI 예산 배분·분석 시각 기록에 쓴다(테스트는 고정 시각을 넘긴다).
 // refreshAll: 과거 시세·수급·뉴스를 간격과 상관없이 모두 새로 받는다(자체 테스트용, 아래 REFRESH_MIN 참고).
 // calendar: 공시 일정 달력 단계(3시간마다) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다
-export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data'), now = Date.now(), refreshAll = false, calendar = true, themes = true, extWhy = true } = {}) {
+// macro: 시장 일정 소식 단계(180차) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다(다른 테스트의 뉴스 요청 수가 흔들리지 않게)
+export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data'), now = Date.now(), refreshAll = false, calendar = true, themes = true, extWhy = true, macro = true } = {}) {
   resetState(); // 회차마다 캐시·AI 상태를 새로 시작
   fs.mkdirSync(dataDir, { recursive: true });
   const written = [];
@@ -556,6 +557,23 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       if (kept && JSON.stringify(kept) !== JSON.stringify(prev.items)) write('themes.json', { ...prev, items: kept });
     }
   } catch (e) { console.error('  ✗ 큰 소식 실패 — themes.json 유지:', e.message); }
+
+  // 6-3) 시장 일정 소식(macro.json, 180차 — 12/9 사용자 '왜 큰 소식에 곧 있을 미국 금리인상 같은건 없어? 영향력이 꽤 있는 소식이잖아'): 큰 소식은 내 종목 이름이 든
+  //      기사·내 종목 공시만 AI가 묶어 FOMC·CPI 같은 시장 전체 일정 소식이 없었다. 발표 36시간 전부터 12시간 뒤까지인 큰 시장 일정(calendar.mjs macroEvents — 공식 발표
+  //      시각)마다 구글 뉴스 기사 3건(sources.mjs getMacroNews — 최신순이라 발표 뒤엔 결과 기사가 앞)을 30분마다(발표 뒤 2시간은 10분마다) 받는다. 받기에 실패한 일정은 직전 기사 그대로
+  if (macro) try {
+    const prevM = readJson('macro.json'), evs = macroEvents(now);
+    if (macroDue(prevM, evs, now)) {
+      const old = new Map((prevM && Array.isArray(prevM.items) ? prevM.items : []).filter((x) => x && x.id).map((x) => [x.id, x]));
+      const items = [];
+      for (const e of evs) {
+        const heads = await getMacroNews(e, now).catch((err) => { console.error(`  ✗ 시장 일정 기사 실패(${e.w}) — 직전 기사 유지:`, err.message); return null; });
+        items.push({ ...e, heads: heads ?? old.get(e.id)?.heads ?? [] });
+      }
+      write('macro.json', { at: now, items });
+      console.log(`  · 시장 일정 소식 ${items.length}건(기사 ${items.reduce((n, x) => n + x.heads.length, 0)}건)`);
+    }
+  } catch (e) { console.error('  ✗ 시장 일정 소식 실패 — macro.json 유지:', e.message); }
 
   // 7) 급등락 기록(moves.json) — '지난번엔 왜 움직였나'. 종목이 ±2%(AI 분석 기준) 넘게 움직인 날마다 그날 등락과 이유 한 줄을 남긴다.
   //    날짜는 시세 시각(asOf)의 그 시장 현지 날짜 — 장중엔 회차마다 그날 기록을 고치고, 2% 아래로 돌아오면 지운다(마감 값이 기준).

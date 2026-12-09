@@ -278,7 +278,7 @@ function nyToKst(s, h, mi = 0) {
     const ms = dU(s) + ((h + off) * 60 + mi) * 60e3;
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', hourCycle: 'h23' })
       .formatToParts(ms).map((x) => [x.type, x.value]));
-    if (+p.hour === h && `${p.year}${p.month}${p.day}` === s) return { d: sOf(ms + 9 * 3600e3), h: new Date(ms + 9 * 3600e3).getUTCHours() };
+    if (+p.hour === h && `${p.year}${p.month}${p.day}` === s) return { d: sOf(ms + 9 * 3600e3), h: new Date(ms + 9 * 3600e3).getUTCHours(), ms };
   }
   return null;
 }
@@ -294,11 +294,12 @@ const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String
 // kd·b(84차) — 대시보드 '한눈에' 시장 묶음의 한 줄용: kd = 그 일이 있는 한국 날짜, b = 날짜 말('오늘'·'내일') 뒤에 붙일 말. 달 옵션 만기는 없음(한눈에엔 큰 것만)
 export function marketEvents(from, until) {
   const out = [];
-  const add = (d, m, n, w, t, s = '', kd = '', b = '') => { if (d >= from && d <= until) out.push({ d, k: 'mkt', c: '', n, m, w, t, ...(s ? { s } : {}), ...(b ? { kd: kd || d, b } : {}) }); };
-  for (const d of FOMC) { const k = nyToKst(d, 14); add(d, 'US', '미국 연준', 'FOMC', 'FOMC 금리 결정', k ? `한국 ${mdK(k.d)} 새벽 ${k.h}시 발표` : '', k?.d, k ? `새벽 ${k.h}시 FOMC 금리 결정` : ''); }
-  for (const d of US_CPI) { const k = nyToKst(d, 8, 30); add(d, 'US', '미국 노동부', '미국 CPI', '소비자물가(CPI) 발표', k ? `한국 ${mdK(k.d)} 밤 ${k.h - 12}시 30분` : '', k?.d, k ? `밤 ${k.h - 12}시 30분 미국 CPI 발표` : ''); }
-  for (const d of US_JOBS) { const k = nyToKst(d, 8, 30); add(d, 'US', '미국 노동부', '미국 고용', '고용보고서(비농업 고용) 발표', k ? `한국 ${mdK(k.d)} 밤 ${k.h - 12}시 30분` : '', k?.d, k ? `밤 ${k.h - 12}시 30분 미국 고용보고서` : ''); }
-  for (const d of BOK) add(d, 'KR', '한국은행', '금통위', '기준금리 결정(금통위)', '오전 10시쯤 발표', d, '오전 10시쯤 금통위 기준금리 결정');
+  // at(180차) — 발표 시각(UTC ms): FOMC·CPI·고용·금통위만(시장 일정 소식 macroEvents — 휴장·만기는 발표가 아니라 없음)
+  const add = (d, m, n, w, t, s = '', kd = '', b = '', at = null) => { if (d >= from && d <= until) out.push({ d, k: 'mkt', c: '', n, m, w, t, ...(s ? { s } : {}), ...(b ? { kd: kd || d, b } : {}), ...(Number.isFinite(at) ? { at } : {}) }); };
+  for (const d of FOMC) { const k = nyToKst(d, 14); add(d, 'US', '미국 연준', 'FOMC', 'FOMC 금리 결정', k ? `한국 ${mdK(k.d)} 새벽 ${k.h}시 발표` : '', k?.d, k ? `새벽 ${k.h}시 FOMC 금리 결정` : '', k?.ms); }
+  for (const d of US_CPI) { const k = nyToKst(d, 8, 30); add(d, 'US', '미국 노동부', '미국 CPI', '소비자물가(CPI) 발표', k ? `한국 ${mdK(k.d)} 밤 ${k.h - 12}시 30분` : '', k?.d, k ? `밤 ${k.h - 12}시 30분 미국 CPI 발표` : '', k?.ms); }
+  for (const d of US_JOBS) { const k = nyToKst(d, 8, 30); add(d, 'US', '미국 노동부', '미국 고용', '고용보고서(비농업 고용) 발표', k ? `한국 ${mdK(k.d)} 밤 ${k.h - 12}시 30분` : '', k?.d, k ? `밤 ${k.h - 12}시 30분 미국 고용보고서` : '', k?.ms); }
+  for (const d of BOK) add(d, 'KR', '한국은행', '금통위', '기준금리 결정(금통위)', '오전 10시쯤 발표', d, '오전 10시쯤 금통위 기준금리 결정', dU(d) + 3600e3); // 한국 10:00(쯤)
   for (const [d, why] of Object.entries(US_CLOSED)) add(d, 'US', '미국 증시', '미국 휴장', `휴장 — ${why}`, '', d, `밤 미국 휴장(${why})`);
   for (const [d, why] of Object.entries(US_EARLY)) { const k = nyToKst(d, 13); add(d, 'US', '미국 증시', '미국 조기 폐장', `오후 1시 조기 폐장 — ${why}`, k ? `한국 ${mdK(k.d)} 새벽 ${k.h}시` : '', k?.d, k ? `새벽 ${k.h}시 미국 조기 폐장(${why})` : ''); }
   for (const [d, why] of Object.entries(KR_CLOSED)) add(d, 'KR', '국내 증시', '국내 휴장', `휴장 — ${why}`, '', d, `국내 휴장(${why})`);
@@ -350,6 +351,15 @@ export function finalizeEvents(events) {
     return true;
   }).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0) || (KIND_ORDER[a.k] ?? 9) - (KIND_ORDER[b.k] ?? 9)
     || (a.m === b.m ? 0 : a.m === 'KR' ? -1 : 1) || String(a.n).localeCompare(String(b.n), 'ko') || String(a.tm || '').localeCompare(String(b.tm || '')));
+}
+// 시장 일정 소식(180차, 12/9 사용자 — '왜 큰 소식에 곧 있을 미국 금리인상 같은건 없어? 영향력이 꽤 있는 소식이잖아'): 큰 소식은 내 종목 이름이 든 기사와 내 종목
+// 공시만 AI가 묶어, 종목 이름이 없는 FOMC·CPI·고용·금통위 소식은 들어가지 않았다(12/9 봇이 받은 내 종목 기사 중 FOMC를 다룬 제목 0건). 발표 36시간 전부터 12시간 뒤까지인
+// 큰 시장 일정 — 발표 시각(at)이 있는 것만, 발표 순. id는 '일정 낱말-그 나라 날짜'(macro.json에서 같은 일정 찾기)
+export const MACRO_BEFORE_MS = 36 * 3600e3, MACRO_AFTER_MS = 12 * 3600e3;
+export function macroEvents(now) {
+  const today = sOf(now + 9 * 3600e3);
+  return marketEvents(plus(today, -3), plus(today, 3)).filter((e) => Number.isFinite(e.at) && now >= e.at - MACRO_BEFORE_MS && now < e.at + MACRO_AFTER_MS)
+    .map((e) => ({ id: `${e.w}-${e.d}`, w: e.w, t: e.t, m: e.m, kd: e.kd, b: e.b, at: e.at })).sort((a, b) => a.at - b.at);
 }
 export async function buildCalendar({ items, corpMap = null, prev = null, now }) {
   const today = kstYmd(now);

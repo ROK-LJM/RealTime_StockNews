@@ -503,6 +503,35 @@ async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], mor
   return out;
 }
 
+// ---------- 시장 일정 소식(180차) ----------
+// 큰 시장 일정(calendar.mjs macroEvents — FOMC·CPI·고용·금통위)의 기사 — 구글 뉴스(한국어, 검색어에 최근 2일)에서 그 일정 낱말이 든 제목만, 최근 2일(now 기준)이고
+// 발행 시각이 지금보다 1시간 넘게 뒤(잘못 찍힌 미래 시각)가 아닌 것만, 최신순으로 MACRO_HEADS건(발표 뒤엔 결과 기사가 저절로 앞 — 발표 전 기사보다 늘 늦다). 같은 소식·스팸은 googleNews가 거르고
+// 시세 안내 제목은 뒤로 보낸다
+export const MACRO_HEADS = 3, MACRO_NEWS_DAYS = 2;
+export const MACRO_NEWS = {
+  FOMC: { q: 'FOMC 금리', re: /FOMC|연준|파월|\bFed\b|기준\s?금리|금리\s?(?:인하|인상|동결)/i },
+  '미국 CPI': { q: '미국 소비자물가 CPI', re: /CPI|소비자\s?물가/i },
+  '미국 고용': { q: '미국 고용보고서', re: /고용\s?보고서|비농업|고용\s?지표|실업률|일자리/ },
+  금통위: { q: '금통위 기준금리', re: /금통위|기준\s?금리|한국은행|한은/ },
+};
+export async function getMacroNews(ev, now = Date.now()) {
+  const k = MACRO_NEWS[ev && ev.w];
+  if (!k) return [];
+  const items = (await googleNews(`${k.q} when:${MACRO_NEWS_DAYS}d`, true, 0, (t) => k.re.test(t)))
+    .filter((it) => Number.isFinite(it.pubMs) && it.pubMs >= now - MACRO_NEWS_DAYS * 864e5 && it.pubMs <= now + 3600e3);
+  return items.slice(0, MACRO_HEADS).map((it) => ({ t: it.title, link: it.link, src: it.source, ms: it.pubMs }));
+}
+// 다시 받을 때 — 일정이 있고, 받은 적 없거나·일정이 바뀌었거나·받은 뒤 발표 시각이 지났거나·30분 지났으면(발표 뒤 2시간은 10분 — 결과 기사를 빨리)
+export const MACRO_REFRESH_MS = 30 * 60e3, MACRO_HOT_MS = 10 * 60e3, MACRO_HOT_AFTER_MS = 2 * 3600e3;
+export function macroDue(prev, evs, now) {
+  if (!Array.isArray(evs) || !evs.length) return false;
+  if (!prev || !Number.isFinite(prev.at) || !Array.isArray(prev.items)) return true;
+  if (evs.map((e) => e.id).join('|') !== prev.items.map((x) => x && x.id).join('|')) return true;
+  if (evs.some((e) => prev.at < e.at && e.at <= now)) return true;
+  const hot = evs.some((e) => now >= e.at && now < e.at + MACRO_HOT_AFTER_MS);
+  return now - prev.at >= (hot ? MACRO_HOT_MS : MACRO_REFRESH_MS);
+}
+
 // ---------- 시장 조치(사이드카) — 뉴스 속보로 ----------
 // 사이드카(프로그램매매 호가 효력정지 — 코스피200 선물 ±5%, 코스닥은 코스닥150 선물 ±6%·지수 ±3%가 1분 넘게 이어지면 프로그램 매수/매도 주문 5분 정지,
 // 하루 한 번)는 시장 전체 조치라 종목 시세엔 표시가 없고, 무료 실시간 출처도 없다(네이버 지수 응답엔 칸이 없고, 네이버 PC·모바일 페이지는

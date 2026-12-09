@@ -253,9 +253,9 @@ async function quiet(fn) {
   try { return { value: await fn(), lines }; } finally { Object.assign(console, orig); }
 }
 // 기본은 과거 시세·수급·뉴스를 매번 새로 받는다(refreshAll) — 간격 재사용 자체는 전용 테스트에서 검증
-async function pipeline(root, routeOpts, now = NOW_KR, { refreshAll = true, calendar = false, themes = false, extWhy = false } = {}) {
+async function pipeline(root, routeOpts, now = NOW_KR, { refreshAll = true, calendar = false, themes = false, extWhy = false, macro = false } = {}) {
   NET.routes = routes(routeOpts); NET.calls = []; NET.bodies = []; NET.blocked = [];
-  return quiet(() => run({ root, now, refreshAll, calendar, themes, extWhy }));
+  return quiet(() => run({ root, now, refreshAll, calendar, themes, extWhy, macro }));
 }
 
 // ---------- 테스트 러너 ----------
@@ -5605,7 +5605,7 @@ await test('시장 일정(83차): FOMC·미국 CPI·금통위·휴장·조기 �
   const cal = await import('./calendar.mjs');
   const ev = cal.marketEvents('20261101', '20271231');
   const one = (d, w) => ev.find((e) => e.d === d && e.w === w);
-  assert.deepEqual(JSON.parse(JSON.stringify(one('20261209', 'FOMC'))), { d: '20261209', k: 'mkt', c: '', n: '미국 연준', m: 'US', w: 'FOMC', t: 'FOMC 금리 결정', s: '한국 12/10 새벽 4시 발표', kd: '20261210', b: '새벽 4시 FOMC 금리 결정' });
+  assert.deepEqual(JSON.parse(JSON.stringify(one('20261209', 'FOMC'))), { d: '20261209', k: 'mkt', c: '', n: '미국 연준', m: 'US', w: 'FOMC', t: 'FOMC 금리 결정', s: '한국 12/10 새벽 4시 발표', kd: '20261210', b: '새벽 4시 FOMC 금리 결정', at: Date.parse('2026-12-10T04:00:00+09:00') });
   assert.equal(one('20270317', 'FOMC').s, '한국 3/18 새벽 3시 발표', '서머타임(3/14~)이면 한 시간 앞');
   assert.equal(ev.some((e) => e.w === 'FOMC' && e.d === '20271027'), false, '10/26~27 전략 회의는 결정 없음');
   assert.equal(one('20261210', '미국 CPI').s, '한국 12/10 밤 10시 30분');
@@ -8872,6 +8872,78 @@ await test("시장 국면 말은 그 종목 오르내림·호재·악재 아님(
   const stmt = (s, n) => { const m = s.match(new RegExp(`\\n(?:export )?(const ${n} = [^\\n]*(?:\\n[ \\t][^\\n]*)*)`)); assert.ok(m, n); return m[1].replace(/\r/g, ''); };
   for (const n of ['MKT_PHASE_RE', 'condOff']) assert.equal(stmt(appJs, n), stmt(botJs, n), '화면·봇 글자까지 같음: ' + n);
 });
+await test("시장 일정 소식(180차, 12/9 사용자 '왜 큰 소식에 곧 있을 미국 금리인상 같은건 없어?'): 발표 36시간 전~12시간 뒤인 FOMC·CPI·고용·금통위(공식 발표 시각) · 구글 뉴스에서 그 일정 낱말 제목 3건(최근 2일 · 최신순 — 발표 뒤엔 결과 기사가 앞) · 30분마다(발표 뒤 2시간은 10분) · 받기에 실패하면 직전 기사", async () => {
+  const cal = await import('./calendar.mjs');
+  const kst = (s) => Date.parse(s + '+09:00');
+  // 발표 시각(한국) — FOMC 12/10 04:00 · CPI 12/10 22:30 · 고용 12/4 22:30 · 금통위 11/26 10:00(쯤) · 서머타임이면 한 시간 앞
+  const ev = cal.marketEvents('20261101', '20270430');
+  const atOf = (d, w) => ev.find((e) => e.d === d && e.w === w).at;
+  assert.deepEqual([atOf('20261209', 'FOMC'), atOf('20261210', '미국 CPI'), atOf('20261204', '미국 고용'), atOf('20261126', '금통위'), atOf('20270413', '미국 CPI')],
+    [kst('2026-12-10T04:00:00'), kst('2026-12-10T22:30:00'), kst('2026-12-04T22:30:00'), kst('2026-11-26T10:00:00'), kst('2027-04-13T21:30:00')]);
+  assert.ok(ev.filter((e) => /휴장|만기|조기 폐장|늦은 개장/.test(e.w)).every((e) => e.at === undefined), '발표가 아닌 일정은 시각 없음');
+  const ids = (ms) => cal.macroEvents(ms).map((e) => e.id);
+  assert.deepEqual(ids(kst('2026-12-08T15:59:00')), [], '36시간 전 앞은 없음');
+  assert.deepEqual(ids(kst('2026-12-08T16:00:00')), ['FOMC-20261209'], 'FOMC 36시간 전부터');
+  assert.deepEqual(ids(kst('2026-12-09T10:29:00')), ['FOMC-20261209'], 'CPI는 아직');
+  assert.deepEqual(ids(kst('2026-12-09T11:00:00')), ['FOMC-20261209', '미국 CPI-20261210'], '둘 다 · 발표 순');
+  assert.deepEqual(ids(kst('2026-12-10T15:59:00')), ['FOMC-20261209', '미국 CPI-20261210'], '발표 뒤 12시간까지');
+  assert.deepEqual(ids(kst('2026-12-10T16:00:00')), ['미국 CPI-20261210'], '12시간 지나면 뺌');
+  assert.deepEqual(ids(kst('2026-12-11T10:30:00')), [], 'CPI도 12시간 뒤 끝');
+  assert.deepEqual(ids(kst('2026-11-25T10:00:00')), ['금통위-20261126'], '금통위');
+  assert.deepEqual(cal.macroEvents(kst('2026-12-09T11:00:00'))[0], { id: 'FOMC-20261209', w: 'FOMC', t: 'FOMC 금리 결정', m: 'US', kd: '20261210', b: '새벽 4시 FOMC 금리 결정', at: kst('2026-12-10T04:00:00') });
+  // 다시 받을 때
+  const E = cal.macroEvents(kst('2026-12-09T11:00:00'));
+  const P = (ms, list = E.map((e) => e.id)) => ({ at: ms, items: list.map((id) => ({ id })) });
+  const due = (p, ms, evs = E) => src.macroDue(p, evs, ms);
+  assert.equal(due(null, kst('2026-12-09T11:00:00')), true, '처음');
+  assert.equal(due({ at: kst('2026-12-09T11:00:00') }, kst('2026-12-09T11:01:00')), true, '목록이 없는 파일');
+  assert.equal(due(P(kst('2026-12-09T11:00:00')), kst('2026-12-09T11:29:00')), false, '30분 안');
+  assert.equal(due(P(kst('2026-12-09T11:00:00')), kst('2026-12-09T11:30:00')), true, '30분');
+  assert.equal(due(P(kst('2026-12-09T11:00:00'), ['FOMC-20261209']), kst('2026-12-09T11:01:00')), true, '일정이 바뀌면 바로');
+  assert.equal(due(P(kst('2026-12-10T03:55:00')), kst('2026-12-10T04:00:00')), true, '받은 뒤 발표 시각이 지나면 바로');
+  assert.equal(due(P(kst('2026-12-10T04:05:00')), kst('2026-12-10T04:14:00')), false, '발표 뒤 10분 안');
+  assert.equal(due(P(kst('2026-12-10T04:05:00')), kst('2026-12-10T04:15:00')), true, '발표 뒤 2시간은 10분마다');
+  assert.equal(due(P(kst('2026-12-10T06:05:00')), kst('2026-12-10T06:15:00')), false, '2시간 지나면 다시 30분');
+  assert.equal(due(P(kst('2026-12-09T11:00:00')), kst('2026-12-09T12:00:00'), []), false, '일정이 없으면 안 받음');
+  // 봇 — macro.json (발표 1시간 뒤 · FOMC 기사는 결과 먼저, CPI는 받기 실패 → 직전 기사)
+  const NOW = kst('2026-12-10T05:00:00');
+  const item = ([t, iso], i) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/m${i}</link><pubDate>${new Date(kst(iso)).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`;
+  const feed = (list) => text(`<?xml version="1.0"?><rss><channel>${list.map(item).join('')}</channel></rss>`);
+  const FOMC_NEWS = [['파월 기자회견 주목…연준 점도표 관심', '2026-12-09T09:00:00'], ['삼성전자, 美 모덱서스 인수 마무리', '2026-12-10T04:30:00'],
+    ['FOMC 앞두고 원·달러 환율 하락', '2026-12-09T15:00:00'], ['[속보] 美 연준, 기준금리 0.25%p 인하', '2026-12-10T04:03:00'],
+    ['연준 금리 결정 앞두고 관망세 짙어진 뉴욕증시', '2026-12-09T20:00:00'], ['지난주 FOMC 의사록 분석', '2026-12-07T20:00:00']];
+  const root = workspace();
+  writeData(root, 'macro.json', { at: kst('2026-12-10T03:30:00'), items: [{ id: 'FOMC-20261209', heads: [] }, { id: '미국 CPI-20261210', heads: [{ t: '美 11월 CPI 발표 앞두고…', link: 'https://news.example.com/old', src: '테스트일보', ms: kst('2026-12-09T23:00:00') }] }] });
+  const news = (m, u) => { const q = queryName(u); return q === 'FOMC 금리' ? feed(FOMC_NEWS) : q === '미국 소비자물가 CPI' ? text('fail', 500) : text(rss('', q)); };
+  await pipeline(root, { news }, NOW, { macro: true });
+  const M = read(root, 'macro.json');
+  assert.equal(M.at, NOW, '받은 시각');
+  assert.deepEqual(M.items.map((x) => [x.id, x.kd, x.b, x.at]), [['FOMC-20261209', '20261210', '새벽 4시 FOMC 금리 결정', kst('2026-12-10T04:00:00')], ['미국 CPI-20261210', '20261210', '밤 10시 30분 미국 CPI 발표', kst('2026-12-10T22:30:00')]]);
+  assert.deepEqual(M.items[0].heads.map((h) => h.t), ['[속보] 美 연준, 기준금리 0.25%p 인하', '연준 금리 결정 앞두고 관망세 짙어진 뉴욕증시', 'FOMC 앞두고 원·달러 환율 하락'],
+    '최신순(발표 뒤 결과 기사가 앞) · 일정 낱말 없는 제목·최근 2일 밖은 뺌 · 3건');
+  assert.deepEqual(Object.keys(M.items[0].heads[0]).sort(), ['link', 'ms', 'src', 't']);
+  assert.equal(M.items[0].heads[0].ms, kst('2026-12-10T04:03:00'));
+  assert.deepEqual(M.items[1].heads.map((h) => h.t), ['美 11월 CPI 발표 앞두고…'], '받기에 실패하면 직전 기사');
+  assert.ok(NET.calls.some((u) => /news\.google\.com/.test(u) && /when%3A2d/.test(u) && /FOMC/.test(decodeURIComponent(u))), '검색어에 최근 2일');
+  // 발표 전엔 최신순 그대로 · 10분 안엔 다시 안 받음
+  const r2 = workspace();
+  const CPI_NEWS = [['美 CPI 발표 앞두고 경계감', '2026-12-10T02:00:00'], ['지난달 미국 소비자물가 돌아보기', '2026-12-08T02:30:00']];
+  const news2 = (m, u) => { const q = queryName(u); return q === 'FOMC 금리' ? feed(FOMC_NEWS) : q === '미국 소비자물가 CPI' ? feed(CPI_NEWS) : text(rss('', q)); };
+  await pipeline(r2, { news: news2 }, kst('2026-12-10T03:00:00'), { macro: true });
+  const M2 = read(r2, 'macro.json');
+  assert.deepEqual(M2.items[0].heads.map((h) => h.t), ['연준 금리 결정 앞두고 관망세 짙어진 뉴욕증시', 'FOMC 앞두고 원·달러 환율 하락', '파월 기자회견 주목…연준 점도표 관심'], '발표 전 — 최신순(발행 시각이 지금보다 1시간 넘게 뒤인 기사는 뺌)');
+  assert.deepEqual(M2.items[1].heads.map((h) => h.t), ['美 CPI 발표 앞두고 경계감'], '최근 2일 밖(12/8 02:30)은 뺌');
+  await pipeline(root, { news }, NOW + 5 * MIN, { macro: true });
+  assert.equal(read(root, 'macro.json').at, NOW, '발표 뒤 2시간 — 10분 안엔 다시 안 받음');
+  const r3 = workspace();
+  await pipeline(r3, { news }, NOW);
+  assert.throws(() => read(r3, 'macro.json'), '단계를 끄면 없음');
+  const r4 = workspace();
+  NET.routes = routes({ news }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await quiet(() => run({ root: r4, now: NOW, refreshAll: true, calendar: false, themes: false, extWhy: false }));
+  assert.equal(read(r4, 'macro.json').items.length, 2, '봇 기본은 켬');
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
