@@ -554,6 +554,7 @@ function renderQuotes() {
   for (const q of quotes) { try { renderDisc(q, state.disc[q.code]); } catch (e) { console.warn('공시 렌더 실패:', q && q.code, e); } }
   for (const q of quotes) { try { renderMoves(q, state.moves[q.code]); } catch (e) { console.warn('급등락 기록 렌더 실패:', q && q.code, e); } }
   for (const q of quotes) { try { renderNews(q, state.news[q.code]); } catch (e) { console.warn('뉴스 렌더 실패:', q && q.code, e); } }
+  try { renderSeenLine(ordered.flatMap((x) => x.list)); } catch (e) { console.warn('새 기사 줄 렌더 실패:', e); } // 지난번 본 뒤 새 기사·공시(190차)
 }
 
 let _chartIO = null;
@@ -1584,7 +1585,7 @@ function renderBoard(groups, closed, measures) {
       <div class="bm-head"><span class="bm-title">${esc(g.label)}</span>
         ${valid.length && !valid.every(preOf) ? `<span class="mgroup-updown"><b class="up-c">▲ ${up}</b> <b class="down-c">▼ ${down}</b></span>` : ''}${cmp}
         <span class="bm-status${stale ? ' stale' : ''}"${stale ? ` title="${STALE_TIP}"` : ''}>${status}${t ? ` · ${t}` : ''}${et ? ` · ${et}` : ''}</span></div>
-      ${meas.length ? `<p class="bm-meas"><span>오늘 시장 조치</span>${meas.map((x) => `<b class="mc-${x.cls}" title="${esc(x.tip)}">${esc(x.text)}</b>`).join('')}</p>` : ''}${note ? `<p class="bm-note">${esc(note)}</p>` : ''}${sched.length ? `<p class="bm-sched"><span>시장 일정</span>${sched.map((x) => `<a href="./calendar.html?d=${esc(x.d)}">${esc(x.text)}</a>`).join('')}</p>` : ''}<div class="tiles">${[...list].sort(byPct).map(tileHtml).join('')}</div>
+      ${meas.length ? `<p class="bm-meas"><span>오늘 시장 조치</span>${meas.map((x) => `<b class="mc-${x.cls}" title="${esc(x.tip)}">${esc(x.text)}</b>`).join('')}</p>` : ''}${note ? `<p class="bm-note">${esc(note)}</p>` : ''}${sched.length ? `<p class="bm-sched"><span>시장 일정</span>${sched.map((x) => `<a href="./calendar.html?d=${esc(x.d)}">${esc(x.text)}</a>`).join('')}</p>` : ''}${holdSumHtml(list)}<div class="tiles">${[...list].sort(byPct).map(tileHtml).join('')}</div>
     </div>`;
   }).join('');
   // 왜 움직였나 — 시장 순서(국내 → 해외)대로, 그 안에서 많이 움직인 종목부터 · 미국은 애프터·프리마켓 줄도(85차, whyMovers)
@@ -1724,7 +1725,7 @@ function renderDisc(q, data) {
     const when = d === today ? '<b class="disc-today">오늘</b>' : /^\d{8}$/.test(d) ? `${+d.slice(4, 6)}/${+d.slice(6, 8)}` : '';
     const cls = x.tag === '위험' ? 'risk' : x.key ? 'key' : 'neutral';
     return `<div class="news-item"><span class="tag ${cls}">${esc(x.tag || '기타')}</span>
-      <span>${extLink(DART_VIEW + x.no, x.title)} <span class="news-time">${when}</span></span></div>`;
+      <span>${discNew(x) ? '<b class="new-mark" title="지난번 본 뒤 새로 나온 공시">새</b>' : ''}${extLink(DART_VIEW + x.no, x.title)} <span class="news-time">${when}</span></span></div>`;
   }).join('');
   el.innerHTML = `<div class="news-head"><span>최근 공시</span><span class="disc-src">전자공시(DART) · <a href="./calendar.html?code=${encodeURIComponent(q.code)}">일정 보기</a></span></div>${rows}`;
   el.hidden = false;
@@ -1856,6 +1857,7 @@ function renderCard(q, hist, inv) {
     </div>
     ${extRow(q)}
     ${vsRow(q)}
+    ${holdRow(q, (state.hold || {})[q.code])}
     <div class="analysis" id="analysis-${id}"></div>
     ${schedRow(q)}
     ${retRow}
@@ -1891,7 +1893,7 @@ function renderNews(q, data) {
     const kw = s.keywords && s.keywords.length ? `<span class="kw"> · ${esc(s.keywords.join(', '))}</span>` : '';
     return `<div class="news-item">
       <span class="tag ${esc(s.tone)}">${esc(s.label)}</span>
-      <span>${extLink(it.link, it.title)}
+      <span>${newsNew(it) ? '<b class="new-mark" title="지난번 본 뒤 새로 들어온 기사">새</b>' : ''}${extLink(it.link, it.title)}
         <span class="news-time">${esc(srcName(it.source))} ${esc(newsTime(it))}</span>${kw}</span></div>`;
   }).join('');
   el.innerHTML = `<div class="news-head">${head}${sumHtml}</div>${rows}`;
@@ -2115,6 +2117,230 @@ if (_jump && _jumpMkt && _jumpTop) {
   }, { passive: true });
   syncJump();
 }
+
+// ---------- 보유 수량·평단(190차) — 이 브라우저(localStorage)에만 저장하고 어디로도 보내지 않는다 ----------
+// '보유 입력' 창에서 종목마다 수량·평단을 넣으면 카드에 '보유' 줄(평가금·손익·전일 대비)이, '한눈에' 시장 묶음에 '내 보유' 합계가 붙는다.
+// 모두 카드의 큰 가격(정규장 가격)·카드 등락 기준이고 수수료·세금 빼기 전 · 미국 종목은 달러 그대로(산 때 환율을 몰라 원화로 바꾸지 않음).
+// 저장 꼴 { v: 1, items: { 코드: { q: 수량, a: 평단 } } } — 종목 편집(깃허브 이슈로 보냄)과 따로라 밖으로 나가지 않는다
+const HOLD_KEY = 'stockdash.holdings', HOLD_MAX = 1e9; // 수량·평단 상한(잘못 붙여 넣은 큰 숫자 막기)
+const HOLD_TIP = '카드의 큰 가격(정규장 가격)·등락 기준 · 수수료·세금 빼기 전 · 미국 종목은 달러 그대로 · 이 브라우저에만 저장(어디로도 보내지 않음)';
+// 넣은 글 → 수 — 쉼표·'원'·'$'·'주'·띄어쓰기는 무시, 비면 null, 0 이하·숫자 아님·너무 크면 NaN
+function holdNum(v) {
+  const s = String(v ?? '').replace(/[\s,원$주]/g, '');
+  if (!s) return null;
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return NaN;
+  const n = Number(s);
+  return n > 0 && n <= HOLD_MAX ? n : NaN;
+}
+// 저장된 글 → { 코드: { q, a } } — 깨졌거나 이상한 값은 버린다
+function holdParse(raw) {
+  let o = null;
+  try { o = JSON.parse(raw || 'null'); } catch { o = null; }
+  const out = {}, items = o && o.v === 1 && o.items && typeof o.items === 'object' ? o.items : {};
+  for (const [c, h] of Object.entries(items)) {
+    const q = Number(h && h.q), a = Number(h && h.a);
+    if (/^[0-9A-Za-z.\-]{1,16}$/.test(c) && q > 0 && q <= HOLD_MAX && a > 0 && a <= HOLD_MAX) out[c] = { q, a };
+  }
+  return out;
+}
+function holdLoad() { try { return holdParse(localStorage.getItem(HOLD_KEY)); } catch { return {}; } }
+state.hold = holdLoad();
+const holdKrw = (cur) => cur === 'KRW' || cur === 'KRW2';
+const holdRound = (v, cur) => (holdKrw(cur) ? Math.sign(v) * Math.round(Math.abs(v)) : Number(v.toFixed(2))) || 0; // 원은 정수·달러는 센트(-0은 0)
+// 금액 — 원은 '1,234,000원', 달러는 '$1,234.50' · signed면 +를 붙임(-는 늘)
+function holdMoney(v, cur, signed = false) {
+  const r = holdRound(v, cur), s = r > 0 ? (signed ? '+' : '') : r < 0 ? '-' : '', a = Math.abs(r);
+  return holdKrw(cur) ? `${s}${a.toLocaleString('ko-KR')}원` : `${s}$${a.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+const holdUnit = (v, cur) => (holdKrw(cur) ? `${v.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원` : `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`);
+const holdQty = (n) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 6 })}주`;
+const holdPctText = (now, cost, pl) => `${pl < 0 ? '-' : '+'}${Math.abs((now / cost - 1) * 100).toFixed(2)}%`; // 수익률 — 부호는 손익 금액과 같게(아주 작은 손실이 '+0.00%'로 보이지 않게)
+// 카드 '보유' 줄 — 시세가 있는 카드에만
+function holdRow(q, h) {
+  if (!h || !q || !q.ok || !(q.price > 0)) return '';
+  const cur = q.currency, pl = holdRound(h.q * (q.price - h.a), cur), day = Number.isFinite(q.change) ? holdRound(h.q * q.change, cur) : null;
+  return `<div class="hold-row" title="${HOLD_TIP}"><span class="hold-label">보유</span>${holdQty(h.q)} · 평단 ${holdUnit(h.a, cur)} · 평가 ${holdMoney(h.q * q.price, cur)}`
+    + ` · 손익 <b class="${dirClass(pl)}-c">${holdMoney(pl, cur, true)} (${holdPctText(q.price, h.a, pl)})</b>`
+    + `${day == null ? '' : ` · 전일 대비 <b class="${dirClass(day)}-c">${holdMoney(day, cur, true)}</b>`}</div>`;
+}
+// '한눈에' 시장 묶음의 보유 합계 — 시세 있는 보유 종목만 더하고(시세 없는 종목은 몇 개인지만) 원·달러가 섞이면 안 더함
+function holdSum(list, hold) {
+  const hs = (list || []).filter((q) => q && hold && hold[q.code]), ok = hs.filter((q) => q.ok && q.price > 0);
+  if (!ok.length || ok.some((q) => holdKrw(q.currency) !== holdKrw(ok[0].currency))) return null;
+  let val = 0, cost = 0, day = 0, dn = 0;
+  for (const q of ok) {
+    const h = hold[q.code];
+    val += h.q * q.price; cost += h.q * h.a;
+    if (Number.isFinite(q.change)) { day += h.q * q.change; dn++; }
+  }
+  return { n: ok.length, miss: hs.length - ok.length, cur: ok[0].currency, val, cost, day: dn ? day : null };
+}
+function holdSumHtml(list, hold = state.hold) {
+  const s = holdSum(list, hold);
+  if (!s) return '';
+  const pl = holdRound(s.val - s.cost, s.cur), day = s.day == null ? null : holdRound(s.day, s.cur);
+  return `<p class="bm-hold" title="${HOLD_TIP}"><span>내 보유 ${s.n}종목</span>평가 ${holdMoney(s.val, s.cur)} · 손익 <b class="${dirClass(pl)}-c">${holdMoney(pl, s.cur, true)} (${holdPctText(s.val, s.cost, pl)})</b>`
+    + `${day == null ? '' : ` · 전일 대비 <b class="${dirClass(day)}-c">${holdMoney(day, s.cur, true)}</b>`}${s.miss ? ` <span class="muted">(시세 없는 ${s.miss}종목 빼고)</span>` : ''}</p>`;
+}
+// 창의 칸들 → 저장할 값 — 둘 다 비면 보유 안 함, 하나만 있거나 0 이하·숫자가 아니면 그 종목 이름을 bad에
+function holdCollect(rows) {
+  const items = {}, bad = [];
+  for (const r of rows || []) {
+    const q = holdNum(r.q), a = holdNum(r.a);
+    if (q === null && a === null) continue;
+    if (!(q > 0) || !(a > 0)) { bad.push(r.name || r.code); continue; }
+    items[r.code] = { q, a };
+  }
+  return { items, bad };
+}
+// 다른 기기로 옮기기 — 한 줄에 '코드 수량 평단'
+const holdText = (items) => Object.entries(items || {}).map(([c, h]) => `${c} ${h.q} ${h.a}`).join('\n');
+function holdFromText(text, codes) {
+  const fill = {}, unknown = [], bad = [], up = new Map((codes || []).map((c) => [String(c).toUpperCase(), c]));
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const p = line.trim().split(/\s+/);
+    if (!p[0]) continue;
+    const code = up.get(p[0].toUpperCase()), q = holdNum(p[1]), a = holdNum(p[2]);
+    if (!code) unknown.push(p[0]);
+    else if (p.length !== 3 || !(q > 0) || !(a > 0)) bad.push(line.trim());
+    else fill[code] = { q, a };
+  }
+  return { fill, unknown, bad };
+}
+
+// ---------- 지난번 본 뒤 새 기사·공시(190차) — 이 브라우저에만 ----------
+// 나갈 때(다른 탭·앱으로 가거나 닫을 때) 그때 받아 둔 기사들의 지문(주소, 그리고 제목+게시 날짜)을 남기고(3일 지난 것은 지움), 다음에 볼 때 그 뒤 새로 들어온 기사·공시에 '새'.
+// 기사: 남긴 지문에 없고 게시 시각이 지난번 나간 때의 3시간 전보다 뒤(늦게 잡힌 기사는 넣고, 오래된 기사가 목록에 다시 들어온 것은 빼려고)
+// 공시: 봇이 처음 본 시각(seen, 148차)이 지난번 나간 때보다 뒤 · 처음 보는 브라우저는 표시 없음 · 10분 안에 돌아오면 표시 그대로(잠깐 다른 창을 본 것)
+const SEEN_KEY = 'stockdash.seen', SEEN_KEEP = 3 * 864e5, SEEN_GRACE = 3 * 36e5, SEEN_IDLE = 10 * 6e4, SEEN_SHOW = 8;
+function seenHash(s) { // 주소 → 짧은 지문(FNV-1a 32비트, 36진수)
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+// 기사 지문 — 주소, 그리고 제목(띄어쓰기·문장부호·기호 뺌)+게시 날짜(한국): 같은 기사가 다른 주소로 다시 와도(구글·네이버 중 남는 쪽이 바뀜) 본 것 · 날이 다른 같은 제목(매일 나오는 자동 기사)은 다른 기사
+function seenKeys(it) {
+  const k = [];
+  if (!it) return k;
+  if (it.link) k.push(seenHash(String(it.link)));
+  const t = String(it.title ?? '').replace(/[\s\p{P}\p{S}]+/gu, '');
+  if (t && Number.isFinite(it.pubMs)) k.push('t' + seenHash(t + kstYmd(it.pubMs)));
+  return k;
+}
+function seenParse(raw) {
+  let o = null;
+  try { o = JSON.parse(raw || 'null'); } catch { o = null; }
+  return o && Number.isFinite(o.at) && o.ids && typeof o.ids === 'object' && !Array.isArray(o.ids) ? { at: o.at, ids: o.ids } : null;
+}
+function seenLoad() { try { return seenParse(localStorage.getItem(SEEN_KEY)); } catch { return null; } }
+state.seenBase = seenLoad(); // 이번에 볼 때의 기준(지난번 나간 때) — 처음 보는 브라우저면 null(표시 없음)
+function newsNew(it, base = state.seenBase) {
+  return !!(base && it && it.link && Number.isFinite(it.pubMs) && it.pubMs >= base.at - SEEN_GRACE && !seenKeys(it).some((k) => Number.isFinite(base.ids[k])));
+}
+const discNew = (x, base = state.seenBase) => !!(base && x && Number.isFinite(x.seen) && x.seen > base.at);
+// 나갈 때 남길 기록 — 3일 안에 남긴 지문 + 지금 받아 둔 기사(카드에 안 보이는 것까지)
+function seenNext(old, news, now) {
+  const ids = {};
+  if (old) for (const [k, t] of Object.entries(old.ids)) if (Number.isFinite(t) && t <= now && now - t < SEEN_KEEP) ids[k] = t;
+  for (const v of Object.values(news || {})) for (const it of (v && Array.isArray(v.items) ? v.items : [])) for (const k of seenKeys(it)) if (!Number.isFinite(ids[k])) ids[k] = now;
+  return { at: now, ids };
+}
+function seenCommit(now = Date.now()) {
+  if (!state.news || !Object.keys(state.news).length) return; // 뉴스를 못 받았으면 기록을 바꾸지 않음(다음에 기사 전부가 '새'가 되지 않게)
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenNext(seenLoad(), state.news, now))); } catch {}
+}
+// 그 카드에 보이는 '새' 기사·공시 수 — renderNews·renderDisc가 보여 주는 개수(급등락 5·그 밖 3)와 같게
+function seenCount(q, base = state.seenBase) {
+  if (!base || !q || !q.ok) return { news: 0, disc: 0 };
+  const n = Math.abs(q.changePct ?? 0) >= MOVER_THRESHOLD ? 5 : 3, nd = state.news[q.code], dd = state.disc[q.code];
+  const news = (nd && Array.isArray(nd.items) ? nd.items : []).slice(0, n).filter((it) => newsNew(it, base)).length;
+  const disc = marketOf(q) === 'KR' && dd && Array.isArray(dd.items)
+    ? dd.items.filter((x) => x && /^\d{14}$/.test(String(x.no)) && x.title).slice(0, n).filter((x) => discNew(x, base)).length : 0;
+  return { news, disc };
+}
+function seenWhen(ms, now = Date.now()) { // 오늘이면 '09:10', 아니면 '12/8 18:20'(한국 시각)
+  const hm = hmKst(new Date(ms).toISOString()), d = kstYmd(ms);
+  return d === kstYmd(now) ? hm : `${+d.slice(4, 6)}/${+d.slice(6, 8)} ${hm}`;
+}
+// '내 보유 종목' 아래 한 줄 — '지난번(09:10) 본 뒤 새 기사 5건·공시 1건 삼성전자 3 …'(누르면 그 카드로)
+function seenLineHtml(quotes, base = state.seenBase, now = Date.now()) {
+  if (!base) return '';
+  let n = 0, d = 0;
+  const btns = [];
+  for (const q of quotes || []) {
+    const c = seenCount(q, base);
+    if (!c.news && !c.disc) continue;
+    n += c.news; d += c.disc;
+    btns.push(`<button type="button" data-code="${esc(q.code)}">${esc(q.name || q.code)} ${c.news + c.disc}</button>`);
+  }
+  if (!btns.length) return '';
+  const what = [n ? `기사 ${n}건` : '', d ? `공시 ${d}건` : ''].filter(Boolean).join('·');
+  return `<span class="seen-lab">지난번(${seenWhen(base.at, now)}) 본 뒤 새 ${what}</span>${btns.slice(0, SEEN_SHOW).join('')}${btns.length > SEEN_SHOW ? `<span class="muted">외 ${btns.length - SEEN_SHOW}종목</span>` : ''}`;
+}
+function renderSeenLine(quotes) {
+  const el = $('#seenLine');
+  if (!el) return;
+  const h = seenLineHtml(quotes);
+  el.innerHTML = h;
+  el.hidden = !h;
+}
+
+// ---------- 보유 입력 창 · 새 기사 줄 · 나갈 때 기록(190차) ----------
+const _hd = $('#holder');
+function holdSay(text, cls = '') { const m = $('#hdMsg'); if (m) { m.textContent = text; m.className = cls ? `ed-msg ${cls}` : 'ed-msg'; } }
+function holdRowsHtml(quotes, hold) {
+  return orderedGroups(quotes).map(({ g, list }) => `<div class="hd-group"><div class="ed-gl">${esc(g.label)}</div>${list.map((q) => {
+    const h = hold[q.code], won = holdKrw(q.currency) || marketOf(q) === 'KR', nm = esc(q.name || q.code);
+    return `<div class="hd-row" data-code="${esc(q.code)}" data-name="${nm}"><span class="hd-nm">${nm}<span class="code">${esc(q.code)}</span></span>`
+      + `<label>수량<input type="text" inputmode="decimal" autocomplete="off" data-k="q" value="${h ? esc(String(h.q)) : ''}" placeholder="주" aria-label="${nm} 수량"></label>`
+      + `<label>평단<input type="text" inputmode="decimal" autocomplete="off" data-k="a" value="${h ? esc(String(h.a)) : ''}" placeholder="${won ? '원' : '$'}" aria-label="${nm} 평단"></label></div>`;
+  }).join('')}</div>`).join('');
+}
+const holdRowsNow = () => [...document.querySelectorAll('#hdList .hd-row')].map((r) => ({ code: r.dataset.code, name: r.dataset.name, q: r.querySelector('[data-k="q"]').value, a: r.querySelector('[data-k="a"]').value }));
+function holdOpen() {
+  if (!_hd) return;
+  const quotes = (state.data && state.data.quotes) || [];
+  $('#hdList').innerHTML = quotes.length ? holdRowsHtml(quotes, state.hold || {}) : '<div class="ed-hint">종목 시세를 받은 뒤에 넣을 수 있어요.</div>';
+  $('#hdText').value = holdText(state.hold);
+  holdSay('');
+  if (typeof _hd.showModal === 'function') _hd.showModal(); else _hd.setAttribute('open', '');
+}
+const holdClose = () => { if (_hd && typeof _hd.close === 'function') _hd.close(); else _hd?.removeAttribute('open'); };
+$('#holdBtn')?.addEventListener('click', holdOpen);
+$('#hdClose')?.addEventListener('click', holdClose);
+$('#hdSave')?.addEventListener('click', () => {
+  const rows = holdRowsNow();
+  if (!rows.length) { holdSay('넣을 종목이 없어요.', 'err'); return; }
+  const { items, bad } = holdCollect(rows);
+  if (bad.length) { holdSay(`수량과 평단을 둘 다 0보다 큰 숫자로 넣어 주세요 — ${bad.join(', ')}`, 'err'); return; }
+  try { localStorage.setItem(HOLD_KEY, JSON.stringify({ v: 1, items })); } catch { holdSay('이 브라우저에 저장하지 못했어요(사생활 보호 모드 등).', 'err'); return; }
+  state.hold = items; // 목록에서 뺀 종목의 지난 값은 여기서 지워진다
+  holdClose(); renderQuotes(); // 창을 닫고 바로 다시 그림
+});
+$('#hdClear')?.addEventListener('click', () => { document.querySelectorAll('#hdList input').forEach((i) => { i.value = ''; }); holdSay('칸을 모두 비웠어요 — 저장을 눌러야 지워져요.'); });
+$('#hdCopy')?.addEventListener('click', async () => {
+  const ta = $('#hdText'), { items } = holdCollect(holdRowsNow());
+  ta.value = holdText(items);
+  try { await navigator.clipboard.writeText(ta.value); holdSay('복사했어요 — 다른 기기의 이 칸에 붙여 넣고 ‘칸에 채우기’ → 저장을 누르세요.', 'ok'); }
+  catch { ta.select(); holdSay('자동 복사가 안 돼요 — 글이 선택돼 있으니 직접 복사하세요.', 'err'); }
+});
+$('#hdFill')?.addEventListener('click', () => {
+  const rows = [...document.querySelectorAll('#hdList .hd-row')];
+  const { fill, unknown, bad } = holdFromText($('#hdText').value, rows.map((r) => r.dataset.code));
+  for (const r of rows) {
+    const f = fill[r.dataset.code];
+    if (f) { r.querySelector('[data-k="q"]').value = String(f.q); r.querySelector('[data-k="a"]').value = String(f.a); }
+  }
+  holdSay(`${Object.keys(fill).length}종목을 칸에 채웠어요 — 저장을 눌러야 반영돼요.${unknown.length ? ` 목록에 없는 종목: ${unknown.join(', ')}` : ''}${bad.length ? ` 못 읽은 줄 ${bad.length}개` : ''}`, unknown.length || bad.length ? 'err' : 'ok');
+});
+$('#seenLine')?.addEventListener('click', (e) => { const b = e.target.closest('[data-code]'); if (b) goToCard(b.dataset.code); });
+let _seenHidden = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { _seenHidden = Date.now(); seenCommit(_seenHidden); return; }
+  if (_seenHidden && Date.now() - _seenHidden >= SEEN_IDLE) state.seenBase = seenLoad(); // 오래 나가 있었으면 기준을 새로 — 위 visibilitychange의 tick이 다시 그림
+  _seenHidden = 0;
+});
+window.addEventListener('pagehide', () => seenCommit());
 
 // ---------- 화면 테마(밝게 · 어둡게) ----------
 // theme.js가 <head>에서 먼저 정한 테마를 버튼으로 바꾼다. 차트는 캔버스라 테마가 바뀌면 새 색으로 다시 그린다.

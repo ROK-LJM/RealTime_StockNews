@@ -1867,7 +1867,7 @@ await test('뉴스 시각(30차): 봇이 적는 글자는 서버 시간대(깃�
   const top = appJs.slice(appJs.indexOf('function newsTime('), appJs.indexOf('\n', appJs.indexOf('function extLink(')));
   const rn = appJs.slice(appJs.indexOf('function renderNews('), appJs.indexOf('// ---------- 루프'));
   const el = { innerHTML: '' };
-  const f = vm.runInNewContext(top + '\n' + rn + '; ({ newsTime, renderNews })', { document: { getElementById: () => el }, location: { href: 'https://rok-ljm.github.io/' }, MOVER_THRESHOLD: 3, URL });
+  const f = vm.runInNewContext(top + '\n' + rn + '; ({ newsTime, renderNews })', { document: { getElementById: () => el }, location: { href: 'https://rok-ljm.github.io/' }, MOVER_THRESHOLD: 3, URL, newsNew: () => false });
   const hm = (ms) => new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
   const now = Date.now();
   assert.equal(f.newsTime({ pubMs: now, time: '11. 06. 오전 04:46' }), hm(now), '오늘이면 시각만(봇 글자는 안 씀)');
@@ -9719,6 +9719,231 @@ await test("간밤 미국 한국 증시·지난 연동 기록(189차, 12/9 사�
   assert.ok(help.includes('맨 위 <b>‘한국 증시’</b>는 미국에 상장된 한국 주식 ETF(EWY)의 간밤 등락이에요') && help.includes('달러로 거래돼 원/달러 환율 움직임도 섞여 있어요') && help.includes('그 줄 오른쪽엔 오늘 코스피 등락'), '도움말 — 한국 증시');
   assert.ok(help.includes('±2% 넘게 움직인 줄에는 내 종목 아래에 <b>지난 기록</b>이 작은 글로 붙어요') && help.includes('그런 날이 3번 이상 있었던 종목만') && help.includes('국내 휴장으로 미국 장이 둘 낀 날·미국 휴장일은 빼요') && help.includes('지난 기록일 뿐 앞으로도 그렇다는 뜻(예측)이 아니에요'), '도움말 — 지난 기록');
 });
+await test('보유 손익·지난번 본 뒤 새 기사(190차): 이 브라우저에만 저장 · 카드 보유 줄 · 한눈에 내 보유 합계 · 뉴스·공시 새 표시 · 보유 입력 창', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const cut = (a, b) => { const i = appJs.indexOf(a), j = appJs.indexOf(b, i + 1); assert.ok(i >= 0 && j > i, '구역 ' + a); return appJs.slice(i, j); };
+  const H = '// ---------- 보유 수량·평단(190차)', S = '// ---------- 지난번 본 뒤 새 기사·공시(190차)', W = '// ---------- 보유 입력 창 · 새 기사 줄 · 나갈 때 기록(190차)';
+  const hold = cut(H, S), seen = cut(S, W), wire = cut(W, '// ---------- 화면 테마');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const grp = cut('const MARKET_GROUPS', '// 그 시장의 마지막 시세 시각');
+  const clock = appJs.slice(appJs.indexOf('function marketClock('), appJs.indexOf('\n', appJs.indexOf('const krHours = ')) + 1);
+  const hmF = appJs.slice(appJs.indexOf('function hmKst('), appJs.indexOf('\n}', appJs.indexOf('function hmKst(')) + 2);
+  const ymd = appJs.slice(appJs.indexOf('const kstYmd = '), appJs.indexOf('\n', appJs.indexOf('const kstYmd = ')) + 1);
+  const J = (x) => JSON.parse(JSON.stringify(x)); // 다른 실행 환경에서 만든 값 견주기
+  const store = new Map();
+  const ls = { fail: false, getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { if (ls.fail) throw new Error('quota'); store.set(k, String(v)); } };
+  const T0 = Date.parse('2026-12-09T09:10:00+09:00');
+  store.set('stockdash.holdings', JSON.stringify({ v: 1, items: { '005930': { q: 10, a: 70000 }, 'bad code': { q: 1, a: 1 } } }));
+  store.set('stockdash.seen', JSON.stringify({ at: T0, ids: {} }));
+  const mk = (x = {}) => Object.assign({ innerHTML: '', value: '', textContent: '', className: '', hidden: false, on: {}, addEventListener(t, f) { this.on[t] = f; }, setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; } }, x);
+  const els = { '#holder': mk({ open: false, showModal() { this.open = true; }, close() { this.open = false; } }), '#hdText': mk({ select() { this.selected = true; } }) };
+  for (const id of ['#hdList', '#hdMsg', '#holdBtn', '#hdClose', '#hdSave', '#hdClear', '#hdCopy', '#hdFill', '#seenLine']) els[id] = mk();
+  let rows = [];
+  const row = (code, name, q, a) => { const iq = { value: q }, ia = { value: a }; return { dataset: { code, name }, iq, ia, querySelector: (s) => (s === '[data-k="q"]' ? iq : s === '[data-k="a"]' ? ia : null) }; };
+  const docOn = {}, winOn = {}, calls = { render: 0, go: [], copy: [] };
+  const sb = { state: { news: {}, disc: {} }, localStorage: ls, MOVER_THRESHOLD: 3, location: { href: 'https://rok-ljm.github.io/RealTime_StockNews/' }, URL, NOW: T0, copyFail: false,
+    $: (s) => els[s] || null, window: { addEventListener: (t, f) => { winOn[t] = f; } },
+    document: { hidden: false, addEventListener: (t, f) => { docOn[t] = f; }, querySelectorAll: (s) => (s === '#hdList .hd-row' ? rows : s === '#hdList input' ? rows.flatMap((r) => [r.iq, r.ia]) : []) },
+    navigator: { clipboard: { writeText: async (t) => { if (sb.copyFail) throw new Error('거부'); calls.copy.push(t); } } },
+    renderQuotes: () => { calls.render++; }, goToCard: (c) => { calls.go.push(c); } };
+  const ctx = vm.createContext(sb);
+  vm.runInContext(`Date.now = () => globalThis.NOW;\n${top}${grp}${clock}${hmF}\n${ymd}${hold}${seen}${wire}
+globalThis.F = { holdNum, holdParse, holdMoney, holdUnit, holdQty, holdRow, holdSum, holdSumHtml, holdCollect, holdText, holdFromText, seenHash, seenParse, newsNew, discNew, seenNext, seenCommit, seenCount, seenWhen, seenLineHtml, renderSeenLine, HOLD_TIP };`, ctx);
+  const F = sb.F, st = sb.state, TIP = F.HOLD_TIP;
+  assert.deepEqual(J(st.hold), { '005930': { q: 10, a: 70000 } }, '저장된 보유를 읽음(이상한 코드는 버림)');
+  assert.deepEqual(J(st.seenBase), { at: T0, ids: {} }, '지난번 나간 때를 읽음');
+  // 넣은 글 읽기
+  const nums = ['10', '1,000', ' 70,000원 ', '$12.5', '2.5주', '.5', '10.', '1000000000'].map(F.holdNum);
+  assert.deepEqual(nums, [10, 1000, 70000, 12.5, 2.5, 0.5, 10, 1e9], '쉼표·원·$·주·띄어쓰기는 무시');
+  assert.deepEqual(['', '  ', null, undefined].map(F.holdNum), [null, null, null, null], '비면 null');
+  assert.ok(['0', '-5', 'abc', '1e3', '1.2.3', '2000000000', '0.0'].every((v) => Number.isNaN(F.holdNum(v))), '0 이하·숫자 아님·너무 크면 NaN');
+  assert.deepEqual(J(F.holdParse(JSON.stringify({ v: 1, items: { '005930': { q: 10, a: 70000 }, 'BRK.B': { q: 0.5, a: 410.25 }, A: { q: 0, a: 1 }, B: { q: 1, a: -1 }, C: { q: 'x', a: 1 }, D: { q: 2e9, a: 1 }, E: null } }))),
+    { '005930': { q: 10, a: 70000 }, 'BRK.B': { q: 0.5, a: 410.25 } }, '이상한 값은 버림');
+  assert.deepEqual([F.holdParse(JSON.stringify({ v: 2, items: { A: { q: 1, a: 1 } } })), F.holdParse('{깨짐'), F.holdParse(null)].map(J), [{}, {}, {}], '판이 다르거나 깨졌으면 빈 값');
+  // 금액 꼴
+  assert.deepEqual([F.holdMoney(40000, 'KRW', true), F.holdMoney(-1234.5, 'KRW', true), F.holdMoney(0.4, 'KRW', true), F.holdMoney(-0.4, 'KRW', true), F.holdMoney(740000, 'KRW'), F.holdMoney(-500, 'KRW')],
+    ['+40,000원', '-1,235원', '0원', '0원', '740,000원', '-500원'], '원은 정수(반올림은 0에서 먼 쪽) · 0은 부호 없음');
+  assert.deepEqual([F.holdMoney(7.375, 'USD', true), F.holdMoney(-7.375, 'USD', true), F.holdMoney(1234.5, 'USD'), F.holdMoney(12, 'KRW2', true)], ['+$7.38', '-$7.38', '$1,234.50', '+12원'], '달러는 센트까지');
+  assert.deepEqual([F.holdUnit(70123.45, 'KRW'), F.holdUnit(120.5, 'USD'), F.holdUnit(120.1234, 'USD'), F.holdQty(2.5), F.holdQty(1000)], ['70,123.45원', '$120.50', '$120.1234', '2.5주', '1,000주']);
+  // 카드 보유 줄
+  const kr = { ok: true, code: '005930', currency: 'KRW', price: 74000, change: 2000 };
+  assert.equal(F.holdRow(kr, { q: 10, a: 70000 }), `<div class="hold-row" title="${TIP}"><span class="hold-label">보유</span>10주 · 평단 70,000원 · 평가 740,000원 · 손익 <b class="up-c">+40,000원 (+5.71%)</b> · 전일 대비 <b class="up-c">+20,000원</b></div>`);
+  assert.equal(F.holdRow({ ok: true, code: 'NVDA', currency: 'USD', price: 118.25, change: -1.5 }, { q: 2.5, a: 120.5 }),
+    `<div class="hold-row" title="${TIP}"><span class="hold-label">보유</span>2.5주 · 평단 $120.50 · 평가 $295.63 · 손익 <b class="down-c">-$5.63 (-1.87%)</b> · 전일 대비 <b class="down-c">-$3.75</b></div>`, '미국은 달러 그대로');
+  assert.ok(F.holdRow({ ...kr, price: 70000, change: 0 }, { q: 10, a: 70000 }).includes('손익 <b class="flat-c">0원 (+0.00%)</b> · 전일 대비 <b class="flat-c">0원</b>'), '본전');
+  assert.ok(F.holdRow({ ...kr, price: 70000 }, { q: 3, a: 70123.45 }).includes('평단 70,123.45원 · 평가 210,000원 · 손익 <b class="down-c">-370원 (-0.18%)</b>'), '평단 소수');
+  assert.ok(F.holdRow({ ...kr, price: 69999, change: 0 }, { q: 1, a: 70000 }).includes('손익 <b class="down-c">-1원 (-0.00%)</b>'), '아주 작은 손실도 수익률 부호는 손익과 같게');
+  assert.ok(!F.holdRow({ ...kr, change: undefined }, { q: 1, a: 1 }).includes('전일 대비'), '등락이 없으면 전일 대비 없음');
+  assert.deepEqual([F.holdRow({ ...kr, ok: false }, { q: 1, a: 1 }), F.holdRow({ ...kr, price: 0 }, { q: 1, a: 1 }), F.holdRow({ ...kr, price: null }, { q: 1, a: 1 }), F.holdRow(kr, undefined)], ['', '', '', ''], '시세 없거나 보유 아님');
+  // 한눈에 내 보유 합계
+  const list = [kr, { ok: true, code: '000660', currency: 'KRW', price: 150000, change: -3000 }, { ok: false, code: '035420', currency: 'KRW' }, { ok: true, code: '373220', currency: 'KRW', price: 400000, change: 1000 }];
+  const hd = { '005930': { q: 10, a: 70000 }, '000660': { q: 2, a: 160000 }, '035420': { q: 1, a: 100 } };
+  assert.equal(F.holdSumHtml(list, hd), `<p class="bm-hold" title="${TIP}"><span>내 보유 2종목</span>평가 1,040,000원 · 손익 <b class="up-c">+20,000원 (+1.96%)</b> · 전일 대비 <b class="up-c">+14,000원</b> <span class="muted">(시세 없는 1종목 빼고)</span></p>`, '시세 있는 보유만 더함');
+  assert.equal(F.holdSumHtml(list, { '000660': { q: 2, a: 160000 } }), `<p class="bm-hold" title="${TIP}"><span>내 보유 1종목</span>평가 300,000원 · 손익 <b class="down-c">-20,000원 (-6.25%)</b> · 전일 대비 <b class="down-c">-6,000원</b></p>`);
+  assert.ok(!F.holdSumHtml([{ ...kr, change: undefined }], hd).includes('전일 대비'), '등락 없으면 전일 대비 없음');
+  assert.deepEqual([F.holdSumHtml(list, {}), F.holdSumHtml(list, { '035420': { q: 1, a: 1 } }), F.holdSumHtml([kr, { ok: true, code: 'NVDA', currency: 'USD', price: 100 }], { '005930': { q: 1, a: 1 }, NVDA: { q: 1, a: 1 } }), F.holdSumHtml(list, null)], ['', '', '', ''], '보유 없음·시세 없는 것뿐·원과 달러 섞임');
+  assert.equal(J(F.holdSum(list, hd)).miss, 1);
+  // 창의 칸 → 저장 값 · 옮기기 글
+  assert.deepEqual(J(F.holdCollect([{ code: '005930', name: '삼성전자', q: '10', a: '70,000' }, { code: '000660', name: 'SK하이닉스', q: '', a: ' ' }, { code: 'NVDA', name: '엔비디아', q: '2.5', a: '' }, { code: '035420', name: 'NAVER', q: '0', a: '100' }, { code: 'AAPL', q: 'x', a: '1' }])),
+    { items: { '005930': { q: 10, a: 70000 } }, bad: ['엔비디아', 'NAVER', 'AAPL'] }, '둘 다 비면 보유 아님 · 하나만이거나 0·글자면 이름을');
+  assert.equal(F.holdText({ '005930': { q: 10, a: 70000 }, NVDA: { q: 2.5, a: 120.5 } }), '005930 10 70000\nNVDA 2.5 120.5');
+  assert.equal(F.holdText(null), '');
+  assert.deepEqual(J(F.holdFromText('005930 10 70000\r\n  nvda   2.5 $120.5 \n\nXXXX 1 1\n000660 3\n035420 1 2 3\n373220 0 5', ['005930', 'NVDA', '000660', '035420', '373220'])),
+    { fill: { '005930': { q: 10, a: 70000 }, NVDA: { q: 2.5, a: 120.5 } }, unknown: ['XXXX'], bad: ['000660 3', '035420 1 2 3', '373220 0 5'] }, '대소문자 상관없이 · 칸이 셋이 아니거나 0이면 못 읽음');
+  // 지난번 본 뒤 새 기사·공시
+  assert.equal(F.seenHash('a'), (0xe40c292c).toString(36), 'FNV-1a 32비트');
+  assert.ok(/^[0-9a-z]{1,7}$/.test(F.seenHash('https://news.example.com/1')) && F.seenHash('https://n/1') !== F.seenHash('https://n/2'));
+  assert.deepEqual([F.seenParse(JSON.stringify({ at: 5, ids: { a: 1 } })), F.seenParse(JSON.stringify({ ids: {} })), F.seenParse(JSON.stringify({ at: 5, ids: [] })), F.seenParse('{'), F.seenParse(null)].map(J), [{ at: 5, ids: { a: 1 } }, null, null, null, null]);
+  const base = { at: T0, ids: { [F.seenHash('https://n/1')]: T0 - 1000 } }, HR = 3600e3;
+  assert.deepEqual([{ link: 'https://n/1', pubMs: T0 + 6e4 }, { link: 'https://n/2', pubMs: T0 - 2 * HR }, { link: 'https://n/3', pubMs: T0 - 3 * HR }, { link: 'https://n/4', pubMs: T0 - 3 * HR - 1 }, { link: 'https://n/5' }, { pubMs: T0 }].map((it) => F.newsNew(it, base)),
+    [false, true, true, false, false, false], '본 주소는 아님 · 늦게 잡힌 기사는 3시간 전 게시까지 · 게시 시각 없으면 아님');
+  assert.equal(F.newsNew({ link: 'https://n/2', pubMs: T0 }, null), false, '처음 보는 브라우저는 표시 없음');
+  assert.deepEqual([{ seen: T0 + 1 }, { seen: T0 }, {}].map((x) => F.discNew(x, base)).concat(F.discNew({ seen: T0 + 1 }, null)), [true, false, false, false], '공시는 봇이 처음 본 시각이 지난번 나간 뒤');
+  // 같은 기사가 다른 주소로(구글·네이버 중 남는 쪽이 바뀜) — 제목(띄어쓰기·문장부호 빼고)+게시 날짜(한국)가 같으면 본 것 · 날이 다른 같은 제목은 다른 기사
+  const tb = F.seenNext(null, { '005930': { items: [{ title: '삼성전자, 19兆 빅딜… 美 모덱서스 품는다', link: 'https://g/1', pubMs: T0 - 8 * HR }] } }, T0);
+  assert.equal(Object.keys(tb.ids).length, 2, '주소·제목 지문 둘');
+  assert.deepEqual([
+    { title: '삼성전자 19兆 빅딜... 美 모덱서스 품는다', link: 'https://nv/1', pubMs: T0 - 2 * HR },
+    { title: '삼성전자, 19兆 빅딜… 美 모덱서스 품는다', link: 'https://nv/2', pubMs: Date.parse('2026-12-10T00:30:00+09:00') },
+    { title: '삼성전자 19조 빅딜 美 모덱서스 품는다', link: 'https://nv/3', pubMs: T0 - 2 * HR },
+    { title: '삼성전자, 19兆 빅딜… 美 모덱서스 품는다', link: 'https://g/1', pubMs: T0 + 6e4 },
+  ].map((it) => F.newsNew(it, tb)), [false, true, true, false], '다른 주소라도 같은 날 같은 제목은 본 것 · 다음 날 같은 제목·다른 제목은 새 · 본 주소는 아님');
+  const old = { at: T0, ids: { a: T0 - 864e5, b: T0 - 3 * 864e5, c: T0 + 5, d: 'x', [F.seenHash('https://n/9')]: T0 - 1000 } };
+  assert.deepEqual(J(F.seenNext(old, { '005930': { items: [{ link: 'https://n/1' }, { link: 'https://n/9' }, { title: '주소 없음' }] }, NVDA: { items: '깨짐' }, X: null }, T0)),
+    { at: T0, ids: { a: T0 - 864e5, [F.seenHash('https://n/9')]: T0 - 1000, [F.seenHash('https://n/1')]: T0 } }, '3일 지난 것·앞날·숫자 아닌 것은 지우고 · 받아 둔 기사는 지금 시각(전에 본 건 그 시각 그대로)');
+  store.delete('stockdash.seen');
+  st.news = {};
+  F.seenCommit(T0);
+  assert.equal(store.has('stockdash.seen'), false, '뉴스를 못 받았으면 기록을 안 바꿈');
+  st.news = { '005930': { items: [{ link: 'https://n/7' }] } };
+  F.seenCommit(T0 + 5);
+  assert.deepEqual(JSON.parse(store.get('stockdash.seen')), { at: T0 + 5, ids: { [F.seenHash('https://n/7')]: T0 + 5 } });
+  ls.fail = true; F.seenCommit(T0 + 9); ls.fail = false; // 저장이 막혀도 멈추지 않음
+  const nw = (i, ms = T0 + 6e4) => ({ title: '기사' + i, link: 'https://n/new' + i, pubMs: ms });
+  st.news = { '005930': { items: [nw(1), { link: 'https://n/1', pubMs: T0 + 1 }, nw(2), nw(3)] }, NVDA: { items: [nw(4)] }, '000660': { items: [{ link: 'https://n/old', pubMs: T0 - 5 * HR }] } };
+  st.disc = { '005930': { items: [{ no: '20261209000111', title: '공시A', seen: T0 + 1 }, { no: 'bad', title: 'B', seen: T0 + 1 }, { no: '20261209000222', title: '', seen: T0 + 1 }, { no: '20261209000333', title: '공시C', seen: T0 - 1 }] }, NVDA: { items: [{ no: '20261209000444', title: 'x', seen: T0 + 1 }] } };
+  const q1 = { ok: true, code: '005930', name: '삼성전자', market: 'KR', currency: 'KRW', changePct: 1 }, q2 = { ok: true, code: 'NVDA', name: '엔비디아', market: 'US', currency: 'USD', changePct: 0.5 }, q3 = { ok: true, code: '000660', name: 'SK하이닉스', market: 'KR', currency: 'KRW', changePct: -1 };
+  assert.deepEqual([q1, { ...q1, changePct: -4 }, q2, q3, { ...q1, ok: false }].map((q) => J(F.seenCount(q, base))),
+    [{ news: 2, disc: 1 }, { news: 3, disc: 1 }, { news: 1, disc: 0 }, { news: 0, disc: 0 }, { news: 0, disc: 0 }], '카드에 보이는 것만(급등락 5·그 밖 3) · 공시는 국내만 · 깨진 공시는 셈 안 함');
+  assert.deepEqual([F.seenWhen(T0, T0 + 3 * HR), F.seenWhen(Date.parse('2026-12-08T18:20:00+09:00'), T0)], ['09:10', '12/8 18:20'], '오늘이면 시각만');
+  assert.equal(F.seenLineHtml([q1, q2, q3], base, T0 + 3 * HR), '<span class="seen-lab">지난번(09:10) 본 뒤 새 기사 3건·공시 1건</span><button type="button" data-code="005930">삼성전자 3</button><button type="button" data-code="NVDA">엔비디아 1</button>');
+  assert.equal(F.seenLineHtml([q3], base, T0), '', '새 것이 없으면 줄 없음');
+  assert.equal(F.seenLineHtml([q1, q2], null, T0), '', '처음 보는 브라우저');
+  st.news = {};
+  assert.equal(F.seenLineHtml([q1], base, T0), '<span class="seen-lab">지난번(09:10) 본 뒤 새 공시 1건</span><button type="button" data-code="005930">삼성전자 1</button>', '공시만');
+  const many = Array.from({ length: 10 }, (_, i) => ({ ok: true, code: 'C' + i, name: '종목' + i, market: 'US', currency: 'USD', changePct: 0 }));
+  st.news = Object.fromEntries(many.map((q, i) => [q.code, { items: [nw(10 + i)] }]));
+  const ml = F.seenLineHtml(many, base, T0);
+  assert.ok(ml.startsWith('<span class="seen-lab">지난번(09:10) 본 뒤 새 기사 10건</span>') && (ml.match(/<button /g) || []).length === 8 && ml.endsWith('<button type="button" data-code="C7">종목7 1</button><span class="muted">외 2종목</span>'), '이름은 8개까지');
+  st.seenBase = base;
+  F.renderSeenLine([q2]);
+  assert.deepEqual([els['#seenLine'].innerHTML, els['#seenLine'].hidden], ['', true], '없으면 숨김');
+  F.renderSeenLine(many.slice(0, 1));
+  assert.ok(els['#seenLine'].innerHTML.includes('data-code="C0"') && els['#seenLine'].hidden === false);
+  // 보유 입력 창
+  st.data = { quotes: [{ ok: true, code: '005930', name: '삼성전자', market: 'KR', currency: 'KRW' }, { ok: true, code: 'NVDA', name: '엔비디아<b>', market: 'US', currency: 'USD' }, { ok: false, code: '0126Z0', name: '새종목', market: 'KR' }] };
+  els['#holdBtn'].on.click();
+  const lh = els['#hdList'].innerHTML;
+  assert.ok(lh.startsWith('<div class="hd-group"><div class="ed-gl">국내 증시</div><div class="hd-row" data-code="005930" data-name="삼성전자"><span class="hd-nm">삼성전자<span class="code">005930</span></span><label>수량<input type="text" inputmode="decimal" autocomplete="off" data-k="q" value="10" placeholder="주" aria-label="삼성전자 수량"></label><label>평단<input type="text" inputmode="decimal" autocomplete="off" data-k="a" value="70000" placeholder="원" aria-label="삼성전자 평단"></label></div>'), '저장된 값으로 채움 · 원');
+  assert.ok(lh.includes('data-code="0126Z0"') && lh.includes('<div class="ed-gl">해외 증시</div><div class="hd-row" data-code="NVDA" data-name="엔비디아&lt;b&gt;">') && lh.includes('data-k="a" value="" placeholder="$"'), '시세 없는 종목도 · 이름은 이스케이프 · 달러');
+  assert.deepEqual([els['#hdText'].value, els['#holder'].open, els['#hdMsg'].textContent, els['#hdMsg'].className], ['005930 10 70000', true, '', 'ed-msg'], '옮기기 글 · 창 열림');
+  const sd = st.data; st.data = null;
+  els['#holdBtn'].on.click();
+  assert.equal(els['#hdList'].innerHTML, '<div class="ed-hint">종목 시세를 받은 뒤에 넣을 수 있어요.</div>');
+  st.data = sd;
+  els['#hdClose'].on.click();
+  assert.equal(els['#holder'].open, false, '닫기');
+  st.hold = { '005930': { q: 10, a: 70000 }, OLD: { q: 1, a: 1 } };
+  rows = [row('005930', '삼성전자', '12', '71,000원'), row('NVDA', '엔비디아', '2.5', '$120.5'), row('0126Z0', '새종목', '', '')];
+  els['#holder'].open = true;
+  els['#hdSave'].on.click();
+  assert.deepEqual(JSON.parse(store.get('stockdash.holdings')), { v: 1, items: { '005930': { q: 12, a: 71000 }, NVDA: { q: 2.5, a: 120.5 } } }, '저장 — 목록에서 뺀 종목(OLD)은 지움');
+  assert.deepEqual([J(st.hold), els['#holder'].open, calls.render], [{ '005930': { q: 12, a: 71000 }, NVDA: { q: 2.5, a: 120.5 } }, false, 1], '바로 다시 그림 · 창 닫힘');
+  const kept = store.get('stockdash.holdings');
+  rows = [row('005930', '삼성전자', '12', ''), row('NVDA', '엔비디아', '-1', '3')];
+  els['#hdSave'].on.click();
+  assert.deepEqual([els['#hdMsg'].textContent, els['#hdMsg'].className, store.get('stockdash.holdings'), calls.render], ['수량과 평단을 둘 다 0보다 큰 숫자로 넣어 주세요 — 삼성전자, 엔비디아', 'ed-msg err', kept, 1], '잘못 넣으면 저장 안 함');
+  rows = [row('005930', '삼성전자', '1', '1')];
+  ls.fail = true;
+  els['#hdSave'].on.click();
+  ls.fail = false;
+  assert.deepEqual([els['#hdMsg'].textContent, J(st.hold).NVDA, calls.render], ['이 브라우저에 저장하지 못했어요(사생활 보호 모드 등).', { q: 2.5, a: 120.5 }, 1], '저장이 막히면 그대로');
+  rows = [];
+  els['#hdSave'].on.click();
+  assert.equal(els['#hdMsg'].textContent, '넣을 종목이 없어요.');
+  rows = [row('005930', '삼성전자', '3', '50000'), row('NVDA', '엔비디아', '1', '')];
+  els['#hdClear'].on.click();
+  assert.deepEqual([rows.flatMap((r) => [r.iq.value, r.ia.value]), els['#hdMsg'].textContent], [['', '', '', ''], '칸을 모두 비웠어요 — 저장을 눌러야 지워져요.'], '모두 비우기는 칸만');
+  rows = [row('005930', '삼성전자', '', ''), row('NVDA', '엔비디아', '', ''), row('000660', 'SK하이닉스', '9', '9')];
+  els['#hdText'].value = '005930 5 65000\nnvda 1 100\nZZZ 1 1\n000660 x 1';
+  els['#hdFill'].on.click();
+  assert.deepEqual(rows.flatMap((r) => [r.iq.value, r.ia.value]), ['5', '65000', '1', '100', '9', '9'], '글로 칸 채우기(못 읽은 줄의 칸은 그대로)');
+  assert.deepEqual([els['#hdMsg'].textContent, els['#hdMsg'].className], ['2종목을 칸에 채웠어요 — 저장을 눌러야 반영돼요. 목록에 없는 종목: ZZZ 못 읽은 줄 1개', 'ed-msg err']);
+  els['#hdText'].value = '005930 7 7';
+  els['#hdFill'].on.click();
+  assert.deepEqual([rows[0].iq.value, els['#hdMsg'].textContent, els['#hdMsg'].className], ['7', '1종목을 칸에 채웠어요 — 저장을 눌러야 반영돼요.', 'ed-msg ok']);
+  rows = [row('005930', '삼성전자', '3', '50000'), row('NVDA', '엔비디아', '', '')];
+  await els['#hdCopy'].on.click();
+  assert.deepEqual([els['#hdText'].value, calls.copy, els['#hdMsg'].className], ['005930 3 50000', ['005930 3 50000'], 'ed-msg ok'], '복사는 지금 칸 값으로');
+  sb.copyFail = true;
+  await els['#hdCopy'].on.click();
+  assert.deepEqual([els['#hdText'].selected, els['#hdMsg'].textContent, els['#hdMsg'].className], [true, '자동 복사가 안 돼요 — 글이 선택돼 있으니 직접 복사하세요.', 'ed-msg err']);
+  // 새 기사 줄 누르기 · 나갈 때 기록 · 돌아올 때 기준
+  els['#seenLine'].on.click({ target: { closest: (s) => (s === '[data-code]' ? { dataset: { code: 'NVDA' } } : null) } });
+  els['#seenLine'].on.click({ target: { closest: () => null } });
+  assert.deepEqual(calls.go, ['NVDA'], '이름을 누르면 그 카드로');
+  st.news = { '005930': { items: [{ link: 'https://n/a1', pubMs: T0 }] } };
+  st.seenBase = base;
+  const T1 = T0 + 2 * HR;
+  sb.NOW = T1; sb.document.hidden = true; docOn.visibilitychange();
+  assert.equal(JSON.parse(store.get('stockdash.seen')).at, T1, '숨을 때 기록');
+  sb.NOW = T1 + 5 * 6e4; sb.document.hidden = false; docOn.visibilitychange();
+  assert.equal(st.seenBase, base, '10분 안에 돌아오면 표시 그대로');
+  const T2 = T1 + HR;
+  sb.NOW = T2; sb.document.hidden = true; docOn.visibilitychange();
+  sb.NOW = T2 + 10 * 6e4; sb.document.hidden = false; docOn.visibilitychange();
+  assert.equal(st.seenBase.at, T2, '오래 나가 있었으면 나간 때가 새 기준');
+  assert.ok(Number.isFinite(st.seenBase.ids[F.seenHash('https://n/a1')]), '나갈 때 받아 둔 기사는 본 것');
+  sb.NOW = T2 + 11 * 6e4; sb.document.hidden = false; docOn.visibilitychange();
+  assert.equal(st.seenBase.at, T2, '숨지 않았으면 그대로');
+  sb.NOW = T2 + 2 * HR; winOn.pagehide();
+  assert.equal(JSON.parse(store.get('stockdash.seen')).at, T2 + 2 * HR, '닫을 때도 기록');
+  sb.NOW = T2 + 3 * HR; sb.document.hidden = false; docOn.visibilitychange();
+  assert.equal(st.seenBase.at, T2, '숨은 적 없이 보이면 기준 그대로(지난 숨김 시각은 지움)');
+  // 화면 연결 — 카드·한눈에·뉴스·공시·새 기사 줄
+  const rc = cut('function renderCard(', 'function renderNews(');
+  assert.ok(rc.indexOf('${vsRow(q)}') < rc.indexOf('${holdRow(q, (state.hold || {})[q.code])}') && rc.indexOf('${holdRow(q, (state.hold || {})[q.code])}') < rc.indexOf('<div class="analysis"'), '카드 보유 줄은 시장 대비 아래');
+  assert.ok(appJs.includes(".join('')}</p>` : ''}${holdSumHtml(list)}<div class=\"tiles\">"), '한눈에 시장 묶음 타일 위');
+  assert.ok(appJs.includes("  try { renderSeenLine(ordered.flatMap((x) => x.list)); } catch (e) { console.warn('새 기사 줄 렌더 실패:', e); }"), '카드를 그린 뒤 새 기사 줄');
+  const lk = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const el = { innerHTML: '', hidden: true };
+  const rn = vm.runInNewContext(`${top}${lk}${cut('function renderNews(', '// ---------- 루프')}; renderNews`,
+    { document: { getElementById: () => el }, location: { href: 'https://rok-ljm.github.io/' }, MOVER_THRESHOLD: 3, URL, newsNew: (it) => it.link.endsWith('/2') });
+  rn({ code: '005930', changePct: 1 }, { items: [{ title: '기사1', link: 'https://n/1', pubMs: T0 }, { title: '기사2', link: 'https://n/2', pubMs: T0 }] });
+  assert.equal((el.innerHTML.match(/class="new-mark"/g) || []).length, 1, '새 기사에만 — ' + el.innerHTML);
+  assert.ok(el.innerHTML.includes('<span><b class="new-mark" title="지난번 본 뒤 새로 들어온 기사">새</b><a href="https://n/2"'), '제목 앞');
+  const rd = vm.runInNewContext(`${top}${lk}const DART_VIEW = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=';\nconst kstYmd = () => '20261209';\n${cut('function renderDisc(', '// 급등락 종목 AI 종합분석')}; renderDisc`,
+    { document: { getElementById: () => el }, location: { href: 'https://rok-ljm.github.io/' }, MOVER_THRESHOLD: 3, URL, discNew: (x) => x.seen > T0 });
+  rd({ code: '005930', changePct: 1 }, { items: [{ no: '20261209000111', title: '공시A', date: '20261209', tag: '지분', seen: T0 + 1 }, { no: '20261208000222', title: '공시B', date: '20261208', tag: '기타', seen: T0 - 1 }] });
+  assert.equal((el.innerHTML.match(/class="new-mark"/g) || []).length, 1, '새 공시에만');
+  assert.ok(el.innerHTML.includes('<span><b class="new-mark" title="지난번 본 뒤 새로 나온 공시">새</b><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261209000111"'));
+  // 밖으로 안 나감 · 화면 틀 · 모양 · 도움말
+  assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket|api\.github|navigator\.share|\.open\(/.test(hold + seen + wire), '보유·본 기록 코드엔 네트워크 호출이 없음');
+  const ed = fs.readFileSync(new URL('../docs/editor.js', import.meta.url), 'utf8');
+  assert.ok(!/stockdash\.holdings|HOLD_KEY|state\.hold|stockdash\.seen/.test(ed), '종목 편집(깃허브 이슈)은 보유 값을 안 읽음');
+  const ix = fs.readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
+  assert.ok(ix.includes("connect-src 'self' https://api.github.com;"), '보안 정책 그대로');
+  assert.ok(ix.includes('<button id="holdBtn" class="btn edit-btn" type="button" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-hold"/></svg>보유 입력</button>') && ix.includes('<symbol id="i-hold" viewBox="0 0 24 24">'), '보유 입력 버튼');
+  assert.ok(ix.includes('<p id="seenLine" class="seen-line" hidden></p>') && ix.indexOf('id="seenLine"') < ix.indexOf('<section id="grid">'), '새 기사 줄은 카드 위');
+  assert.ok(['<dialog id="holder" class="editor holder" aria-labelledby="hdTitle">', 'id="hdList"', 'id="hdMsg"', 'id="hdClear"', 'id="hdSave"', 'id="hdClose"', 'id="hdText"', 'id="hdCopy"', 'id="hdFill"', '<b>이 브라우저에만 저장</b>되고 어디로도 보내지 않아요'].every((s) => ix.includes(s)), '보유 입력 창');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8');
+  assert.ok(['.hold-row { margin-top: 4px;', '.bm-hold { margin: -2px 0 6px;', '.seen-line { margin: 8px 0 0;', '.new-mark { margin-right: 5px; font-size: 11.5px; font-weight: 700; color: var(--ok); }', '.hd-row { display: grid;', '.hd-move textarea {', '@media (max-width: 480px) { .hh-left .edit-btn .ic { display: none; } }'].every((s) => css.includes(s)), '모양');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('{lab:"보유 줄 (보유 입력)"') && help.includes('<b>이 브라우저에만 저장</b>되고 어디로도 보내지 않아요') && help.includes('{lab:"새 (지난번 본 뒤)"') && help.includes('10분 안에 돌아오면 표시는 그대로')
+    && help.includes('{lab:"내 보유 합계"') && help.includes('{q:"보유 수량·평단은 어디에 저장되나요?"'), '도움말');
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

@@ -228,6 +228,9 @@ input::placeholder { color: var(--muted); }
 .bm-sched a { color: var(--text-2); font-weight: 600; text-decoration: none; }
 .bm-sched a:hover { color: var(--text); text-decoration: underline; }
 .bm-sched a + a::before { content: '·'; display: inline-block; margin-right: 8px; color: var(--muted); font-weight: 400; text-decoration: none; }
+.bm-hold { margin: -2px 0 6px; font-size: 12.5px; line-height: 1.55; color: var(--text-2); font-variant-numeric: tabular-nums; cursor: help; } /* 내 보유 합계(190차) */
+.bm-hold > span:first-child { margin-right: 8px; color: var(--muted); }
+.bm-hold b { font-weight: 700; }
 .mc-cb { color: var(--warn); }
 .mc-sell { color: var(--down-deep); }
 .mc-buy { color: var(--up-deep); }
@@ -424,7 +427,12 @@ input::placeholder { color: var(--muted); }
 .holdings-head h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 .hh-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .edit-btn { margin-left: 4px; }
+@media (max-width: 480px) { .hh-left .edit-btn .ic { display: none; } } /* 좁은 화면에선 아이콘 없이 — '종목 편집'·'보유 입력'이 제목 줄에 함께 들어가게(190차) */
 .edit-status { font-size: 12.5px; color: var(--text-2); }
+.seen-line { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: var(--text-2); } /* 지난번 본 뒤 새 기사·공시(190차) */
+.seen-line .seen-lab { margin-right: 8px; font-weight: 700; color: var(--text); }
+.seen-line button { margin-right: 10px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; cursor: pointer; }
+.seen-line button:hover { text-decoration-color: currentColor; }
 .hh-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 /* 두 갈래 선택(카드 순서 · 카드 보기) */
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-3); }
@@ -482,6 +490,9 @@ input::placeholder { color: var(--muted); }
 .vs-row { margin-top: 2px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; cursor: help; }
 .vs-row b { font-weight: 700; }
 .vs-row .src { margin-left: 4px; }
+.hold-row { margin-top: 4px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; cursor: help; } /* 보유 줄(190차) */
+.hold-row .hold-label { margin-right: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.hold-row b { font-weight: 700; }
 /* 다음 일정 한 줄(공시 일정 달력) — 시장 대비 줄과 같은 크기, 누르면 달력 */
 .sched-row { margin-top: 6px; font-size: 12.5px; line-height: 1.55; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sched-row .sched-k { margin-right: 6px; }
@@ -575,6 +586,7 @@ input::placeholder { color: var(--muted); }
 .mv-p { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mv-r { min-width: 0; font-size: 13px; color: var(--text-2); }
 .disc-today { color: var(--warn); }
+.new-mark { margin-right: 5px; font-size: 11.5px; font-weight: 700; color: var(--ok); } /* 지난번 본 뒤 새 기사·공시(190차) */
 
 .err { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--warn); }
 /* 시세를 못 받는 종목 카드 — 이유와 고치는 방법 */
@@ -677,6 +689,16 @@ input::placeholder { color: var(--muted); }
 .ed-token-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .ed-token-row input { flex: 1 1 220px; min-width: 0; }
 .ed-note { margin: 6px 0 0; font-size: 11.5px; }
+/* 보유 입력 창(190차) — 종목 편집 창 모양을 그대로 */
+.hd-hint { margin: -4px 0 0; line-height: 1.55; }
+.hd-list { display: flex; flex-direction: column; gap: 10px; max-height: 48vh; overflow-y: auto; }
+.hd-row { display: grid; grid-template-columns: minmax(0, 1fr) 88px 120px; align-items: end; gap: 8px; padding: 6px 2px 0; border-top: 1px solid var(--line); }
+.hd-nm { align-self: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.hd-nm .code { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.hd-row label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); }
+.hd-row input { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.hd-move textarea { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--text); font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
+@media (max-width: 480px) { .hd-row { grid-template-columns: minmax(0, 1fr) 72px 100px; gap: 6px; } }
 
 /* 중간 폭(태블릿·좁은 노트북): 분위기 한 줄 + 지수 세 묶음 한 줄 */
 @media (max-width: 1100px) {

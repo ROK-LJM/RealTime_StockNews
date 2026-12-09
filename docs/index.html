@@ -29,6 +29,7 @@
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4"/><path d="M19.6 4.6v4.1h-4.1"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M9.7 9.6a2.4 2.4 0 0 1 4.7.7c0 1.6-2.4 2-2.4 3.5"/><path d="M12 16.9h.01"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5l.9-4 10-10a1.6 1.6 0 0 1 2.3 0l.8.8a1.6 1.6 0 0 1 0 2.3l-10 10z"/><path d="M13.8 7.2l3 3"/></symbol>
+    <symbol id="i-hold" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12" rx="2.4"/><path d="M3.5 10.5h17"/><path d="M15 14.5h2.5"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.4 14.6A7.6 7.6 0 0 1 9.4 4.6a7.7 7.7 0 1 0 10 10z"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v1.7M12 18.8v1.7M3.5 12h1.7M18.8 12h1.7M6 6l1.2 1.2M16.8 16.8 18 18M6 18l1.2-1.2M16.8 7.2 18 6"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
@@ -91,6 +92,7 @@
         <h2>내 보유 종목</h2>
         <span id="updated" class="hh-count">—</span>
         <button id="editBtn" class="btn edit-btn" type="button" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>종목 편집</button>
+        <button id="holdBtn" class="btn edit-btn" type="button" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-hold"/></svg>보유 입력</button>
         <span id="editStatus" class="edit-status" role="status"></span>
       </div>
       <div class="hh-right">
@@ -104,6 +106,8 @@
         </div>
       </div>
     </section>
+
+    <p id="seenLine" class="seen-line" hidden></p>
 
     <section id="grid"><div class="muted">종목 불러오는 중…</div></section>
 
@@ -175,6 +179,29 @@
         </div>
         <div id="edTokenMsg" class="ed-msg" role="status"></div>
         <p class="ed-note">토큰은 이 브라우저에만 저장되고 깃허브(api.github.com) 말고는 보내지 않아요. 이슈 쓰기 권한뿐이라 코드나 비밀키는 바꿀 수 없어요. 공용 PC에는 저장하지 마세요.</p>
+      </details>
+    </div>
+  </dialog>
+
+  <!-- 보유 수량·평단 창(190차) — 넣은 값은 이 브라우저에만 저장(어디로도 보내지 않음). 동작은 app.js '보유 입력 창' -->
+  <dialog id="holder" class="editor holder" aria-labelledby="hdTitle">
+    <div class="ed-wrap">
+      <div class="ed-head">
+        <h3 id="hdTitle">보유 수량·평단</h3>
+        <button id="hdClose" class="ed-x" type="button" aria-label="닫기"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <p class="ed-hint hd-hint">넣으면 카드에 평가금·손익이 보여요(카드 가격 기준 · 수수료·세금 빼기 전 · 미국 종목은 달러). <b>이 브라우저에만 저장</b>되고 어디로도 보내지 않아요. 비워 두면 그 종목은 표시하지 않고, 목록에서 뺀 종목의 값은 저장할 때 지워져요.</p>
+      <div id="hdList" class="hd-list"></div>
+      <div id="hdMsg" class="ed-msg" role="status"></div>
+      <div class="ed-actions">
+        <button id="hdClear" type="button">모두 비우기</button>
+        <button id="hdSave" class="primary" type="button">저장</button>
+      </div>
+      <details class="ed-token hd-move">
+        <summary>다른 기기로 옮기기</summary>
+        <p>한 줄에 ‘코드 수량 평단’이에요. <b>복사</b>를 눌러 다른 기기의 이 칸에 붙여 넣고 <b>칸에 채우기</b> → <b>저장</b>을 누르세요.</p>
+        <textarea id="hdText" rows="4" spellcheck="false" autocomplete="off" aria-label="보유 목록 글"></textarea>
+        <div class="ed-token-row"><button id="hdCopy" type="button">복사</button><button id="hdFill" type="button">칸에 채우기</button></div>
       </details>
     </div>
   </dialog>
