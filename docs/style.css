@@ -335,6 +335,8 @@ input::placeholder { color: var(--muted); }
 .nx-t td.pc { width: 76px; white-space: nowrap; }
 .nx-t td.pc b { font-weight: 800; }
 .nx-t td.my { color: var(--text-2); line-height: 1.5; }
+.nx-t .nx-one { white-space: nowrap; } /* 이름과 오늘 등락을 한 덩이로(179차) */
+.nx-t .nx-td { margin-left: 4px; font-size: 12px; }
 .nx-t tr.more { display: none; }
 .nx-news { margin-top: 8px; font-size: 13px; line-height: 1.5; }
 .nx-lab { display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; }

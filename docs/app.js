@@ -1448,18 +1448,29 @@ function amHtml(groups, ms = Date.now(), narrow = isNarrow()) {
 const NX_SHOW = 5, NX_SHOW_NARROW = 4, NX_BIG = 3;
 const NX_WD = ['일', '월', '화', '수', '목', '금', '토'];
 const nxWindow = (ms) => { const c = marketClock('Asia/Seoul', ms), late = krHours(ms)[0] - 9 * 60; return !c.weekend && c.min >= 6 * 60 && c.min < 10 * 60 + late; };
+// 내 종목 오늘 등락(179차, 12/9 사용자 — '간밤 미국 보고 보안주 오를 줄 알았더니 아니네?', 시안 A '이름 옆 오늘 등락'): 업종 대표 ETF의 간밤 등락만 보여 오늘 내 종목이
+// 실제로 어떤지는 칸만 봐서 알 수 없었다(12/9 사이버보안 CIBR +4.55%인데 샌즈랩은 09:01 +4.99% 뒤 10:30 -1.19%). 이름 옆에 '한눈에' 칸과 같은 숫자(소수 둘째 자리) —
+// 정규장이 열렸으면 오늘 등락(첫 체결 전은 비움 · 매매 정지는 멈추기 직전 값), 개장 전엔 넥스트레이드 프리마켓(오늘 체결된 것만 — nxtPreOf), '장 마감' 상태(휴장일·이른 아침의
+// 전날 값)와 오늘 시세가 아닌 것은 비운다
+const nxToday = (q, ms) => {
+  const isToday = (t) => Number.isFinite(t) && marketClock('Asia/Seoul', t).day === marketClock('Asia/Seoul', ms).day;
+  if (!q || !q.ok) return null;
+  if (q.marketStatus === 'PREOPEN') { const x = nxtPreOf(q); return x && isToday(x.at) ? x.changePct : null; }
+  return q.marketStatus === 'OPEN' && !pendingOf(q) && Number.isFinite(q.changePct) && isToday(Date.parse(q.asOf)) ? q.changePct : null;
+};
 function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
   if (!nx || !Array.isArray(nx.sectors) || !Number.isFinite(nx.at) || !nxWindow(ms)) return '';
   if (marketClock('Asia/Seoul', nx.at).day !== marketClock('Asia/Seoul', ms).day) return ''; // 오늘 아침에 받은 것만
   const rows = nx.sectors.filter((s) => s && s.name && Number.isFinite(s.pct)).sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
   if (!rows.length) return '';
-  const held = new Map(((state.data && state.data.quotes) || []).filter((q) => q && q.code).map((q) => [q.code, q.name || q.code]));
+  const held = new Map(((state.data && state.data.quotes) || []).filter((q) => q && q.code).map((q) => [q.code, q]));
   const p1 = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
   const max = narrow ? 3 : 5;
   const mine = (codes) => {
     const l = (Array.isArray(codes) ? codes : []).filter((c) => held.has(c));
     if (!l.length) return '<span class="dim">—</span>';
-    return l.slice(0, max).map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(held.get(c))}</button>`).join('<span class="dim"> · </span>') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '');
+    // 이름과 오늘 등락은 한 덩이로(줄바꿈이 둘 사이에 안 생기게 — .nx-one) · 가운뎃점은 앞 덩이에 붙여 줄 앞에 오지 않게(&nbsp;)
+    return l.slice(0, max).map((c) => { const q = held.get(c), v = nxToday(q, ms); return `<span class="nx-one"><button type="button" class="th-code" data-code="${esc(c)}">${esc(q.name || c)}</button>${v == null ? '' : `<span class="nx-td ${dirClass(v)}-c">${fmtPct(v)}</span>`}</span>`; }).join('<span class="dim">&nbsp;· </span>') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '');
   };
   const show = narrow ? NX_SHOW_NARROW : NX_SHOW, all = !!state.nxAll;
   const body = rows.map((s, i) => `<tr${i >= show && !all ? ' class="more"' : ''}><td class="sec">${esc(s.name)}<small>${esc(s.etf || '')}${s.sub ? ` · ${esc(s.sub)}` : ''}</small></td><td class="pc ${dirClass(s.pct)}-c">${Math.abs(s.pct) >= NX_BIG ? `<b>${p1(s.pct)}</b>` : p1(s.pct)}</td><td class="my">${mine(s.codes)}</td></tr>`).join('');
@@ -1470,9 +1481,9 @@ function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
   const news = (Array.isArray(nx.news) ? nx.news : []).filter((n) => n && n.t).slice(0, 3)
     .map((n) => `<li>${extLink(n.link, n.t)} <span class="muted">${esc(srcName(n.src))}${Number.isFinite(n.ms) ? `${n.src ? ' · ' : ''}${esc(newsTime({ pubMs: n.ms }))}` : ''}</span></li>`).join('');
   return `<div class="nx"><div class="nx-head">간밤 미국 <span class="muted">${day}업종 대표 ETF 등락 · 아침 ${Math.floor(krHours(ms)[0] / 60) + 1}시까지</span></div>
-    <table class="nx-t"><thead><tr><th>업종</th><th class="pc">간밤</th><th>내 종목</th></tr></thead><tbody>${body}</tbody></table>${more}${news ? `
+    <table class="nx-t"><thead><tr><th>업종</th><th class="pc">간밤</th><th>내 종목 · 오늘</th></tr></thead><tbody>${body}</tbody></table>${more}${news ? `
     <div class="nx-news"><span class="nx-lab">간밤 기사</span><ul>${news}</ul></div>` : ''}
-    <p class="am-note">±${NX_BIG}% 넘게 움직인 업종은 굵게 · 내 종목은 그 업종에 드는 보유 종목(오르내림 예측 아님)</p></div>`;
+    <p class="am-note">±${NX_BIG}% 넘게 움직인 업종은 굵게 · 내 종목은 그 업종에 드는 보유 종목, 옆 숫자는 오늘 국내 등락(${Math.floor(krHours(ms)[0] / 60)}시 전엔 넥스트레이드 프리마켓에서 체결된 종목만) · 간밤 미국 등락은 오늘 국내 종목의 오르내림 예측이 아니에요</p></div>`;
 }
 function renderBoard(groups, closed, measures) {
   const el = $('#board');

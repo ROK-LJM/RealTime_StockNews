@@ -4924,7 +4924,8 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
   const nxs = appJs.slice(appJs.indexOf('// ---------- 간밤 미국(141차)'), appJs.indexOf('function renderBoard('));
   const lk = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
   const ctx = { state: { nxAll: false, data: { quotes: [{ code: '053800', name: '안랩' }, { code: '042510', name: '라온시큐어' }, { code: '010120', name: 'LS ELECTRIC' }, { code: '005930', name: '삼성전자' }] } }, lastTimeOf: () => '', location: { href: 'https://rok-ljm.github.io/RealTime_StockNews/' }, URL };
-  const f = vm.runInNewContext(`${top}${lk}${a}${b}${nxs}; ({ overnightHtml })`, ctx);
+  const npo = appJs.slice(appJs.indexOf('function nxtPreOf('), appJs.indexOf('function extRow(')); // 개장 전 넥스트레이드 프리마켓(179차 — 내 종목 오늘 등락)
+  const f = vm.runInNewContext(`${top}${lk}${a}${b}${npo}${nxs}; ({ overnightHtml })`, ctx);
   const D = { at: at('2026-12-04T06:40:00'), session: '20261203', sectors: [
     { name: '반도체', etf: 'SOXX', pct: 1.1, codes: ['005930', '000660'] }, { name: '사이버보안', etf: 'CIBR', pct: 9.6, codes: ['053800', '042510', '411080', '150900'] },
     { name: '비트코인', etf: 'BTC-USD', sub: '24시간', pct: -13, codes: [] }, { name: '전력망', etf: 'GRID', pct: -0.8, codes: ['010120'] }, { name: '원전', etf: 'NLR', pct: 0.4, codes: ['034020'] },
@@ -4940,6 +4941,36 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
   assert.equal((h.match(/<tr class="more">/g) || []).length, 2, 'PC 5줄 뒤 더 보기');
   assert.ok(h.includes('data-nx="all">2업종 더 보기'));
   assert.ok(h.includes('href="https://news.example.com/x"') && h.includes('핀포인트뉴스'), '간밤 기사');
+  // 내 종목 오늘 등락(179차 — 시안 A '이름 옆'): 정규장 오늘 등락 · 개장 전엔 넥스트레이드 프리마켓(오늘 체결된 것만) · 첫 체결 전·'장 마감' 상태·지난 시세는 비움
+  assert.ok(h.includes('<th>내 종목 · 오늘</th>') && !h.includes('nx-td'), '머리글 · 시세를 모르면 숫자 없음');
+  assert.ok(h.includes('옆 숫자는 오늘 국내 등락(9시 전엔 넥스트레이드 프리마켓에서 체결된 종목만)'), '아래 설명');
+  const Q0 = ctx.state.data.quotes;
+  const pre = (pct, vol, iso, type = 'PRE_MARKET') => ({ tradingSessionType: type, overMarketStatus: 'OPEN', overPrice: '100,000', fluctuationsRatio: String(pct), accumulatedTradingVolumeRaw: String(vol), localTradedAt: iso });
+  const kq = (code, name, x) => ({ code, name, ok: true, market: 'KR', price: 100000, changePct: 0, volume: 0, asOf: '2026-12-03T15:30:00+09:00', ...x });
+  const tds = (html) => [...html.matchAll(/data-code="(\d+)">[^<]+<\/button>(?:<span class="nx-td (\w+)-c">([^<]+)<\/span>)?/g)].map((m) => [m[1], m[3] || '', m[2] || '']);
+  ctx.state.data.quotes = [
+    kq('053800', '안랩', { marketStatus: 'PREOPEN', over: pre(2.15, 1200, '2026-12-04T08:12:00+09:00') }),
+    kq('042510', '라온시큐어', { marketStatus: 'PREOPEN', over: pre(1.5, 0, '2026-12-04T08:12:00+09:00') }),
+    kq('010120', 'LS ELECTRIC', { marketStatus: 'PREOPEN', over: pre(-3.3, 900, '2026-12-03T19:40:00+09:00', 'AFTER_MARKET') }),
+    kq('005930', '삼성전자', { marketStatus: 'PREOPEN', over: pre(0.8, 500, '2026-12-03T08:20:00+09:00') }),
+  ];
+  assert.deepEqual(tds(f.overnightHtml(D, at('2026-12-04T08:20:00'), false)), [['053800', '+2.15%', 'up'], ['042510', '', ''], ['005930', '', ''], ['010120', '', '']],
+    '개장 전 — 오늘 넥스트레이드 프리마켓 체결만(거래 없음·지난 애프터마켓·어제 프리는 비움)');
+  ctx.state.data.quotes = [
+    kq('053800', '안랩', { marketStatus: 'OPEN', changePct: -1.19, volume: 30000, asOf: '2026-12-04T09:29:00+09:00' }),
+    kq('042510', '라온시큐어', { marketStatus: 'OPEN', changePct: 0, volume: 0, asOf: '2026-12-04T09:00:00+09:00' }),
+    kq('010120', 'LS ELECTRIC', { marketStatus: 'OPEN', halt: 'stock', changePct: 3.5, volume: 0, asOf: '2026-12-04T09:10:00+09:00' }),
+    kq('005930', '삼성전자', { marketStatus: 'CLOSE', changePct: 1.1, volume: 9000, asOf: '2026-12-04T09:20:00+09:00' }),
+  ];
+  assert.deepEqual(tds(f.overnightHtml(D, at('2026-12-04T09:30:00'), false)), [['053800', '-1.19%', 'down'], ['042510', '', ''], ['005930', '', ''], ['010120', '+3.50%', 'up']],
+    '장중 — 오늘 등락(첫 체결 전은 비움·매매 정지는 멈추기 직전 값·장 마감 상태는 비움)');
+  ctx.state.data.quotes[0] = { ...ctx.state.data.quotes[0], asOf: '2026-12-03T15:30:00+09:00' };
+  assert.equal(tds(f.overnightHtml(D, at('2026-12-04T09:30:00'), false))[0][1], '', '오늘 시세가 아니면 비움');
+  ctx.state.data.quotes[0] = { ...ctx.state.data.quotes[0], asOf: '2026-12-04T09:29:00+09:00', ok: false };
+  assert.equal(tds(f.overnightHtml(D, at('2026-12-04T09:30:00'), false))[0][1], '', '시세를 받지 못했으면 비움');
+  ctx.state.data.quotes = Q0;
+  assert.ok(f.overnightHtml({ ...D, at: at('2026-11-19T06:40:00') }, at('2026-11-19T09:30:00'), false).includes('(10시 전엔 넥스트레이드 프리마켓'), '늦게 여는 날은 그 시각');
+  assert.ok(fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8').includes('.nx-t .nx-one { white-space: nowrap; }'), '이름·숫자 한 덩이');
   assert.equal((f.overnightHtml(D, at('2026-12-04T07:30:00'), true).match(/<tr class="more">/g) || []).length, 3, '휴대폰 4줄');
   ctx.state.nxAll = true;
   assert.equal((f.overnightHtml(D, at('2026-12-04T07:30:00'), false).match(/<tr class="more">/g) || []).length, 0, '펼침');
