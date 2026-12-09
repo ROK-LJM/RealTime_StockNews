@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, overnightCo, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
   aiNoCauseOf, noCauseLine, PROMO_RE, seedFullTitles,
@@ -164,13 +164,12 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   } catch (e) { console.error('  ✗ 지수 실패 — market.json 유지:', e.message); }
 
   // 1-2) 간밤 미국(141차) — 국내 평일 아침(06:10~10:00)에만 업종 대표 ETF의 지난 미국 정규장 등락·'뉴욕증시 마감' 기사를 받는다.
-  //      못 받으면 직전 파일 그대로 · 내용이 같으면 다시 쓰지 않는다(화면은 받은 날짜 at으로 오늘 것인지 본다)
+  //      못 받으면 직전 파일 그대로 · 쓰기는 과거 시세 뒤(3-2 — 189차 지난 연동 기록을 그 회차 과거 시세로 셈해 함께)
+  let nxGot = null;
   if (overnightDue(now)) {
     try {
-      const nx = await getOvernight(now), prevNx = readJson('overnight.json');
-      const body = (x) => x && JSON.stringify({ s: x.session, x: x.sectors, n: x.news });
-      if (!nx) console.warn('  ! 간밤 미국 비어 있음 — overnight.json 유지');
-      else if (!(prevNx && body(prevNx) === body(nx) && ymdIn(prevNx.at, MARKET_TZ.KR) === ymdIn(now, MARKET_TZ.KR))) write('overnight.json', nx);
+      nxGot = await getOvernight(now);
+      if (!nxGot) console.warn('  ! 간밤 미국 비어 있음 — overnight.json 유지');
     } catch (e) { console.error('  ✗ 간밤 미국 실패 — overnight.json 유지:', e.message); }
   }
 
@@ -353,6 +352,18 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       if ((ix.KOSPI || ix.KOSDAQ) && JSON.stringify(ix) !== JSON.stringify(prevIx)) write('indexhist.json', ix);
     }
   } catch (e) { console.error('  ✗ 지수 하루 종가 실패 — indexhist.json 유지:', e.message); }
+
+  // 3-2) 간밤 미국 쓰기(1-2에서 받은 것) — 업종 대표 ETF ↔ 내 종목 지난 연동 기록(189차)을 이 회차 과거 시세·지수 하루 종가로 셈해 붙인다(못 세면 등락만).
+  //      내용(지난 연동 기록 포함)이 같으면 다시 쓰지 않는다(화면은 받은 날짜 at으로 오늘 것인지 본다)
+  if (nxGot) {
+    const nx = nxGot;
+    try {
+      const prevNx = readJson('overnight.json');
+      try { await overnightCo(nx, prevNx, history, readJson('indexhist.json'), now); } catch (e) { console.error('    지난 연동 기록 실패:', e.message); }
+      const body = (x) => x && JSON.stringify({ s: x.session, x: x.sectors, n: x.news, c: x.co || null });
+      if (!(prevNx && body(prevNx) === body(nx) && ymdIn(prevNx.at, MARKET_TZ.KR) === ymdIn(now, MARKET_TZ.KR))) write('overnight.json', nx);
+    } catch (e) { console.error('  ✗ 간밤 미국 쓰기 실패 — overnight.json 유지:', e.message); }
+  }
 
   // 4) 종목별 투자자 순매매(수급) — 한국 종목만, 해외 IP에서 막히면 자동 생략
   try {

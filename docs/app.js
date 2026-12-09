@@ -1517,6 +1517,22 @@ const nxToday = (q, ms) => {
   if (q.marketStatus === 'PREOPEN') { const x = nxtPreOf(q); return x && isToday(x.at) ? x.changePct : null; }
   return q.marketStatus === 'OPEN' && !pendingOf(q) && Number.isFinite(q.changePct) && isToday(Date.parse(q.asOf)) ? q.changePct : null;
 };
+// 지난 연동 기록(189차, 12/9 사용자 '2~5번 다 해줘' — 5번): 업종 대표 ETF가 간밤 ±2% 넘게 움직인 줄에만 내 종목 아래 작은 글로 — 봇이 최근 6개월 일봉으로 센
+// 'ETF가 같은 쪽으로 ±2% 넘게 움직인 날 수'와 '그다음 국내 거래일에 함께 움직인 날 수'(overnight.json co · 그런 날이 3번 이상 있었던 종목만 · 날짜로 읽히는 '7/11' 대신 'N번').
+// 보이는 종목(최대 3·5개)만 · 한국 증시(EWY) 줄은 코스피 · 지난 기록일 뿐 예측 아님
+const CO_MIN = 3;
+function coLine(nx, s, codes, nameOf) {
+  const th = Number(nx.coTh), c = nx.co && nx.co[s.etf];
+  if (!c || !(Math.abs(s.pct) >= th)) return '';
+  const up = s.pct > 0, w = up ? '오른' : '내린';
+  const l = codes.map((k) => {
+    const a = Array.isArray(c[k]) ? c[k] : null, m = a && Number(up ? a[0] : a[2]), n = a && Number(up ? a[1] : a[3]);
+    return a && n >= CO_MIN && Number.isFinite(m) ? { k, m, n, from: /^\d{8}$/.test(String(a[4])) ? String(a[4]) : '' } : null;
+  }).filter(Boolean);
+  if (!l.length) return '';
+  const one = l.every((x) => x.n === l[0].n), from = l.map((x) => x.from).filter(Boolean).sort()[0];
+  return `<div class="nx-co">${esc(s.etf)} ${up ? '+' : '−'}${th}% 넘게 ${w} 날${one ? ` ${l[0].n}번` : ''} · 다음 국내 거래일에 함께 ${w} 날 — ${l.map((x) => `${esc(nameOf(x.k))} ${one ? '' : `${x.n}번 중 `}${x.m}번`).join(' · ')}${from ? ` <span class="dim">(${+from.slice(4, 6)}/${+from.slice(6, 8)}부터)</span>` : ''}</div>`;
+}
 function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
   if (!nx || !Array.isArray(nx.sectors) || !Number.isFinite(nx.at) || !nxWindow(ms)) return '';
   if (marketClock('Asia/Seoul', nx.at).day !== marketClock('Asia/Seoul', ms).day) return ''; // 오늘 아침에 받은 것만
@@ -1525,15 +1541,23 @@ function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
   const held = new Map(((state.data && state.data.quotes) || []).filter((q) => q && q.code).map((q) => [q.code, q]));
   const p1 = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
   const max = narrow ? 3 : 5;
-  const mine = (codes) => {
-    const l = (Array.isArray(codes) ? codes : []).filter((c) => held.has(c));
+  const mine = (s) => {
+    const l = (Array.isArray(s.codes) ? s.codes : []).filter((c) => held.has(c));
     if (!l.length) return '<span class="dim">—</span>';
     // 이름과 오늘 등락은 한 덩이로(줄바꿈이 둘 사이에 안 생기게 — .nx-one) · 가운뎃점은 앞 덩이에 붙여 줄 앞에 오지 않게(&nbsp;)
-    return l.slice(0, max).map((c) => { const q = held.get(c), v = nxToday(q, ms); return `<span class="nx-one"><button type="button" class="th-code" data-code="${esc(c)}">${esc(q.name || c)}</button>${v == null ? '' : `<span class="nx-td ${dirClass(v)}-c">${fmtPct(v)}</span>`}</span>`; }).join('<span class="dim">&nbsp;· </span>') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '');
+    return l.slice(0, max).map((c) => { const q = held.get(c), v = nxToday(q, ms); return `<span class="nx-one"><button type="button" class="th-code" data-code="${esc(c)}">${esc(q.name || c)}</button>${v == null ? '' : `<span class="nx-td ${dirClass(v)}-c">${fmtPct(v)}</span>`}</span>`; }).join('<span class="dim">&nbsp;· </span>') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '')
+      + coLine(nx, s, l.slice(0, max), (c) => held.get(c).name || c);
   };
+  // 한국 증시(EWY, 189차) 줄은 업종과 따로 맨 위에 늘(더 보기에 안 숨김) — 오른쪽은 오늘 코스피 등락(정규장이 열린 뒤만 · 개장 전 예상 지수·전날 값은 숫자 없이)
+  const kx = ((state.market && state.market.indices) || []).find((i) => i && i.symbol === '^KS11');
+  const k = kx && kx.marketStatus === 'OPEN' && Number.isFinite(kx.changePct) ? kx.changePct : null;
+  const krCell = (s) => `<span class="nx-one">코스피${k == null ? '' : `<span class="nx-td ${dirClass(k)}-c">${fmtPct(k)}</span>`}</span>${coLine(nx, s, ['KOSPI'], () => '코스피')}`;
   const show = narrow ? NX_SHOW_NARROW : NX_SHOW, all = !!state.nxAll;
-  const body = rows.map((s, i) => `<tr${i >= show && !all ? ' class="more"' : ''}><td class="sec">${esc(s.name)}<small>${esc(s.etf || '')}${s.sub ? ` · ${esc(s.sub)}` : ''}</small></td><td class="pc ${dirClass(s.pct)}-c">${Math.abs(s.pct) >= NX_BIG ? `<b>${p1(s.pct)}</b>` : p1(s.pct)}</td><td class="my">${mine(s.codes)}</td></tr>`).join('');
-  const hidden = all ? 0 : Math.max(0, rows.length - show);
+  const krRows = rows.filter((s) => s.kr), secs = rows.filter((s) => !s.kr);
+  const row = (s, more) => `<tr${more ? ' class="more"' : ''}><td class="sec">${esc(s.name)}<small>${esc(s.etf || '')}${s.sub ? ` · ${esc(s.sub)}` : ''}</small></td><td class="pc ${dirClass(s.pct)}-c">${Math.abs(s.pct) >= NX_BIG ? `<b>${p1(s.pct)}</b>` : p1(s.pct)}</td><td class="my">${s.kr ? krCell(s) : mine(s)}</td></tr>`;
+  const body = krRows.map((s) => row(s, false)).join('') + secs.map((s, i) => row(s, i >= show && !all)).join('');
+  const hasCo = body.includes('class="nx-co"');
+  const hidden = all ? 0 : Math.max(0, secs.length - show);
   const more = hidden ? `<button type="button" class="why-more" data-nx="all">${hidden}업종 더 보기<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>` : '';
   const sd = /^\d{8}$/.test(String(nx.session || '')) ? String(nx.session) : '';
   const day = sd ? `${+sd.slice(4, 6)}/${+sd.slice(6, 8)}(${NX_WD[new Date(Date.UTC(+sd.slice(0, 4), +sd.slice(4, 6) - 1, +sd.slice(6, 8))).getUTCDay()]}) 마감 · ` : '';
@@ -1542,7 +1566,7 @@ function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
   return `<div class="nx"><div class="nx-head">간밤 미국 <span class="muted">${day}업종 대표 ETF 등락 · 아침 ${Math.floor(krHours(ms)[0] / 60) + 1}시까지</span></div>
     <table class="nx-t"><thead><tr><th>업종</th><th class="pc">간밤</th><th>내 종목 · 오늘</th></tr></thead><tbody>${body}</tbody></table>${more}${news ? `
     <div class="nx-news"><span class="nx-lab">간밤 기사</span><ul>${news}</ul></div>` : ''}
-    <p class="am-note">±${NX_BIG}% 넘게 움직인 업종은 굵게 · 내 종목은 그 업종에 드는 보유 종목, 옆 숫자는 오늘 국내 등락(${Math.floor(krHours(ms)[0] / 60)}시 전엔 넥스트레이드 프리마켓에서 체결된 종목만) · 간밤 미국 등락은 오늘 국내 종목의 오르내림 예측이 아니에요</p></div>`;
+    <p class="am-note">±${NX_BIG}% 넘게 움직인 업종은 굵게 · 내 종목은 그 업종에 드는 보유 종목, 옆 숫자는 오늘 국내 등락(${Math.floor(krHours(ms)[0] / 60)}시 전엔 넥스트레이드 프리마켓에서 체결된 종목만)${krRows.length ? ' · 한국 증시(EWY)는 미국에 상장된 한국 주식 ETF라 원/달러 움직임도 섞여 있고, 옆은 오늘 코스피' : ''}${hasCo ? ' · 작은 글은 최근 6개월 일봉으로 센 지난 기록' : ''} · 간밤 미국 등락${hasCo ? '도 지난 기록도' : '은'} 오늘 국내 종목의 오르내림 예측이 아니에요</p></div>`;
 }
 function renderBoard(groups, closed, measures) {
   const el = $('#board');

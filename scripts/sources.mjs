@@ -1261,6 +1261,9 @@ export const US_SECTORS = [
   { name: '방산', etf: 'ITA', codes: ['012450', '079550'] },
   { name: '로봇', etf: 'BOTZ', codes: ['277810', '108490', '056080', '090710'] },
   { name: '비트코인', etf: 'BTC-USD', sub: '24시간', h24: true, codes: [] },
+  // 한국 증시(189차, 12/9 사용자 요청 '2~5번 다 해줘' — 2번): 미국에 상장된 한국 주식 ETF(iShares MSCI South Korea) — 미국 투자자가 간밤에 한국 주식을 어떻게 사고팔았는지.
+  // 달러로 거래돼 원/달러 환율 움직임도 섞인다 · 화면은 업종과 따로 맨 위(kr), 오른쪽 칸은 오늘 코스피 · 업종이 아니라 내 종목(codes)은 없음
+  { name: '한국 증시', etf: 'EWY', sub: '달러 기준', kr: true, codes: [] },
 ];
 // 비트코인처럼 24시간 거래되는 것은 야후의 '전날 종가'가 그날 0시(UTC — 한국 09시) 값이라 아침엔 몇 시간치 등락만 나온다(142차 — 12/4 09:55 첫 회차에
 // 비트코인 +0.23%, 그날 기사는 '…비트코인 9% 급락') — 1시간 봉으로 지금과 24시간 전 값을 비교한다
@@ -1286,7 +1289,7 @@ export async function getOvernight(now = Date.now()) {
   const got = await mapLimit(US_SECTORS, 4, async (s) => {
     try {
       const q = s.h24 ? await change24h(s.etf) : normalize(s.etf, await yahoo(s.etf));
-      return Number.isFinite(q.changePct) ? { name: s.name, etf: s.etf, ...(s.sub ? { sub: s.sub } : {}), pct: Math.round(q.changePct * 100) / 100, codes: s.codes, t: Date.parse(q.asOf) } : null;
+      return Number.isFinite(q.changePct) ? { name: s.name, etf: s.etf, ...(s.sub ? { sub: s.sub } : {}), ...(s.kr ? { kr: true } : {}), pct: Math.round(q.changePct * 100) / 100, codes: s.codes, t: Date.parse(q.asOf) } : null;
     } catch { return null; }
   });
   const sectors = got.filter(Boolean);
@@ -1305,6 +1308,63 @@ export function usSectorFor(nx, code, pct) {
   if (!nx || !Array.isArray(nx.sectors) || !Number.isFinite(pct) || !pct) return null;
   return nx.sectors.filter((s) => s && Array.isArray(s.codes) && s.codes.includes(code) && Number.isFinite(s.pct) && Math.abs(s.pct) >= US_BIG && Math.sign(s.pct) === Math.sign(pct))
     .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct))[0] || null;
+}
+
+// ---------- 업종 대표 ETF ↔ 내 종목 지난 연동 기록(189차) ----------
+// 12/9 사용자 요청('2~5번 다 해줘' — 5번): 업종 대표 ETF가 간밤 크게 움직였을 때 지난번엔 다음 날 내 종목이 어땠는지. 최근 6개월 일봉 종가로 그 ETF가 미국 정규장에서
+// ±2% 넘게 움직인 날 수와, 그다음 국내 거래일에 내 종목이 전 거래일 종가보다 같은 쪽으로 움직인(보합은 아님) 날 수를 센다. 미국 날짜 D의 정규장은 국내 D+1 아침에
+// 끝나므로 국내 연속 두 거래일 P → K 사이에 낀 미국 정규장(P ≤ D < K)이 딱 하나일 때만 짝짓는다(국내 휴장으로 미국 장이 둘 낀 때·미국 휴장으로 없는 때·봉이 빠진 때는 뺌).
+// 국내 오늘 봉(장중엔 덜 참)은 안 쓴다 — 그러면 짝지을 미국 장도 어젯밤 것까지라 미국 쪽 덜 찬 봉은 끼지 않는다. ETF 등락은 간밤 칸처럼 소수 둘째 자리에서 반올림한 값으로 2%와 견준다.
+// [ETF +2% 날 중 다음 날 오른 날, ETF +2% 날, ETF −2% 날 중 다음 날 내린 날, ETF −2% 날, 첫 짝의 국내 날짜] · 지난 기록일 뿐 예측 아님
+export const CO_TH = 2;
+function closesByDay(h, tz, keep) {
+  const out = [], d = h && Array.isArray(h.dates) ? h.dates : [], c = h && Array.isArray(h.closes) ? h.closes : [];
+  for (let i = 0; i < d.length; i++) {
+    const v = Number(c[i]), day = Number.isFinite(d[i]) ? ymdIn(d[i], tz) : '';
+    if (!day || !(v > 0) || !keep(day)) continue;
+    if (out.length && out[out.length - 1][0] === day) out[out.length - 1][1] = v; // 같은 날 봉이 둘이면 뒤 것
+    else if (!out.length || out[out.length - 1][0] < day) out.push([day, v]);
+  }
+  return out;
+}
+export function coMoves(us, kr, { th = CO_TH, krToday = '' } = {}) {
+  const U = closesByDay(us, 'America/New_York', () => true), K = closesByDay(kr, 'Asia/Seoul', (day) => !krToday || day < krToday);
+  const r = [0, 0, 0, 0, ''];
+  let j = 0;
+  for (let i = 1; i < K.length; i++) {
+    const [p, pc] = K[i - 1], [k, kc] = K[i];
+    while (j < U.length && U[j][0] < p) j++;
+    let n = 0, m = -1;
+    for (let x = j; x < U.length && U[x][0] < k; x++) { n++; m = x; }
+    if (n !== 1 || m < 1) continue; // 낀 미국 장이 하나가 아니거나 그 장의 앞 봉이 없으면 뺌
+    const u = Math.round((U[m][1] / U[m - 1][1] - 1) * 10000) / 100, s = Math.sign(kc - pc);
+    if (!r[4]) r[4] = k;
+    if (u >= th) { r[1]++; if (s > 0) r[0]++; } else if (u <= -th) { r[3]++; if (s < 0) r[2]++; }
+  }
+  return r;
+}
+// 간밤 미국 파일에 지난 연동 기록을 붙인다 — co { ETF: { 종목 코드: coMoves 결과 } }, coTh, coDay(센 국내 날짜) · 한국 증시(EWY)는 코스피(indexhist.json KOSPI).
+// ETF 일봉은 국내 하루 한 번만 받는다 — 같은 날 다시 셀 때는 직전 파일 것을 잇고, 그날 새로 든 종목이 있거나 못 받았던 ETF만 다시 · 못 받으면 그 ETF는 빼고 다음 회차에 다시
+export async function overnightCo(nx, prev, hist, ix, now = Date.now(), fetchHist = getHistory) {
+  if (!nx || !Array.isArray(nx.sectors)) return nx;
+  const day = ymdIn(now, 'Asia/Seoul');
+  const old = prev && prev.coDay === day && prev.co && typeof prev.co === 'object' ? prev.co : {};
+  const co = {};
+  for (const s of nx.sectors) {
+    const def = US_SECTORS.find((x) => x.etf === (s && s.etf));
+    if (!def) continue; // 비트코인(24시간 거래)은 짝지을 내 종목이 없어 아래에서 빠진다
+    const src = def.kr ? (ix && ix.KOSPI ? { KOSPI: ix.KOSPI } : {}) : Object.fromEntries(def.codes.filter((c) => hist && hist[c]).map((c) => [c, hist[c]]));
+    const keys = Object.keys(src);
+    if (!keys.length) continue;
+    const o = old[def.etf];
+    if (o && keys.every((k) => Array.isArray(o[k]))) { co[def.etf] = Object.fromEntries(keys.map((k) => [k, o[k]])); continue; }
+    let us = null;
+    try { us = await fetchHist({ code: def.etf, market: 'US' }, '6mo'); } catch { us = null; }
+    if (!us) continue;
+    co[def.etf] = Object.fromEntries(keys.map((k) => [k, coMoves(us, src[k], { krToday: day })]));
+  }
+  if (Object.keys(co).length) Object.assign(nx, { co, coTh: CO_TH, coDay: day });
+  return nx;
 }
 
 // ---------- 무료 AI(Gemini) — 핵심 뉴스/종합 분석 판단 ----------

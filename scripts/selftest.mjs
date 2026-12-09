@@ -9597,6 +9597,128 @@ await test('장중 내 종목 급변(188차, 12/9 사용자 요청 — 텔레그
   assert.ok(help.includes('<b>④ 장중 종목 급변</b>') && help.includes('config/alerts.json의 <code>move</code>') && help.includes('네 가지를 알려 줘요'), '설명서');
 });
 
+await test("간밤 미국 한국 증시·지난 연동 기록(189차, 12/9 사용자 요청 — 2·5번): 업종 칸 맨 위에 미국 상장 한국 주식 ETF(EWY — 달러 기준, 오른쪽은 오늘 코스피) · 업종 대표 ETF가 간밤 ±2% 넘게 움직인 줄엔 최근 6개월 일봉으로 센 'ETF가 같은 쪽으로 ±2% 넘게 움직인 날 N번 · 다음 국내 거래일에 함께 움직인 날 M번'(국내 연속 두 거래일 사이 미국 장이 딱 하나일 때만 짝 · 국내 오늘 봉 빼고 · 보합은 안 셈 · 3번 이상인 종목만) · ETF 일봉은 국내 하루 한 번", async () => {
+  // 봇 — 짝짓기·세기
+  const kd = (d, h = '00:00') => T(`${d}T${h}:00Z`); // 국내 일봉(한국 09:00)
+  const ud = (d) => T(`${d}T14:30:00Z`); // 미국 일봉(뉴욕 09:30, 겨울)
+  const US = { dates: ['2026-11-24', '2026-11-25', '2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08', '2026-12-09'].map(ud),
+    closes: [100, 97, 100, 102, 99.96, 103, 107, 109.1357, 106, 108.12, 115] };
+  // 11/26 미국 추수감사절 휴장(낀 장 없음) · 12/3 국내 휴장(미국 12/2·12/3 두 장이 낌) · 12/1 뒤에 날짜가 거꾸로 된 봉(무시) · 12/8 같은 날 봉 둘(뒤 것) · 12/9는 오늘(덜 찬 봉)
+  const KR = { dates: [kd('2026-11-24'), kd('2026-11-25'), kd('2026-11-26'), kd('2026-11-27'), kd('2026-11-30'), kd('2026-12-01'), kd('2026-11-25'), kd('2026-12-02'), kd('2026-12-04'), kd('2026-12-07'), kd('2026-12-08'), kd('2026-12-08', '06:30'), kd('2026-12-09')],
+    closes: [1000, 1000, 1000, 1000, 1000, 1000, 500, 990, 1010, 1020, 1030, 1010, 1500] };
+  // 11/24는 앞 봉 없는 첫 장(뺌) · 11/25 −3.00%→보합 · 11/27 +3.09%→보합 · 11/30 +2.00%→보합 · 12/1 −2.00%→내림 · 12/4 +1.996%(반올림 2.00%)→오름 · 12/7 −2.87%→내림
+  assert.deepEqual(src.coMoves(US, KR, { krToday: '20261209' }), [1, 3, 2, 3, '20261126']);
+  assert.deepEqual(src.coMoves(US, KR, { krToday: '20261209', th: 3 }), [0, 1, 0, 1, '20261126'], '기준을 바꾸면(첫 날짜는 그대로)');
+  assert.deepEqual(src.coMoves(US, KR, {}), [2, 4, 2, 3, '20261126'], '오늘 봉을 넣으면 12/8 +2.00% 다음 12/9도 셈(그래서 뺌)');
+  assert.deepEqual(src.coMoves(null, KR, {}), [0, 0, 0, 0, ''], '미국 일봉이 없으면 0');
+  assert.equal(src.CO_TH, 2);
+  // 봇 — 파일에 붙이기(하루 한 번 받기·이어 쓰기)
+  const flat = { dates: KR.dates.slice(0, 6), closes: [1000, 1000, 1000, 1000, 1000, 1000] };
+  const hist = { '053800': KR, '042510': flat, '005930': KR };
+  const ix = { KOSPI: KR };
+  const calls = [], fail = new Set();
+  const fetchHist = async (item, range) => { calls.push(`${item.code}|${item.market}|${range}`); if (fail.has(item.code)) throw new Error('받기 실패'); return US; };
+  const AT = T('2026-12-09T07:30:00+09:00');
+  const NX = () => ({ at: AT, sectors: [{ name: '사이버보안', etf: 'CIBR', pct: 4.5, codes: ['053800', '042510', '411080', '150900'] }, { name: '한국 증시', etf: 'EWY', sub: '달러 기준', kr: true, pct: 2.1, codes: [] },
+    { name: '비트코인', etf: 'BTC-USD', sub: '24시간', pct: -3, codes: [] }, { name: '로봇', etf: 'BOTZ', pct: 1, codes: ['277810'] }] });
+  const n1 = await src.overnightCo(NX(), null, hist, ix, AT, fetchHist);
+  assert.deepEqual(calls, ['CIBR|US|6mo', 'EWY|US|6mo'], '내 종목(과거 시세가 있는 것)이 든 업종·한국 증시만 받음(비트코인·내 종목 없는 업종은 안 받음)');
+  assert.deepEqual(n1.co, { CIBR: { '053800': [1, 3, 2, 3, '20261126'], '042510': [0, 2, 0, 1, '20261126'] }, EWY: { KOSPI: [1, 3, 2, 3, '20261126'] } });
+  assert.deepEqual([n1.coTh, n1.coDay], [2, '20261209']);
+  calls.length = 0;
+  const n2 = await src.overnightCo(NX(), n1, hist, ix, AT + 10 * MIN, fetchHist);
+  assert.deepEqual([calls, n2.co], [[], n1.co], '같은 날 다시 세면 직전 것을 이음(안 받음)');
+  const n3 = await src.overnightCo(NX(), n2, { ...hist, '411080': KR }, ix, AT + 20 * MIN, fetchHist);
+  assert.deepEqual(calls, ['CIBR|US|6mo'], '그날 새로 든 종목이 있는 업종만 다시');
+  assert.deepEqual(Object.keys(n3.co.CIBR).sort(), ['042510', '053800', '411080']);
+  assert.deepEqual(n3.co.EWY, n1.co.EWY);
+  calls.length = 0;
+  const n4 = await src.overnightCo(NX(), n3, { '053800': KR }, ix, AT + 30 * MIN, fetchHist);
+  assert.deepEqual([calls, Object.keys(n4.co.CIBR)], [[], ['053800']], '뺀 종목은 지움');
+  const n5 = await src.overnightCo(NX(), n4, hist, ix, T('2026-12-10T07:30:00+09:00'), fetchHist);
+  assert.deepEqual([calls, n5.coDay], [['CIBR|US|6mo', 'EWY|US|6mo'], '20261210'], '다음 날엔 다시 받음');
+  calls.length = 0; fail.add('CIBR');
+  const n6 = await src.overnightCo(NX(), null, hist, ix, AT, fetchHist);
+  assert.deepEqual([calls, Object.keys(n6.co)], [['CIBR|US|6mo', 'EWY|US|6mo'], ['EWY']], '못 받은 ETF는 빼고(다음 회차에 다시)');
+  fail.add('EWY');
+  const n7 = await src.overnightCo(NX(), null, hist, ix, AT, fetchHist);
+  assert.ok(!('co' in n7) && !('coDay' in n7) && !('coTh' in n7), '하나도 못 세면 붙이지 않음');
+  assert.equal((await src.overnightCo(NX(), null, hist, null, AT, async () => US)).co.EWY, undefined, '코스피 하루 종가가 없으면 한국 증시는 없음');
+  assert.ok(src.US_SECTORS.some((s) => s.etf === 'EWY' && s.kr && s.name === '한국 증시' && s.sub === '달러 기준' && !s.codes.length), '한국 증시는 내 종목 없이(급등락 기록·왜 움직였나의 간밤 업종 줄에 안 씀)');
+  // 봇 — 회차(fetch.mjs): 과거 시세 뒤에 세어 overnight.json에 · 못 셌다가 세면 다시 씀 · 같은 날엔 ETF 일봉을 다시 안 받음
+  const MORN = T('2026-10-15T22:30:00Z'); // 10/16(금) 07:30
+  let coFail = true, coCalls = 0;
+  const yahooCo = (m, u) => {
+    const sym = decodeURIComponent(m[1]);
+    if (/interval=5m/.test(u)) return json({ chart: { result: [{ meta: {}, timestamp: [], indicators: { quote: [{ close: [] }] } }] } });
+    if (/range=6mo/.test(u) && (sym === 'SOXX' || sym === 'EWY')) { coCalls++; if (coFail) return json({ chart: { result: null } }); }
+    return json(yahooChart(sym, null));
+  };
+  const root = workspace();
+  await pipeline(root, { yahoo: yahooCo }, MORN);
+  const o1 = read(root, 'overnight.json');
+  assert.ok(o1.sectors.some((s) => s.etf === 'EWY' && s.kr === true && s.sub === '달러 기준' && s.name === '한국 증시' && Number.isFinite(s.pct)), '한국 증시 줄');
+  assert.ok(!('co' in o1), '못 세면 등락만');
+  coFail = false;
+  await pipeline(root, { yahoo: yahooCo }, MORN + 10 * MIN);
+  const o2 = read(root, 'overnight.json');
+  assert.equal(o2.at, MORN + 10 * MIN, '지난 연동 기록이 생기면 다시 씀');
+  assert.deepEqual(Object.keys(o2.co).sort(), ['EWY', 'SOXX']);
+  assert.deepEqual(Object.keys(o2.co.SOXX).sort(), ['000660', '005930'], '내 종목(과거 시세가 있는 것)만');
+  assert.deepEqual(Object.keys(o2.co.EWY), ['KOSPI'], '한국 증시는 코스피(지수 하루 종가)');
+  assert.ok([...Object.values(o2.co.SOXX), o2.co.EWY.KOSPI].every((a) => Array.isArray(a) && a.length === 5 && a.slice(0, 4).every(Number.isInteger)));
+  assert.deepEqual([o2.coTh, o2.coDay], [2, '20261016']);
+  const c2 = coCalls;
+  await pipeline(root, { yahoo: yahooCo }, MORN + 20 * MIN);
+  assert.deepEqual([coCalls, read(root, 'overnight.json').at], [c2, MORN + 10 * MIN], '같은 날엔 ETF 일봉을 다시 안 받고 · 같으면 안 씀');
+  // 화면
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const a = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const b = appJs.slice(appJs.indexOf('// ---------- 데이터 지연 경고'), appJs.indexOf('// ---------- 내 종목 한눈에'));
+  const nxs = appJs.slice(appJs.indexOf('// ---------- 간밤 미국(141차)'), appJs.indexOf('function renderBoard('));
+  const lk = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const npo = appJs.slice(appJs.indexOf('function nxtPreOf('), appJs.indexOf('function extRow('));
+  const ctx = { state: { nxAll: false, data: { quotes: [{ code: '053800', name: '안랩' }, { code: '042510', name: '라온시큐어' }, { code: '411080', name: '샌즈랩' }, { code: '150900', name: '파수' }, { code: '010120', name: 'LS ELECTRIC' }, { code: '005930', name: '삼성전자' }] } },
+    lastTimeOf: () => '', location: { href: 'https://rok-ljm.github.io/RealTime_StockNews/' }, URL };
+  const f = vm.runInNewContext(`${top}${lk}${a}${b}${npo}${nxs}; ({ overnightHtml })`, ctx);
+  const at = (s) => T(s + '+09:00');
+  const D = { at: at('2026-12-09T06:40:00'), session: '20261208', coTh: 2, sectors: [
+    { name: '한국 증시', etf: 'EWY', sub: '달러 기준', kr: true, pct: 2.4, codes: [] }, { name: '사이버보안', etf: 'CIBR', pct: 4.55, codes: ['053800', '042510', '411080', '150900'] },
+    { name: '반도체', etf: 'SOXX', pct: 1.1, codes: ['005930'] }, { name: '전력망', etf: 'GRID', pct: -2.5, codes: ['010120'] }, { name: '원전', etf: 'NLR', pct: 0.4, codes: [] },
+    { name: '태양광', etf: 'TAN', pct: 1.6, codes: [] }, { name: '로봇', etf: 'BOTZ', pct: -1.2, codes: [] }, { name: '방산', etf: 'ITA', pct: 0.2, codes: [] }],
+    co: { EWY: { KOSPI: [6, 9, 5, 7, '20260610'] }, CIBR: { '053800': [7, 11, 4, 8, '20260701'], '042510': [5, 11, 3, 8, '20260901'], '411080': [1, 2, 1, 2, '20260610'], '150900': [9, 11, 6, 8, '20260610'] },
+      SOXX: { '005930': [8, 12, 6, 9, '20260610'] }, GRID: { '010120': [2, 2, 3, 5, '20260801'] } }, news: [] };
+  const h = f.overnightHtml(D, at('2026-12-09T09:30:00'), false);
+  assert.deepEqual([...h.matchAll(/<td class="sec">([^<]+)</g)].map((m) => m[1]), ['한국 증시', '사이버보안', '전력망', '태양광', '로봇', '반도체', '원전', '방산'], '한국 증시는 맨 위 · 업종은 크게 움직인 순');
+  assert.ok(h.includes('<small>EWY · 달러 기준</small>'), '달러 기준이라고');
+  assert.equal((h.match(/<tr class="more">/g) || []).length, 2, '더 보기는 업종만 셈(한국 증시는 늘 보임)');
+  assert.ok(h.includes('data-nx="all">2업종 더 보기'));
+  assert.ok(h.includes('<td class="my"><span class="nx-one">코스피</span><div class="nx-co">EWY +2% 넘게 오른 날 9번 · 다음 국내 거래일에 함께 오른 날 — 코스피 6번 <span class="dim">(6/10부터)</span></div></td>'), '코스피 숫자 없이(지수 시세 없음) · 지난 기록은 코스피');
+  assert.ok(h.includes('<div class="nx-co">CIBR +2% 넘게 오른 날 11번 · 다음 국내 거래일에 함께 오른 날 — 안랩 7번 · 라온시큐어 5번 · 파수 9번 <span class="dim">(6/10부터)</span></div>'),
+    '보이는 종목 중 3번 이상만(샌즈랩 2번은 뺌) · 날 수가 같으면 한 번만 · 가장 이른 날짜부터');
+  assert.ok(h.includes('<div class="nx-co">GRID −2% 넘게 내린 날 5번 · 다음 국내 거래일에 함께 내린 날 — LS ELECTRIC 3번 <span class="dim">(8/1부터)</span></div>'), '내린 날은 내린 기록');
+  assert.ok(!h.includes('SOXX +2%'), '±2% 안쪽 줄엔 없음');
+  assert.ok(h.includes('· 한국 증시(EWY)는 미국에 상장된 한국 주식 ETF라 원/달러 움직임도 섞여 있고, 옆은 오늘 코스피 · 작은 글은 최근 6개월 일봉으로 센 지난 기록 · 간밤 미국 등락도 지난 기록도 오늘 국내 종목의 오르내림 예측이 아니에요'), '아래 설명');
+  assert.ok(f.overnightHtml(D, at('2026-12-09T09:30:00'), true).includes('<div class="nx-co">CIBR +2% 넘게 오른 날 11번 · 다음 국내 거래일에 함께 오른 날 — 안랩 7번 · 라온시큐어 5번 <span class="dim">(7/1부터)</span></div>'), '휴대폰은 보이는 3종목만(날짜도 그 안에서 가장 이른 것)');
+  D.co.CIBR['042510'] = [5, 10, 3, 8, '20260901'];
+  assert.ok(f.overnightHtml(D, at('2026-12-09T09:30:00'), false).includes('<div class="nx-co">CIBR +2% 넘게 오른 날 · 다음 국내 거래일에 함께 오른 날 — 안랩 11번 중 7번 · 라온시큐어 10번 중 5번 · 파수 11번 중 9번 <span class="dim">(6/10부터)</span></div>'), '종목마다 날 수가 다르면 N번 중 M번');
+  ctx.state.market = { indices: [{ symbol: '^KS11', marketStatus: 'OPEN', changePct: 0.52 }] };
+  assert.ok(f.overnightHtml(D, at('2026-12-09T09:30:00'), false).includes('<span class="nx-one">코스피<span class="nx-td up-c">+0.52%</span></span>'), '장중엔 오늘 코스피');
+  for (const st of ['PREOPEN', 'CLOSE']) {
+    ctx.state.market = { indices: [{ symbol: '^KS11', marketStatus: st, changePct: -0.4 }] };
+    assert.ok(f.overnightHtml(D, at('2026-12-09T08:30:00'), false).includes('<span class="nx-one">코스피</span>'), `${st} — 예상 지수·전날 값은 숫자 없이`);
+  }
+  const plain = { ...D, coTh: undefined, sectors: D.sectors.filter((s) => !s.kr) };
+  const hp = f.overnightHtml(plain, at('2026-12-09T09:30:00'), false);
+  assert.ok(!hp.includes('nx-co') && !hp.includes('한국 증시') && hp.includes('체결된 종목만) · 간밤 미국 등락은 오늘 국내 종목의 오르내림 예측이 아니에요'), '기준·한국 증시가 없으면(지난 파일) 지난 기록·설명 없음');
+  assert.ok(!f.overnightHtml({ ...D, co: { CIBR: {} } }, at('2026-12-09T09:30:00'), false).includes('nx-co'), '기록이 없는 종목뿐이면 없음');
+  assert.ok(fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8').includes('.nx-t .nx-co { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.45; }'), '작은 글');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('맨 위 <b>‘한국 증시’</b>는 미국에 상장된 한국 주식 ETF(EWY)의 간밤 등락이에요') && help.includes('달러로 거래돼 원/달러 환율 움직임도 섞여 있어요') && help.includes('그 줄 오른쪽엔 오늘 코스피 등락'), '도움말 — 한국 증시');
+  assert.ok(help.includes('±2% 넘게 움직인 줄에는 내 종목 아래에 <b>지난 기록</b>이 작은 글로 붙어요') && help.includes('그런 날이 3번 이상 있었던 종목만') && help.includes('국내 휴장으로 미국 장이 둘 낀 날·미국 휴장일은 빼요') && help.includes('지난 기록일 뿐 앞으로도 그렇다는 뜻(예측)이 아니에요'), '도움말 — 지난 기록');
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
