@@ -5132,6 +5132,7 @@ await test('텔레그램 연결 확인(124차): 값이 없으면 \'설정 없음
   const body = JSON.parse(NET.bodies[0]);
   assert.equal(body.chat_id, '42');
   assert.equal(body.text, '[연결 확인 15:00]\n아침 조건 알림이 이 대화로 옵니다 — 평일 8~10시, 등락 +3% · 시가 대비 +2% · 프리마켓 +2%를 처음 넘으면(같은 종목·조건은 하루 한 번)\n'
+    + '장중 종목 급변 — 국내 장중에 내 종목 등락이 ±5%의 배수를 처음 넘으면(오늘 이유 · 같은 종목·방향·단계는 하루 한 번)\n'
     + '지수 급변 — 장중 코스피·코스닥이 30분 새 1.5%p 넘게 움직이면(오늘 기사 제목 · AI 원인은 나오면 한 번 더)\n'
     + '장 마감 뒤·장중 새 소식 — 내 종목 주요 공시·[단독] 기사가 들어오는 대로(밤 22시~아침 7시 것은 7시에 모아서)\nhttps://rok-ljm.github.io/RealTime_StockNews/');
   fs.mkdirSync(path.join(root, 'config'), { recursive: true });
@@ -7384,11 +7385,11 @@ await test('장 마감 뒤 새 소식(153차, 12/4 사용자 요청 — 텔레�
   writeData(r3, 'quotes.json', { quotes: [...quotes, { ok: true, code: '278470', name: '에이피알', market: 'KR', marketStatus: 'PREOPEN', changePct: 0, price: 298500, over: pm }], closed: {} });
   writeData(r3, 'news.json', mon); writeData(r3, 'disclosures.json', {}); writeData(r3, 'market.json', { indices: [{ name: '코스피', changePct: 0.5, marketStatus: 'PREOPEN' }], briefs: [] });
   NET.routes = [{ re: /api\.telegram\.org/, fn: () => json({ ok: false }, 401) }];
-  assert.deepEqual(await al.runAll({ root: r3, now: at('08:35', '2026-12-07'), env: ENV }), ['아침 오류 — 텔레그램 보내기 실패(401)', '지수 장 밖', '소식 오류 — 텔레그램 보내기 실패(401)'], '아침이 실패해도 지수·소식은 돎');
+  assert.deepEqual(await al.runAll({ root: r3, now: at('08:35', '2026-12-07'), env: ENV }), ['아침 오류 — 텔레그램 보내기 실패(401)', '종목 새 알림 없음', '지수 장 밖', '소식 오류 — 텔레그램 보내기 실패(401)'], '아침이 실패해도 종목·지수·소식은 돎(188차 종목 급변 넷째 갈래)');
   NET.routes = OK_TG;
-  assert.deepEqual(await al.runAll({ root: r3, now: at('08:36', '2026-12-07'), env: ENV }), ['아침 보냄 1', '지수 장 밖', '소식 보냄 1']);
+  assert.deepEqual(await al.runAll({ root: r3, now: at('08:36', '2026-12-07'), env: ENV }), ['아침 보냄 1', '종목 새 알림 없음', '지수 장 밖', '소식 보냄 1']);
   const srcAl = fs.readFileSync(new URL('./alerts.mjs', import.meta.url), 'utf8');
-  assert.ok(srcAl.includes("runAll().then((r) => console.log(`[alerts] ${new Date().toISOString()} ${r.join(' · ')}`)"), '직접 실행은 세 갈래(runAll)');
+  assert.ok(srcAl.includes("runAll().then((r) => console.log(`[alerts] ${new Date().toISOString()} ${r.join(' · ')}`)"), '직접 실행은 네 갈래(runAll)');
   // ⑥ AI에게 넘긴 공시·단독 id(themes.json firsts — 화면 띠가 거름)
   assert.deepEqual(src.themeFirsts([{ t: '[공시] 삼성전기 주식소각결정', src: 'DART', link: 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261204000801' }, { t: HS, src: '테스트일보', link: 'x' }, { t: '한화솔루션, 美 태양광 공장 증설', src: '테스트일보' }]),
     ['D:20261204000801', `N:${HS}`]);
@@ -9469,6 +9470,131 @@ await test('큰 소식 일정 칸(187차, 화면): 발표 36시간 전부터 12�
   const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
   assert.ok(css.includes('.th-ev .th-sum b { color: var(--text); font-weight: 700; }'), '발표 때 굵게');
   assert.ok(help.includes('{lab:"큰 소식의 일정 칸"') && help.includes('발표 36시간 전부터 12시간 뒤까지 큰 소식 맨 앞에'), '도움말');
+});
+
+await test('장중 내 종목 급변(188차, 12/9 사용자 요청 — 텔레그램 · 국내만): 국내 정규장 동안 내 국내 종목 등락이 ±5%의 배수(5·10·…·25%)를 처음 넘으면 바로(같은 종목·방향·단계는 하루 한 번 · 건너뛴 단계는 높은 것 하나) · 이유는 급등락 기록의 오늘 줄(거꾸로 말하는 AI 진단은 뺌) · 이유가 없거나 시장 흐름뿐이면 2시간 안에 생길 때 한 번 더 · 아침 조건 알림과 같은 움직임은 안 보냄 · 체결 전·장 밖·미국·지난날·묵은 시세는 안 봄 · move false면 끔', async () => {
+  const al = await import(new URL('./alerts.mjs', import.meta.url));
+  const at = (hm, d = '2026-12-09') => T(`${d}T${hm}:00+09:00`);
+  const SITE = 'https://rok-ljm.github.io/RealTime_StockNews/';
+  // ① 기준 — 없거나 이상하면 5 · false·0이면 끔
+  assert.deepEqual([undefined, { move: 7 }, { move: '3.5' }, { move: true }, { move: 30 }, { move: -1 }, { move: '' }, { move: 'x' }].map((c) => al.moveStep(c)), [5, 7, 3.5, 5, 5, 5, 5, 5]);
+  assert.deepEqual([{ move: false }, { move: 'false' }, { move: 0 }, { move: '0' }].map((c) => al.moveStep(c)), [0, 0, 0, 0], '끔');
+  assert.equal(al.moveStep(null), 5);
+  // ② 단계 — 30% 아래 배수까지(소수 기준도 오차 없이)
+  assert.deepEqual([[4.99, 5], [5, 5], [-5.01, 5], [10, 5], [24.99, 5], [29.9, 5], [100, 5], [NaN, 5], [7, 0], [2.1, 0.7], [29.9, 7.5], [-30, 10]].map(([p, s]) => al.moveLevel(p, s)),
+    [0, 1, 1, 2, 4, 5, 5, 0, 0, 3, 3, 2]);
+  // ③ 새로 넘은 것 — 12/9 13:42
+  const N = at('13:42');
+  const kq = (code, name, pct, price, more = {}) => ({ ok: true, code, name, market: 'KR', marketStatus: 'OPEN', changePct: pct, price, volume: 1000, asOf: new Date(N).toISOString(), ...more });
+  const Q = [kq('411080', '샌즈랩', -5.31, 4120), kq('009150', '삼성전기', 10.2, 318500), kq('005930', '삼성전자', 6, 101000), kq('042700', '한미반도체', 5.5, 98000, { volume: 0 }),
+    kq('012450', '한화에어로스페이스', -7, 1200000, { marketStatus: 'CLOSE' }), { ...kq('TSLA', '테슬라', -8, 400), market: 'US' }, kq('278470', '에이피알', 5.2, 300000), kq('000660', 'SK하이닉스', 10.5, 600000),
+    kq('034020', '두산에너빌리티', -6, 70000, { asOf: new Date(at('15:30', '2026-12-08')).toISOString() }), { ok: false, code: '010120', name: 'LS ELECTRIC', market: 'KR' }];
+  const sent0 = new Set(['009150|1|1', '005930|1|1']), morning0 = new Set(['278470|pct', '000660|pct', '411080|pct']);
+  assert.deepEqual(al.findMoves(Q, 5, sent0, morning0, 5, N).map((m) => [m.code, m.s, m.k, m.cover]),
+    [['411080', -1, 1, false], ['009150', 1, 2, false], ['278470', 1, 1, true], ['000660', 1, 2, false]],
+    '이미 보낸 단계·체결 전·장 밖·미국·지난날 시세·못 받은 종목은 아님 · 아침 등락 알림이 알린 5% 단계는 보낸 것으로(10% 단계·내림은 보냄)');
+  assert.equal(al.findMoves(Q, 5, new Set(), new Set(), 5, N + 21 * 60e3).length, 0, '시세 파일이 20분 넘게 묵었으면 안 봄');
+  assert.equal(al.findMoves(Q, 5, new Set(), new Set(), 5, N + 20 * 60e3).length, 5, '딱 20분은 봄');
+  assert.deepEqual([5.2, 6.1].map((p) => al.findMoves([kq('278470', '에이피알', p, 300000)], 3, new Set(), new Set(['278470|pct']), 5, N)[0].cover), [true, false], '아침 기준(5%) 아래 단계만 겹침');
+  // ④ 오늘 이유 — 급등락 기록(moves.json)
+  const MV = { '411080': [{ d: '20261209', p: -5.3, r: '샌즈랩, 최대주주 지분 매각 소식에 급락', s: 'news' }, { d: '20261208', p: 3, r: '어제 일', s: 'news' }],
+    '009150': [{ d: '20261209', p: 10.2, r: '', s: '' }], '005930': [{ d: '20261209', p: -6, r: '실적 호조에 급등', s: 'ai' }], '000660': [{ d: '20261208', p: 9, r: '어제 이유', s: 'news' }] };
+  assert.deepEqual(al.moveWhyOf(MV, '411080', '20261209', -5.31), { r: '샌즈랩, 최대주주 지분 매각 소식에 급락', s: 'news' });
+  assert.equal(al.moveWhyOf(MV, '009150', '20261209', 10.2), null, '이유가 빈 줄');
+  assert.equal(al.moveWhyOf(MV, '005930', '20261209', -6), null, '지금 방향과 거꾸로 말하는 AI 진단');
+  assert.deepEqual(al.moveWhyOf(MV, '005930', '20261209', 6), { r: '실적 호조에 급등', s: 'ai' });
+  assert.equal(al.moveWhyOf(MV, '000660', '20261209', 10.5), null, '어제 줄은 아님');
+  assert.equal(al.moveWhyOf(null, '000660', '20261209', 10.5), null);
+  assert.deepEqual([null, { s: 'ai' }, { s: 'disc' }, { s: 'news' }, { s: 'mkt' }, { s: '' }].map((w) => al.whyRank(w)), [-1, 3, 2, 1, 0, 0]);
+  // ⑤ 메시지
+  const byCode = (c) => Q.find((q) => q.code === c);
+  const L = [{ code: '411080', q: byCode('411080'), s: -1, k: 1 }, { code: '009150', q: byCode('009150'), s: 1, k: 2 }];
+  assert.equal(al.moveText(L, 5, new Map([['411080', al.moveWhyOf(MV, '411080', '20261209', -5.31)], ['009150', { r: '[계약] 단일판매ㆍ공급계약체결', s: 'disc' }]]), N),
+    ['[장중 급변 13:42]', '샌즈랩 -5.31% — 등락 -5% 넘음 (4,120원)', '· 기사: 샌즈랩, 최대주주 지분 매각 소식에 급락', '삼성전기 +10.20% — 등락 +10% 넘음 (318,500원)', '· 공시 [계약] 단일판매ㆍ공급계약체결', SITE].join('\n'));
+  assert.equal(al.moveText(L, 5, new Map([['411080', { r: '코스피 -2.10% 흐름 — 종목만의 이유 기사 없음', s: 'mkt' }]]), N),
+    ['[장중 급변 13:42]', '샌즈랩 -5.31% — 등락 -5% 넘음 (4,120원)', '· 시장 흐름: 코스피 -2.10% 흐름 — 종목만의 이유 기사 없음', '삼성전기 +10.20% — 등락 +10% 넘음 (318,500원)', '· 아직 이유 기사·공시 없음',
+      '이유 기사·공시·AI 진단이 새로 나오면 한 번 더 알려 드려요', SITE].join('\n'), '이유가 없거나 시장 흐름뿐이면 한 번 더 알린다는 줄');
+  assert.equal(al.moveText([L[0]], 2.5, new Map([['411080', { r: '외국인 매도에 급락', s: 'ai' }]]), N), ['[장중 급변 13:42]', '샌즈랩 -5.31% — 등락 -2.5% 넘음 (4,120원)', '· AI 진단: 외국인 매도에 급락', SITE].join('\n'), '소수 기준');
+  // ⑥ 실행 — 13:42(둘 보냄 · 아침 알림과 겹친 것은 적기만) → 13:47(이유 한 번 더) → 13:52(없음) → 14:10(다음 단계)
+  const root = workspace();
+  const ENV = { TELEGRAM_BOT_TOKEN: '123:TEST', TELEGRAM_CHAT_ID: '42' };
+  const OK_TG = [{ re: /api\.telegram\.org\/bot[^/]+\/sendMessage/, fn: () => json({ ok: true, result: {} }) }];
+  NET.calls = []; NET.bodies = []; NET.routes = OK_TG;
+  const tgN = () => NET.calls.filter((u) => u.includes('api.telegram.org')).length;
+  const lastText = () => { const i = NET.calls.map((u, k) => (u.includes('api.telegram.org') ? k : -1)).filter((k) => k >= 0).pop(); return i == null ? '' : JSON.parse(NET.bodies[i]).text; };
+  const stPath = path.join(root, 'state', 'stockmoves.json'), st = () => JSON.parse(fs.readFileSync(stPath, 'utf8'));
+  const putQ = (list, t) => writeData(root, 'quotes.json', { quotes: list.map((q) => ({ ...q, asOf: new Date(t).toISOString() })), closed: {} });
+  fs.writeFileSync(path.join(root, 'config', 'alerts.json'), JSON.stringify({ pct: 5 })); // 저장소처럼 아침 등락 기준 5%(기본 3%면 5% 단계는 아침 알림과 다른 움직임이라 보냄)
+  assert.equal(await al.runStockMoves({ root, now: N, env: {} }), '설정 없음');
+  assert.equal(await al.runStockMoves({ root, now: N, env: ENV }), '시세 없음');
+  const Q2 = [kq('411080', '샌즈랩', -5.31, 4120), kq('009150', '삼성전기', 10.2, 318500), kq('278470', '에이피알', 5.4, 300000)];
+  putQ(Q2, N);
+  writeData(root, 'moves.json', { '411080': MV['411080'] });
+  fs.mkdirSync(path.join(root, 'state'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'state', 'alerts.json'), JSON.stringify({ day: '2026-12-09', sent: ['278470|pct'] }));
+  assert.equal(await al.runStockMoves({ root, now: N, env: ENV }), '보냄 급변 2 · 이유 0');
+  assert.equal(tgN(), 1, '한 메시지로');
+  assert.equal(lastText(), ['[장중 급변 13:42]', '샌즈랩 -5.31% — 등락 -5% 넘음 (4,120원)', '· 기사: 샌즈랩, 최대주주 지분 매각 소식에 급락', '삼성전기 +10.20% — 등락 +10% 넘음 (318,500원)', '· 아직 이유 기사·공시 없음',
+    '이유 기사·공시·AI 진단이 새로 나오면 한 번 더 알려 드려요', SITE].join('\n'));
+  assert.deepEqual(st().sent.sort(), ['009150|1|1', '009150|1|2', '278470|1|1', '411080|-1|1'], '보낸 단계 아래도 적음 · 아침 알림과 겹친 것도');
+  assert.deepEqual(st().wait, [{ code: '009150', s: 1, at: N }], '이유 없이 보낸 것만 기다림');
+  const N2 = at('13:47');
+  putQ(Q2, N2);
+  writeData(root, 'moves.json', { '411080': MV['411080'], '009150': [{ d: '20261209', p: 10.2, r: '수주 기대에 급등', s: 'ai' }] });
+  assert.equal(await al.runStockMoves({ root, now: N2, env: ENV }), '보냄 급변 0 · 이유 1');
+  assert.equal(lastText(), ['[장중 급변 이유 13:47]', '삼성전기 (지금 +10.20%)', '· AI 진단: 수주 기대에 급등', SITE].join('\n'));
+  assert.deepEqual(st().wait, []);
+  assert.equal(await al.runStockMoves({ root, now: at('13:52'), env: ENV }), '새 알림 없음');
+  const N3 = at('14:10');
+  putQ([kq('411080', '샌즈랩', -10.4, 3700), kq('009150', '삼성전기', 9, 312000), kq('278470', '에이피알', 5.6, 301000)], N3);
+  assert.equal(await al.runStockMoves({ root, now: N3, env: ENV }), '보냄 급변 1 · 이유 0');
+  assert.match(lastText(), /^\[장중 급변 14:10\]\n샌즈랩 -10\.40% — 등락 -10% 넘음 \(3,700원\)\n· 기사: 샌즈랩, 최대주주 지분 매각 소식에 급락\nhttps:/);
+  assert.equal(tgN(), 3);
+  // 아침 알림과 겹친 것만 → 보내지 않고 적기만 · 어제 기록·어제 아침 알림은 안 셈
+  const r2 = workspace();
+  const st2 = () => JSON.parse(fs.readFileSync(path.join(r2, 'state', 'stockmoves.json'), 'utf8'));
+  fs.writeFileSync(path.join(r2, 'config', 'alerts.json'), JSON.stringify({ pct: 5 }));
+  writeData(r2, 'quotes.json', { quotes: [kq('278470', '에이피알', 5.4, 300000)], closed: {} });
+  fs.mkdirSync(path.join(r2, 'state'), { recursive: true });
+  fs.writeFileSync(path.join(r2, 'state', 'alerts.json'), JSON.stringify({ day: '2026-12-09', sent: ['278470|pct'] }));
+  assert.equal(await al.runStockMoves({ root: r2, now: N, env: ENV }), '아침 알림과 겹침');
+  assert.equal(tgN(), 3);
+  assert.deepEqual(st2().sent, ['278470|1|1']);
+  fs.writeFileSync(path.join(r2, 'state', 'alerts.json'), JSON.stringify({ day: '2026-12-08', sent: ['278470|pct'] }));
+  fs.writeFileSync(path.join(r2, 'state', 'stockmoves.json'), JSON.stringify({ day: '2026-12-08', sent: ['278470|1|1'], wait: [{ code: '278470', s: 1, at: at('14:00', '2026-12-08') }] }));
+  assert.equal(await al.runStockMoves({ root: r2, now: N, env: ENV }), '보냄 급변 1 · 이유 0', '어제 기록·어제 아침 알림은 안 셈');
+  assert.deepEqual(st2(), { day: '2026-12-09', sent: ['278470|1|1'], wait: [{ code: '278470', s: 1, at: N }] });
+  // 시장 흐름 이유만 생기면 계속 기다림 · 방향이 바뀐 종목·2시간 지난 기다림은 이유가 생겨도 안 보냄
+  writeData(r2, 'moves.json', { '278470': [{ d: '20261209', p: 5.4, r: '코스피 +2.10% 흐름 — 종목만의 이유 기사 없음', s: 'mkt' }] });
+  writeData(r2, 'quotes.json', { quotes: [kq('278470', '에이피알', 5.4, 300000, { asOf: new Date(at('14:20')).toISOString() })], closed: {} });
+  assert.equal(await al.runStockMoves({ root: r2, now: at('14:20'), env: ENV }), '새 알림 없음', '시장 흐름은 한 번 더 보낼 이유가 아님');
+  assert.equal(st2().wait.length, 1);
+  writeData(r2, 'moves.json', { '278470': [{ d: '20261209', p: -1.2, r: '외국인 매도에 하락', s: 'news' }] });
+  writeData(r2, 'quotes.json', { quotes: [kq('278470', '에이피알', -1.2, 290000, { asOf: new Date(at('14:30')).toISOString() })], closed: {} });
+  assert.equal(await al.runStockMoves({ root: r2, now: at('14:30'), env: ENV }), '새 알림 없음', '오름으로 알린 뒤 내림으로 바뀜');
+  assert.equal(st2().wait.length, 1, '기다림은 남음');
+  writeData(r2, 'moves.json', { '278470': [{ d: '20261209', p: 5.5, r: '신제품 기대에 상승', s: 'news' }] });
+  writeData(r2, 'quotes.json', { quotes: [kq('278470', '에이피알', 5.5, 300500, { asOf: new Date(at('15:43')).toISOString() })], closed: {} });
+  assert.equal(await al.runStockMoves({ root: r2, now: at('15:43'), env: ENV }), '새 알림 없음', '2시간 지난 기다림');
+  assert.deepEqual(st2().wait, []);
+  // 실패 — 보낸 것으로 안 적어 다음 회차에 다시 · 9종목이면 8·1로 나눔 · 끔
+  const r3 = workspace();
+  writeData(r3, 'quotes.json', { quotes: Array.from({ length: 9 }, (_, i) => kq(String(100000 + i), `종목${i}`, -5 - i * 0.1, 1000 + i)), closed: {} });
+  NET.routes = [{ re: /api\.telegram\.org/, fn: () => json({ ok: false }, 401) }];
+  await assert.rejects(al.runStockMoves({ root: r3, now: N, env: ENV }), /텔레그램 보내기 실패\(401\)/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r3, 'state', 'stockmoves.json'), 'utf8')).sent, [], '실패면 보낸 기록 없음');
+  NET.routes = OK_TG;
+  const c0 = tgN();
+  assert.equal(await al.runStockMoves({ root: r3, now: N, env: ENV }), '보냄 급변 9 · 이유 0');
+  assert.equal(tgN() - c0, 2, '8종목씩 나눠 보냄');
+  fs.writeFileSync(path.join(r3, 'config', 'alerts.json'), JSON.stringify({ move: false }));
+  assert.equal(await al.runStockMoves({ root: r3, now: N, env: ENV }), '꺼 둠');
+  // 저장소 기준 파일(5%) · 설명서
+  const cfgRepo = JSON.parse(fs.readFileSync(new URL('../config/alerts.json', import.meta.url), 'utf8'));
+  assert.equal(cfgRepo.move, 5);
+  assert.equal(al.moveStep(cfgRepo), 5);
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('<b>④ 장중 종목 급변</b>') && help.includes('config/alerts.json의 <code>move</code>') && help.includes('네 가지를 알려 줘요'), '설명서');
 });
 
 // ---------- 정리 · 결과 ----------

@@ -1,7 +1,8 @@
-// pages/scripts/alerts.mjs — 텔레그램 알림 세 가지(update.yml이 정규 회차 뒤와 아침 집중 갱신 눈금마다 부른다 — runAll이 차례로, 하나가 실패해도 나머지는 돈다)
+// pages/scripts/alerts.mjs — 텔레그램 알림 네 가지(update.yml이 정규 회차 뒤와 아침 집중 갱신 눈금마다 부른다 — runAll이 차례로, 하나가 실패해도 나머지는 돈다)
 //  ① 아침 조건 알림(123차, 11/27 사용자 요청 — 평일 08:00~10:00)
 //  ② 지수 급변(153차, 12/4 사용자 요청 — 장중 코스피·코스닥 등락이 30분 새 1.5%p 넘게 바뀌면 · 그 뒤 AI 원인 한 번 더)
 //  ③ 장 마감 뒤 새 소식(153차, 12/4 사용자 요청 — 내 종목 주요 공시·'[단독]' 기사를 들어오는 대로 · 밤 22시~아침 7시 것은 7시에 모아서)
+//  ④ 장중 내 종목 급변(188차, 12/9 사용자 요청 — 국내 정규장 동안 내 국내 종목 등락이 ±5%의 배수를 처음 넘으면 · 오늘 이유와 함께, 이유가 늦으면 한 번 더)
 // ① 국내 종목이 정한 조건을 처음 넘으면 텔레그램으로 알린다: 등락(전날 종가 대비) +N% · 시가 대비 +N%(장 시작 뒤 추가 상승) ·
 // 넥스트레이드 프리마켓 +N%(08:00~08:50, 국내 첫 체결 전에만 — 9시 뒤 남아 있는 프리마켓 값으론 안 보냄).
 // 같은 종목·같은 조건은 하루 한 번(보낸 기록 state/alerts.json — 사이트엔 안 올림), 한 번에 걸린 것은 한 메시지로 묶는다.
@@ -296,10 +297,133 @@ export async function runNightNews({ root = ROOT, now = Date.now(), env = proces
   return n ? `보냄 ${n}` : '새 소식 없음';
 }
 
-// 셋을 차례로(정규 회차 뒤·아침 눈금마다) — 하나가 실패해도 나머지는 돈다. 반환: 갈래마다 '이름 결과'
+// ---------- ④ 장중 내 종목 급변(188차) ----------
+// 12/9 사용자 요청('있으면 도움될 기능' 1번 — 미국 종목은 안 함: 사용자가 미장을 안 한다) — 종목 가격 알림은 아침 8~10시에 오를 때만(①)이라 오후에 내 종목이 -5% 빠져도
+// 사이트를 열기 전엔 몰랐다. 국내 정규장(장중 OPEN · 첫 체결 뒤) 동안 내 국내 종목 등락(전날 종가 대비)이 기준(config/alerts.json move, 기본 5%)의 배수(5·10·15·20·25%)를
+// 처음 넘으면 바로 알린다. 같은 종목·방향·단계는 하루 한 번(보낸 기록 state/stockmoves.json — 한 회차 사이에 두 단계를 건너뛰면 높은 단계 하나만), 한 번에 걸린 것은
+// 한 메시지로(8종목씩 나눔). 이유는 봇의 급등락 기록(moves.json — 화면 '지난 급등락'과 같은 고르기: AI 진단 > 공시 > 기사 > 시장 흐름)의 오늘 줄 — AI 진단이 지금 방향과
+// 거꾸로 말하면 안 붙인다. 이유가 없거나 시장 흐름뿐이면 2시간 안에 AI 진단·공시·기사 이유가 생길 때 '[장중 급변 이유]'로 한 번 더(그때 방향이 바뀌었으면 안 보냄).
+// 아침 조건 알림(①)이 같은 종목 '등락 +N%'를 이미 보냈으면 그 기준 아래 오름 단계는 보낸 것으로 친다(같은 움직임을 두 번 알리지 않게 — 둘 다 기본 5%).
+// 시세 파일이 20분 넘게 묵었으면(봇이 시세를 못 받은 회차) 보지 않는다. move가 false(또는 0)면 끔. 이 알림도 사거나 팔라는 신호가 아니다.
+export const MOVE_DEFAULT = 5, MOVE_MAX = 30, MOVE_PER_MSG = 8, MOVE_FOLLOW_MS = 2 * 3600e3, MOVE_STALE_MS = 20 * 60e3;
+export function moveStep(cfg) {
+  const v = cfg ? cfg.move : undefined;
+  if (v === false || v === 'false' || v === 0 || v === '0') return 0;
+  const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN; // true·빈칸·없음은 기본
+  return Number.isFinite(n) && n > 0 && n < MOVE_MAX ? n : MOVE_DEFAULT;
+}
+// 넘은 단계 — |등락|이 기준의 몇 배를 넘었는지(30% 아래 배수까지 — 기준 5면 5·10·15·20·25%, 30% 넘는 신규 상장 첫날도 25% 단계)
+const stepOf = (k, step) => Math.round(k * step * 100) / 100;
+export function moveLevel(pct, step) {
+  if (!Number.isFinite(pct) || !(step > 0)) return 0;
+  let k = 0;
+  while (stepOf(k + 1, step) < MOVE_MAX && Math.abs(pct) >= stepOf(k + 1, step)) k++;
+  return k;
+}
+// 새로 넘은 것 — quotes: quotes.json의 quotes · sent: 오늘 보낸 '코드|방향|단계' · morning: 오늘 아침 알림이 보낸 '코드|종류' · pctRule: 아침 '등락' 기준.
+// cover: 아침 알림이 이미 알린 움직임(보내지 않고 보낸 것으로만 적음)
+export function findMoves(quotes, step, sent, morning, pctRule, now) {
+  const kr = (quotes || []).filter((q) => q && q.ok && q.market === 'KR');
+  const fresh = Math.max(...kr.map((q) => Date.parse(q.asOf)).filter(Number.isFinite));
+  if (!Number.isFinite(fresh) || now - fresh > MOVE_STALE_MS) return [];
+  const day = kstDay(now), out = [];
+  for (const q of kr) {
+    const t = Date.parse(q.asOf);
+    if (q.marketStatus !== 'OPEN' || !(q.volume > 0) || !Number.isFinite(q.changePct) || !(q.price > 0) || !Number.isFinite(t) || kstDay(t) !== day) continue;
+    const s = Math.sign(q.changePct), k = moveLevel(q.changePct, step);
+    if (!s || !k || sent.has(`${q.code}|${s}|${k}`)) continue;
+    out.push({ code: q.code, q, s, k, cover: s > 0 && morning.has(`${q.code}|pct`) && stepOf(k, step) <= pctRule });
+  }
+  return out;
+}
+// 오늘 이유 — 급등락 기록(moves.json)의 그 종목 오늘(YYYYMMDD) 줄. AI 진단이 지금 방향과 거꾸로 말하면 없음
+export function moveWhyOf(moves, code, ymd, pct) {
+  const e = (moves && Array.isArray(moves[code]) ? moves[code] : []).find((x) => x && x.d === ymd && x.r);
+  if (!e || (e.s === 'ai' && headDir(String(e.r)) === -Math.sign(pct))) return null;
+  return { r: String(e.r), s: String(e.s || '') };
+}
+const WHY_RANK = { ai: 3, disc: 2, news: 1 };
+export const whyRank = (w) => (!w ? -1 : WHY_RANK[w.s] || 0); // 시장 흐름·모르는 출처는 0 — 1 아래면 이유를 더 기다림
+const WHY_LAB = { ai: 'AI 진단', news: '기사', mkt: '시장 흐름' };
+const whyLine = (w) => (w.s === 'disc' ? `· 공시 ${w.r}` : `· ${WHY_LAB[w.s] || '이유'}: ${w.r}`);
+const won = (v) => `${Math.round(v).toLocaleString('ko-KR')}원`;
+export function moveText(list, step, whys, now) {
+  const lines = [`[장중 급변 ${kstHm(now)}]`];
+  for (const m of list) {
+    const q = m.q, w = whys.get(m.code);
+    lines.push(`${q.name || q.code} ${sign(q.changePct)} — 등락 ${m.s > 0 ? '+' : '-'}${stepOf(m.k, step)}% 넘음 (${won(q.price)})`);
+    lines.push(w ? whyLine(w) : '· 아직 이유 기사·공시 없음');
+  }
+  if (list.some((m) => whyRank(whys.get(m.code)) < 1)) lines.push('이유 기사·공시·AI 진단이 새로 나오면 한 번 더 알려 드려요');
+  lines.push(SITE);
+  return lines.join('\n');
+}
+export function moveFollowText(due, now) {
+  const lines = [`[장중 급변 이유 ${kstHm(now)}]`];
+  for (const d of due) { lines.push(`${d.name} (지금 ${sign(d.pct)})`); lines.push(whyLine(d.why)); }
+  lines.push(SITE);
+  return lines.join('\n');
+}
+export async function runStockMoves({ root = ROOT, now = Date.now(), env = process.env } = {}) {
+  const tg = telegramOf(env);
+  if (!tg) return '설정 없음';
+  const cfg = readJsonFile(path.join(root, 'config', 'alerts.json')), step = moveStep(cfg);
+  if (!step) return '꺼 둠';
+  const data = (f) => readJsonFile(path.join(root, 'docs', 'data', f));
+  const quotes = data('quotes.json');
+  if (!quotes || !Array.isArray(quotes.quotes)) return '시세 없음';
+  const day = kstDay(now), ymd = day.replace(/-/g, ''), statePath = path.join(root, 'state', 'stockmoves.json'), st = readJsonFile(statePath) || {};
+  const today = st.day === day;
+  const sent = new Set(today && Array.isArray(st.sent) ? st.sent : []);
+  let wait = (today && Array.isArray(st.wait) ? st.wait : []).filter((w) => w && w.code && Number.isFinite(w.at) && now - w.at < MOVE_FOLLOW_MS);
+  const ms = readJsonFile(path.join(root, 'state', 'alerts.json'));
+  const morning = new Set(ms && ms.day === day && Array.isArray(ms.sent) ? ms.sent : []);
+  const found = findMoves(quotes.quotes, step, sent, morning, alertRules(cfg).pct, now);
+  const moves = data('moves.json') || {};
+  const mark = (m) => { for (let k = 1; k <= m.k; k++) sent.add(`${m.code}|${m.s}|${k}`); };
+  found.filter((m) => m.cover).forEach(mark);
+  const send = found.filter((m) => !m.cover);
+  const whys = new Map(send.map((m) => [m.code, moveWhyOf(moves, m.code, ymd, m.q.changePct)]));
+  let a = 0, b = 0, err = null;
+  for (let i = 0; i < send.length && !err; i += MOVE_PER_MSG) {
+    const part = send.slice(i, i + MOVE_PER_MSG);
+    try {
+      await sendTelegram(tg.token, tg.chat, moveText(part, step, whys, now));
+      for (const m of part) {
+        const w = whys.get(m.code);
+        mark(m);
+        wait = wait.filter((x) => x.code !== m.code);
+        if (whyRank(w) < 1) wait.push({ code: m.code, s: m.s, at: now });
+      }
+      a += part.length;
+    } catch (e) { err = e; }
+  }
+  // 이유 한 번 더 — 기다리는 종목의 오늘 이유가 AI 진단·공시·기사로 생겼으면(방향이 그대로일 때만)
+  const qBy = new Map(quotes.quotes.filter((q) => q && q.ok && q.market === 'KR').map((q) => [q.code, q]));
+  const due = [];
+  for (const w of wait) {
+    const q = qBy.get(w.code);
+    if (!q || !Number.isFinite(q.changePct) || Math.sign(q.changePct) !== w.s) continue;
+    const why = moveWhyOf(moves, w.code, ymd, q.changePct);
+    if (whyRank(why) >= 1) due.push({ w, name: q.name || q.code, pct: q.changePct, why });
+  }
+  if (due.length && !err) {
+    try {
+      await sendTelegram(tg.token, tg.chat, moveFollowText(due, now));
+      wait = wait.filter((w) => !due.some((d) => d.w === w));
+      b = due.length;
+    } catch (e) { err = e; }
+  }
+  const next = { day, sent: [...sent], wait };
+  if (JSON.stringify(next) !== JSON.stringify(st)) { fs.mkdirSync(path.dirname(statePath), { recursive: true }); writeJsonAtomic(statePath, next); }
+  if (err) throw err; // 실패 — 그 묶음은 안 적어 다음 회차에 다시(그사이 보낸 묶음·아침 알림과 겹친 것은 적음)
+  return a || b ? `보냄 급변 ${a} · 이유 ${b}` : found.length ? '아침 알림과 겹침' : '새 알림 없음';
+}
+
+// 넷을 차례로(정규 회차 뒤·아침 눈금마다) — 하나가 실패해도 나머지는 돈다. 반환: 갈래마다 '이름 결과'
 export async function runAll(opts = {}) {
   const out = [];
-  for (const [name, run] of [['아침', runAlerts], ['지수', runIndexJump], ['소식', runNightNews]]) {
+  for (const [name, run] of [['아침', runAlerts], ['종목', runStockMoves], ['지수', runIndexJump], ['소식', runNightNews]]) {
     try { out.push(`${name} ${await run(opts)}`); } catch (e) { out.push(`${name} 오류 — ${e.message}`); }
   }
   return out;
@@ -311,14 +435,15 @@ export async function runTest({ root = ROOT, now = Date.now(), env = process.env
   if (!tg) return '설정 없음';
   let cfg = null;
   try { cfg = JSON.parse(fs.readFileSync(path.join(root, 'config', 'alerts.json'), 'utf8')); } catch {}
-  const r = alertRules(cfg), live = liveOn(cfg);
+  const r = alertRules(cfg), live = liveOn(cfg), mv = moveStep(cfg);
   await sendTelegram(tg.token, tg.chat, `[연결 확인 ${kstHm(now)}]\n아침 조건 알림이 이 대화로 옵니다 — 평일 8~10시, 등락 +${r.pct}% · 시가 대비 +${r.fromOpen}% · 프리마켓 +${r.pre}%를 처음 넘으면(같은 종목·조건은 하루 한 번)\n`
+    + `장중 종목 급변 — ${mv ? `국내 장중에 내 종목 등락이 ±${mv}%의 배수를 처음 넘으면(오늘 이유 · 같은 종목·방향·단계는 하루 한 번)` : '꺼 둠'}\n`
     + `지수 급변 — 장중 코스피·코스닥이 30분 새 ${r.idx}%p 넘게 움직이면(오늘 기사 제목 · AI 원인은 나오면 한 번 더)\n`
     + `장 마감 뒤·장중 새 소식 — 내 종목 주요 공시·[단독] 기사가 들어오는 대로(${live ? '' : '장중 것은 꺼 둠 · '}밤 22시~아침 7시 것은 7시에 모아서)\n${SITE}`);
   return '보냄';
 }
 
-// 직접 실행일 때만 — 알림(`node scripts/alerts.mjs` — 세 갈래 runAll)은 어떤 결과든 종료 코드 0(회차를 실패로 만들지 않음),
+// 직접 실행일 때만 — 알림(`node scripts/alerts.mjs` — 네 갈래 runAll)은 어떤 결과든 종료 코드 0(회차를 실패로 만들지 않음),
 // 연결 확인(`--test`)은 값이 없거나 보내기에 실패하면 1(Actions에 빨간 X — 무엇이 문제인지 바로 보이게)
 const isMain = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain && process.argv.includes('--test')) {
