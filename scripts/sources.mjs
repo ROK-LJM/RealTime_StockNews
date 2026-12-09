@@ -1,5 +1,5 @@
 // pages/scripts/sources.mjs
-// 데이터 계층 — 국내 시세·수급은 네이버(실패 시 야후 .KS/.KQ), 해외 시세·과거 일봉·환율은 야후, 뉴스는 구글뉴스 RSS,
+// 데이터 계층 — 국내 시세·수급은 네이버(실패 시 야후 .KS/.KQ), 해외 시세·과거 일봉·환율은 야후, 뉴스는 구글뉴스 RSS(종목 뉴스는 네이버 증권·야후 파이낸스 목록도 — 184차),
 // 핵심 판단·종합분석은 Gemini 무료 API. 모두 키 없이(Gemini만 Secret 키) 쓰는 무료 소스이며 외부 의존성 없음.
 
 import { mapLimit, sigMove, prevWeekday } from './util.mjs';
@@ -462,13 +462,16 @@ export function sameStory(a, b, keys = []) {
 
 // 제목 끝의 매체 꼭지 이름(' : 금융'·' : 기업주식정보'·' : 기업·산업' — 11/02~11/10 뉴스 2,821건 중 98건) — 기사 내용이 아니라 받을 때 뗀다(45차)
 const SECTION_TAIL_RE = /\s:\s[가-힣·]{2,8}$/;
+// 기사 시각 글자('12. 09. 오후 01:03' 꼴 — 한국 시각) · 구글·네이버·야후 기사 모두 같은 꼴(184차)
+const newsClock = (ms) => new Date(ms).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 // recentDays>0 이면 최근 N일 뉴스만(구글 when: 연산자 + pubDate 필터), 최신순 정렬.
 // 같은 기사·같은 소식은 최신 하나만(keys: 종목 이름·별칭 — 빼고 비교), 시세 안내 기사는 뒤로 — 8건 안에 서로 다른 실제 뉴스가 먼저(카드·AI 입력 모두)
 // keep(title): 남길 기사 판정(종목 뉴스의 관련도 필터). 주면 검색 결과를 모두(최대 100건) 읽고 걸러 8건까지 — 182차: 앞 40건만 읽을 땐 기사가 많은 종목일수록
 // 새 기사가 늦게 들어왔다(12/8 새 기사 10건 넘는 15종목은 발행부터 처음 들어오기까지 중앙 33분·60분 넘게 늦은 것 36% — 4건 이하 23종목은 중앙 20분·24%).
 // 도박·카지노 광고 같은 스팸 제목은 어느 검색이든 뺀다.
 // more: 3건이 안 되면 넓혀서 한 번 더 찾을 검색어(37차 — 합쳐서 고른다. 두 번째가 실패해도 첫 결과는 지킨다)
-async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], more = null) {
+// extra: 구글보다 먼저 싣는 곳의 기사 목록(Promise — 184차, 종목 뉴스만) · 구글 결과와 함께 거르고 같은 소식은 하나만. 못 받으면 구글 결과만
+async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], more = null, extra = null) {
   const hl = ko ? 'ko' : 'en-US', gl = ko ? 'KR' : 'US', ceid = ko ? 'KR:ko' : 'US:en';
   const read = async (one) => {
   const q = recentDays > 0 ? `${one} when:${recentDays}d` : one;
@@ -483,7 +486,7 @@ async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], mor
     title = title.replace(SECTION_TAIL_RE, ''); // 매체 꼭지 꼬리(45차)
     const pub = pick('pubDate');
     const pubMs = pub ? Date.parse(pub) : null;
-    items.push({ title, source, time: pub ? new Date(pub).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '', pubMs, link: pick('link'), sentiment: tagSentiment(title) });
+    items.push({ title, source, time: pub ? newsClock(Date.parse(pub)) : '', pubMs, link: pick('link'), sentiment: tagSentiment(title) });
   }
   return items;
   };
@@ -504,9 +507,56 @@ async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], mor
   }
   return [...uniq, ...price].slice(0, 8);
   };
-  const first = await read(query);
-  let out = pipe(first);
-  if (more && out.length < 3) out = pipe([...first, ...(await read(more).catch(() => []))]);
+  const [first, ex] = await Promise.all([read(query), Promise.resolve(extra).then((x) => (Array.isArray(x) ? x : []), () => [])]);
+  let out = pipe([...first, ...ex]);
+  if (more && out.length < 3) out = pipe([...first, ...ex, ...(await read(more).catch(() => []))]);
+  return out;
+}
+
+// ---------- 종목 뉴스 보충 — 네이버 증권(국내)·야후 파이낸스(미국) (184차) ----------
+// 구글 뉴스는 검색에 잡히기까지 늦다 — 12/8 내 종목 새 기사가 발행부터 news.json에 처음 들어오기까지 국내 274건 중앙 20.5분·미국 244건 49분
+// (봇 15분 간격 포함 — 182차가 5분으로). 기사를 바로 싣는 목록도 함께 받아 구글 결과와 합친다(googleNews extra — 관련도·스팸·시세 안내 거르기와 같은 소식 하나만은 같다).
+// 두 곳 모두 응답 꼴을 개발 중에 확인하지 않았다(외부 데이터에 접속하지 않음) — 기사 꼴(제목·주소, 시각이 지금부터 7일 안·10분 뒤까지)이 아닌 것은 버리고,
+// 못 받거나 못 읽으면 빈 목록(구글 결과만). 보충이라 4초까지만 기다린다(구글과 함께 받는다)
+const EXTRA_NEWS_TIMEOUT = 4000;
+const freshNewsMs = (ms, now) => ms <= now + 10 * 60000 && ms >= now - 7 * 86400000; // 시각을 못 읽어 NaN이면 거짓
+const plainText = (s) => decodeEntities(String(s ?? '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+// 네이버 시각 '202612091003' — 한국 시각 12자리
+export const kstStamp = (s) => { const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(s ?? '').trim()); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5]) : NaN; };
+// 네이버 증권 종목 뉴스 — 응답 어디에 있든 매체 번호(officeId)·기사 번호(articleId)·시각(datetime)·제목(title)이 있는 것을 기사로 · 주소는 네이버 뉴스 기사 페이지
+export async function naverStockNews(code, now = Date.now()) {
+  const j = await http(`https://m.stock.naver.com/api/news/stock/${code}?pageSize=20&page=1`, { as: 'json', timeout: EXTRA_NEWS_TIMEOUT });
+  const out = [], seen = new Set();
+  const walk = (x, depth) => {
+    if (!x || typeof x !== 'object' || depth > 5) return;
+    if (Array.isArray(x)) { for (const y of x) walk(y, depth + 1); return; }
+    const o = String(x.officeId ?? '').trim(), a = String(x.articleId ?? '').trim(), ms = kstStamp(x.datetime);
+    let title = plainText(x.title);
+    const full = plainText(x.titleFull), cut = title.replace(/(?:…|\.{3})$/, '');
+    if (full && cut !== title && full.startsWith(cut)) title = full; // 줄인 제목('…')이면 전체 제목
+    if (title && /^\d{1,4}$/.test(o) && /^\d{1,12}$/.test(a) && freshNewsMs(ms, now)) {
+      const link = `https://n.news.naver.com/mnews/article/${o.padStart(3, '0')}/${a.padStart(10, '0')}`;
+      if (!seen.has(link)) { seen.add(link); out.push({ title, source: plainText(x.officeName), time: newsClock(ms), pubMs: ms, link, sentiment: tagSentiment(title) }); }
+      return;
+    }
+    for (const v of Object.values(x)) walk(v, depth + 1);
+  };
+  walk(j, 0);
+  return out;
+}
+// 야후 파이낸스 종목 헤드라인 RSS — 출처는 주소의 사이트(야후에 실린 것은 'Yahoo Finance')
+export async function yahooStockNews(sym, now = Date.now()) {
+  const xml = await http(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(sym)}&region=US&lang=en-US`, { as: 'text', timeout: EXTRA_NEWS_TIMEOUT });
+  const out = [];
+  for (const b of String(xml).split('<item>').slice(1, 41)) {
+    const pick = (tag) => { const m = b.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`)); return m ? plainText(m[1]) : ''; };
+    const title = pick('title'), link = pick('link'), ms = Date.parse(pick('pubDate'));
+    let u = null;
+    try { u = new URL(link); } catch { continue; }
+    if (!title || !/^https?:$/.test(u.protocol) || !freshNewsMs(ms, now)) continue;
+    const host = u.hostname.replace(/^www\./, '');
+    out.push({ title, source: host === 'finance.yahoo.com' ? 'Yahoo Finance' : host, time: newsClock(ms), pubMs: ms, link, sentiment: tagSentiment(title) });
+  }
   return out;
 }
 
@@ -1079,9 +1129,12 @@ export async function getNews(item, days = 2) {
     // 3건이 안 되면 넓혀서 한 번 더 — 국내는 '주가'를 뺀 이름과 별칭, 미국은 한글 이름과 티커(예전 검색어)
     const base = krBaseName(item.name || code, code), alias = NEWS_ALIAS[code] || [];
     const enName = alias.find((a) => /^[\x00-\x7f]+$/.test(a)) || enCoreName(item.en);
+    // 네이버 증권(국내)·야후 파이낸스(미국)의 그 종목 기사 목록도 함께 — 구글 검색에 잡히기 전에 들어온다(184차, 못 받으면 구글 결과만)
+    const extra = market === 'KR' ? naverStockNews(code) : yahooStockNews(code);
+    extra.catch(() => {}); // 못 받은 것이 처리 안 된 거부로 남아 봇이 멈추지 않게(받은 목록은 googleNews가 쓴다 — 못 받으면 빈 목록)
     const items = market === 'KR'
-      ? await googleNews(`${base} 주가`, true, days, keep, keys, [base, ...alias.slice(0, 1)].join(' OR '))
-      : await googleNews(`${enName || item.name || code} ${code} stock`, false, days, keep, keys, enName ? `${item.name || code} ${code} stock` : null);
+      ? await googleNews(`${base} 주가`, true, days, keep, keys, [base, ...alias.slice(0, 1)].join(' OR '), extra)
+      : await googleNews(`${enName || item.name || code} ${code} stock`, false, days, keep, keys, enName ? `${item.name || code} ${code} stock` : null, extra);
     // 시세 안내 기사의 '상승·하락'은 가격 설명일 뿐 호재·악재가 아니다 — '시세' 표시로 바꾸고 호재·악재 집계에서 뺀다
     for (const it of items) if (priceOnly(it.title)) it.sentiment = { label: '시세', tone: 'neutral', score: 0, keywords: [] };
     let pos = 0, neg = 0;

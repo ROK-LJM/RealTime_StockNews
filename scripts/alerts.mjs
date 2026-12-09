@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { krHours } from './aibudget.mjs';
 import { writeJsonAtomic } from './util.mjs';
-import { causeWords, headDir, nameDir, plainEnd, themeSince, firstNews, inKrRegular } from './sources.mjs';
+import { causeWords, headDir, nameDir, plainEnd, themeSince, firstNews, inKrRegular, sameStory } from './sources.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://rok-ljm.github.io/RealTime_StockNews/';
@@ -247,8 +247,16 @@ export const NIGHT_PER_MSG = 8;
 export const quietHour = (now) => { const h = new Date(now + KST_MS).getUTCHours(); return h >= 22 || h < 7; };
 // 장중 새 소식을 보낼지(183차) — config/alerts.json의 live가 false(또는 'false')일 때만 끔, 없거나 다른 값이면 켬
 export const liveOn = (cfg) => !(cfg && (cfg.live === false || cfg.live === 'false'));
+// 같은 소식은 제목이 조금 달라도 한 번만(184차 — 종목 뉴스를 네이버 증권과 구글 두 곳에서 받아, 먼저 들어온 네이버 기사와 다음 회차에 남은 구글 기사의
+// 제목이 조금 다를 수 있다): 기사(N:)는 이미 보낸 기사나 이번에 앞서 고른 기사와 같은 소식(sameStory)이면 뺀다
 export function nightPicks(quotes, news, disc, now, closedKR = '', sent = new Map(), live = true) {
-  return firstNews(quotes, news, disc, themeSince(now, closedKR), now).filter((x) => (live || !(inKrRegular(x.ms) && kstDay(x.ms) !== closedKR)) && !sent.has(x.id));
+  const seen = [...sent.keys()].filter((k) => k.startsWith('N:')).map((k) => k.slice(2));
+  const fresh = (x) => {
+    if (!x.id.startsWith('N:')) return true;
+    if (seen.some((t) => sameStory(t, x.t))) return false;
+    seen.push(x.t); return true;
+  };
+  return firstNews(quotes, news, disc, themeSince(now, closedKR), now).filter((x) => (live || !(inKrRegular(x.ms) && kstDay(x.ms) !== closedKR)) && !sent.has(x.id)).filter(fresh);
 }
 export function nightText(list, now, closedKR = '') {
   const when = (ms) => { const d = kstDay(ms); return d === kstDay(now) ? kstHm(ms) : `${+d.slice(5, 7)}/${+d.slice(8, 10)} ${kstHm(ms)}`; };

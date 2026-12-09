@@ -18,7 +18,7 @@ globalThis.fetch = async (url, opts) => {
   const u = String(url);
   NET.calls.push(u);
   NET.bodies.push(String(opts?.body ?? ''));
-  for (const r of NET.routes) { const m = u.match(r.re); if (m) return r.fn(m, u); }
+  for (const r of NET.routes) { const m = u.match(r.re); if (m) return r.fn(m, u, opts); }
   NET.blocked.push(u);
   throw new Error(`[selftest] 등록되지 않은 외부 호출 차단: ${u}`);
 };
@@ -203,7 +203,8 @@ function routes({ krPct = { '005930': 4.2, '000660': 0.3 }, krAt = null, krExtra
   }, gemini = () => json(geminiOk),
   corpZip = () => new Response(makeZip([['CORPCODE.xml', corpXml()]])), dartRows = DART_ROWS,
   dartList: listFn = (corp) => json(dartList(corp, dartRows[corp] || [])), dartDocs = {}, idxTrend = trendIndex,
-  nasdaq = (kind, sym) => (sym !== 'AAPL' ? text('not found', 404) : json(kind === 'earn' ? NASDAQ_EARN : NASDAQ_DIV)) } = {}) {
+  nasdaq = (kind, sym) => (sym !== 'AAPL' ? text('not found', 404) : json(kind === 'earn' ? NASDAQ_EARN : NASDAQ_DIV)),
+  naverNews = () => json([]), yahooNews = () => text('<?xml version="1.0"?><rss><channel></channel></rss>') } = {}) { // 종목 뉴스 보충(184차) — 기본은 기사 없음
   return [
     { re: /opendart\.fss\.or\.kr\/api\/document\.xml\?/, fn: (m, u) => { const no = new URL(u).searchParams.get('rcept_no'), d = dartDocs[no];
       return d ? new Response(makeZip([[`${no}_00760.xml`, ATTACH_DOC], [`${no}.xml`, d]])) : json({ status: '014', message: '파일이 존재하지 않습니다' }); } },
@@ -216,6 +217,8 @@ function routes({ krPct = { '005930': 4.2, '000660': 0.3 }, krAt = null, krExtra
     { re: /m\.stock\.naver\.com\/api\/index\/(KOSPI|KOSDAQ)\/trend/, fn: () => json(idxTrend) },
     { re: /query1\.finance\.yahoo\.com\/v8\/finance\/chart\/([^?]+)/, fn: yahoo },
     { re: /news\.google\.com\/rss\/search/, fn: news },
+    { re: /m\.stock\.naver\.com\/api\/news\/stock\/(\d{6})\?/, fn: (m, u, o) => naverNews(m[1], u, o) },
+    { re: /feeds\.finance\.yahoo\.com\/rss\/2\.0\/headline\?s=([^&]+)/, fn: (m, u, o) => yahooNews(decodeURIComponent(m[1]), u, o) },
     { re: /generativelanguage\.googleapis\.com\/v1beta\/models\/([^:]+):generateContent/, fn: (m) => gemini(decodeURIComponent(m[1])) },
   ];
 }
@@ -9095,6 +9098,121 @@ await test('장중에 나온 내 종목 주요 공시·[단독]도 텔레그램�
   const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
   assert.ok(help.includes('장중에 나온 것도 바로 보내요(머리 ‘[장중 새 소식 10:05]’'), '도움말');
   assert.ok(!help.includes('장중에 나온 소식은 화면에서 보도록 보내지 않고'), '예전 말 없음');
+  NET.routes = [];
+});
+
+// ---------- 184차 — 종목 뉴스 보충(네이버 증권·야후 파이낸스) ----------
+await test('종목 뉴스는 네이버 증권(국내)·야후 파이낸스(미국)의 종목 기사 목록도 함께 받는다(184차, 12/9 사용자 \'주식은 정보를 누가 더 빨리 얻느냐\' — 12/8 새 기사가 들어오기까지 국내 중앙 20.5분·미국 49분) · 기사 꼴이 아니면 버리고 못 받거나 4초 넘게 걸리면 구글 결과만', async () => {
+  const now = Date.now(), at = (min) => Math.floor((now - min * MIN) / MIN) * MIN, atS = (min) => Math.floor((now - min * MIN) / 1000) * 1000;
+  const stamp = (ms) => new Date(ms + 9 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 12);
+  assert.equal(src.kstStamp('202612091003'), T('2026-12-09T10:03:00+09:00'), '네이버 시각은 한국 시각 12자리');
+  assert.deepEqual(['2026-12-09 10:03', '20261209100', '', null].map((s) => Number.isNaN(src.kstStamp(s))), [true, true, true, true]);
+  // ① 네이버 — 묶음([{ total, items }]) 안이든 다른 꼴({ result: { list } }) 안이든 기사 꼴(매체 번호·기사 번호·시각·제목)이면 읽고, 같은 기사는 한 번만
+  const art = (o, a, min, title, more = {}) => ({ officeId: o, articleId: a, officeName: '한국경제', datetime: stamp(now - min * MIN), title, ...more });
+  const body = [
+    { total: 2, items: [art('015', '0005012345', 20, '삼성전자, HBM4 엔비디아 공급 확정'), art('015', '0005012345', 20, '삼성전자, HBM4 엔비디아 공급 확정')] },
+    { total: 1, items: [art(15, 5012399, 30, '삼성전자 &quot;파운드리 2나노&quot; 수주…', { titleFull: '삼성전자 &quot;파운드리 2나노&quot; 수주 연내 본격화', officeName: '<b>매일경제</b>' })] },
+    { total: 2, items: [art('009', '0005400001', 40, '삼성전자 노조와 임금 협상', { titleFull: '삼성전자 노조와 임금 협상 — 부제가 붙은 글' }), art('009', '0005400007', 45, '삼성전자 노사 합의…', { titleFull: '전혀 다른 글' })] },
+    { total: 6, items: [art('', '0005400002', 10, '삼성전자 매체 번호 없음'), art('009', 'A12', 10, '삼성전자 기사 번호 꼴 아님'), { ...art('009', '0005400003', 10, '삼성전자 시각 꼴 아님'), datetime: '2026-12-09 10:03' },
+      art('009', '0005400004', -60, '삼성전자 1시간 뒤 시각'), art('009', '0005400005', 8 * 1440, '삼성전자 8일 전 기사'), art('009', '0005400006', 5, '  <b></b> ')] },
+  ];
+  const nest = { result: { list: [art('008', '0004999999', 50, 'SK하이닉스, 美 공장 가동')] } };
+  NET.routes = routes({ naverNews: (code) => json(code === '005930' ? body : nest) }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  const nv = await src.naverStockNews('005930', now);
+  assert.deepEqual(nv.map((x) => [x.title, x.source, x.link, x.pubMs]), [
+    ['삼성전자, HBM4 엔비디아 공급 확정', '한국경제', 'https://n.news.naver.com/mnews/article/015/0005012345', at(20)],
+    ['삼성전자 "파운드리 2나노" 수주 연내 본격화', '매일경제', 'https://n.news.naver.com/mnews/article/015/0005012399', at(30)],
+    ['삼성전자 노조와 임금 협상', '한국경제', 'https://n.news.naver.com/mnews/article/009/0005400001', at(40)],
+    ['삼성전자 노사 합의…', '한국경제', 'https://n.news.naver.com/mnews/article/009/0005400007', at(45)],
+  ], '줄인 제목(…)이고 전체 제목이 그 앞부분으로 시작할 때만 전체 제목 · 숫자 번호는 자릿수 맞춤 · 꼴이 아니거나 10분 넘게 뒤·7일 넘게 지난 시각은 버림');
+  assert.equal(nv[0].time, new Date(at(20)).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }), '시각 글자는 구글 기사와 같은 꼴');
+  assert.equal(nv[0].sentiment.tone, src.tagSentiment('삼성전자, HBM4 엔비디아 공급 확정').tone);
+  assert.deepEqual((await src.naverStockNews('000660', now)).map((x) => [x.title, x.link]), [['SK하이닉스, 美 공장 가동', 'https://n.news.naver.com/mnews/article/008/0004999999']], '다른 꼴 안이어도 찾음');
+  assert.equal(callsTo(/m\.stock\.naver\.com\/api\/news\/stock\/005930\?pageSize=20&page=1$/), 1);
+  // ② 야후 — RSS 기사 중 제목·http(s) 주소·시각이 맞는 것 · 출처는 주소의 사이트(야후에 실린 것은 'Yahoo Finance')
+  const yRss = (rows) => `<?xml version="1.0"?><rss><channel><title>Yahoo! Finance: AAPL News</title>${rows.map(([t, l, min]) => `<item><title>${t}</title><link>${l}</link>${min == null ? '' : `<pubDate>${new Date(now - min * MIN).toUTCString()}</pubDate>`}<guid isPermaLink="false">g</guid></item>`).join('')}</channel></rss>`;
+  NET.routes = routes({ yahooNews: () => text(yRss([
+    ['Apple (AAPL) shares climb after iPhone 18 demand report', 'https://finance.yahoo.com/news/apple-shares-climb-140000123.html?.tsrc=rss', 15],
+    ['Apple &amp; Google AI deal: what it means for AAPL', 'https://www.fool.com/investing/2026/12/09/apple-google/', 25],
+    ['AAPL bad link', 'javascript:alert(1)', 5], ['AAPL relative link', '/news/rel.html', 5], ['AAPL no date', 'https://finance.yahoo.com/news/no-date.html', null],
+    ['AAPL old news', 'https://finance.yahoo.com/news/old.html', 8 * 1440], ['AAPL future', 'https://finance.yahoo.com/news/future.html', -60], ['', 'https://finance.yahoo.com/news/empty.html', 5],
+  ])) }); NET.calls = [];
+  const yh = await src.yahooStockNews('AAPL', now);
+  assert.deepEqual(yh.map((x) => [x.title, x.source, x.link, x.pubMs]), [
+    ['Apple (AAPL) shares climb after iPhone 18 demand report', 'Yahoo Finance', 'https://finance.yahoo.com/news/apple-shares-climb-140000123.html?.tsrc=rss', atS(15)],
+    ['Apple & Google AI deal: what it means for AAPL', 'fool.com', 'https://www.fool.com/investing/2026/12/09/apple-google/', atS(25)],
+  ]);
+  assert.equal(callsTo(/feeds\.finance\.yahoo\.com\/rss\/2\.0\/headline\?s=AAPL&region=US&lang=en-US$/), 1);
+  // ③ 종목 뉴스(getNews) — 구글 결과와 합쳐 최신순 · 같은 소식은 하나만 · 관련도 거르기도 같음 · 3건이 안 돼 넓혀 찾아도 보충 기사는 남음
+  const gRss = (rows) => `<?xml version="1.0"?><rss><channel>${rows.map(([t, min]) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/${encodeURIComponent(t)}</link><pubDate>${new Date(now - min * MIN).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`).join('')}</channel></rss>`;
+  const krG = gRss([['삼성전자, 3분기 영업이익 10조 돌파', 50], ['삼성전자 HBM4 엔비디아 공급 확정', 22]]);
+  const krN = [{ total: 3, items: [art('015', '0005012345', 20, '삼성전자, HBM4 엔비디아 공급 확정'), art('015', '0005012401', 10, '반도체 업황 회복 기대감 커져'), art('011', '0004400001', 5, '삼성전자, 美 텍사스 공장 2나노 양산 돌입', { officeName: '서울경제' })] }];
+  src.resetState();
+  NET.routes = routes({ news: () => text(krG), naverNews: (code) => json(code === '005930' ? krN : []) }); NET.calls = []; NET.blocked = [];
+  const kr = await src.getNews({ code: '005930', market: 'KR', name: '삼성전자' });
+  assert.equal(kr.ok, true);
+  assert.deepEqual(kr.items.map((x) => [x.title, x.source]), [
+    ['삼성전자, 美 텍사스 공장 2나노 양산 돌입', '서울경제'],
+    ['삼성전자, HBM4 엔비디아 공급 확정', '한국경제'],
+    ['삼성전자, 3분기 영업이익 10조 돌파', '테스트일보'],
+  ], '네이버 기사가 먼저(더 새것) · 구글의 같은 소식은 하나만 · 종목 이름 없는 기사는 뺌');
+  assert.equal(callsTo(/m\.stock\.naver\.com\/api\/news\/stock\/005930\?/), 1);
+  assert.equal(callsTo(/feeds\.finance\.yahoo\.com/), 0, '국내 종목은 야후 안 부름');
+  src.resetState();
+  NET.routes = routes({ news: () => text(gRss([['삼성전자, 3분기 영업이익 10조 돌파', 50]])), naverNews: () => json([{ items: [art('011', '0004400001', 5, '삼성전자, 美 텍사스 공장 2나노 양산 돌입', { officeName: '서울경제' })] }]) }); NET.calls = [];
+  const kr2 = await src.getNews({ code: '005930', market: 'KR', name: '삼성전자' });
+  assert.deepEqual(kr2.items.map((x) => x.title), ['삼성전자, 美 텍사스 공장 2나노 양산 돌입', '삼성전자, 3분기 영업이익 10조 돌파'], '넓혀 찾은 뒤에도 네이버 기사는 남음');
+  assert.equal(callsTo(/news\.google\.com\/rss\/search/), 2, '3건이 안 돼 넓혀 한 번 더 찾음');
+  // ④ 네이버를 못 받거나 못 읽으면 구글 결과만(그 종목 뉴스는 받은 것으로)
+  for (const bad of [() => text('<html>점검 중</html>'), () => text('err', 500), () => { throw new TypeError('fetch failed'); }, () => json({ items: [{ title: '삼성전자 기사 꼴 아님' }] })]) {
+    src.resetState();
+    NET.routes = routes({ news: () => text(krG), naverNews: bad }); NET.calls = [];
+    const r = await src.getNews({ code: '005930', market: 'KR', name: '삼성전자' });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.items.map((x) => x.title), ['삼성전자 HBM4 엔비디아 공급 확정', '삼성전자, 3분기 영업이익 10조 돌파'], '구글 결과만');
+  }
+  // ⑤ 미국 종목은 야후 — 구글 결과와 합침, 네이버는 안 부름
+  src.resetState();
+  NET.routes = routes({ news: () => text(gRss([['Apple (AAPL) stock slips as iPhone sales slow', 60]])), yahooNews: (sym) => text(yRss(sym === 'AAPL' ? [['Apple (AAPL) shares climb after iPhone 18 demand report', 'https://finance.yahoo.com/news/apple-shares-climb-140000123.html', 15]] : [])) }); NET.calls = [];
+  const us = await src.getNews({ code: 'AAPL', market: 'US', name: '애플' });
+  assert.deepEqual(us.items.map((x) => [x.title, x.source]), [['Apple (AAPL) shares climb after iPhone 18 demand report', 'Yahoo Finance'], ['Apple (AAPL) stock slips as iPhone sales slow', '테스트일보']]);
+  assert.equal(callsTo(/feeds\.finance\.yahoo\.com\/rss\/2\.0\/headline\?s=AAPL&/), 1);
+  assert.equal(callsTo(/m\.stock\.naver\.com\/api\/news/), 0, '미국 종목은 네이버 안 부름');
+  // ⑥ 봇 회차 — news.json에 네이버 기사가 구글 기사와 함께(더 새것이 먼저)
+  const root = workspace();
+  const r6 = await pipeline(root, { naverNews: (code) => json(code === '005930' ? [{ total: 1, items: [art('015', '0005012345', 20, '삼성전자, HBM4 엔비디아 공급 확정')] }] : []) });
+  const n6 = read(root, 'news.json')['005930'].items;
+  assert.deepEqual([n6[0].title, n6[0].link, n6[0].source], ['삼성전자, HBM4 엔비디아 공급 확정', 'https://n.news.naver.com/mnews/article/015/0005012345', '한국경제'], r6.lines.join('\n').slice(-600));
+  assert.ok(n6.length > 1 && n6.slice(1).every((x) => x.source === '테스트일보'), '구글 기사도 함께');
+  assert.equal(NET.blocked.length, 0, `차단된 호출: ${NET.blocked.join(', ')}`);
+  // ⑦ 보충은 4초까지만 기다린다(구글과 함께 받으니 회차가 늘지 않게) — 응답이 없으면 4초에 끊고 빈 목록
+  const hang = (code, u, o) => new Promise((res, rej) => o.signal.addEventListener('abort', () => rej(new Error('aborted'))));
+  NET.routes = routes({ naverNews: hang, yahooNews: hang });
+  const t0 = Date.now();
+  const got = await Promise.all([src.naverStockNews('005930', now).catch(() => 'x'), src.yahooStockNews('AAPL', now).catch(() => 'x')]);
+  const dt = Date.now() - t0;
+  assert.deepEqual(got, ['x', 'x']);
+  assert.ok(dt >= 3500 && dt < 7000, `4초에 끊음(${dt}ms)`);
+  // ⑧ 텔레그램 새 소식 — 같은 [단독]을 네이버(먼저 들어옴)·구글(다음 회차) 두 곳에서 받아 제목이 조금 달라도 한 번만 · 다른 소식은 그대로
+  const al = await import(new URL('./alerts.mjs', import.meta.url));
+  const atK = (hm) => T(`2026-12-09T${hm}:00+09:00`);
+  const qs = [{ ok: true, code: '005930', name: '삼성전자', market: 'KR' }, { ok: true, code: '000660', name: 'SK하이닉스', market: 'KR' }];
+  const sentN = new Map([['N:[단독] 삼성전자, 美 모덱서스 인수 마무리 수순', atK('10:05')]]);
+  const nws = { '005930': { items: [
+    { title: '[단독] 삼성전자 美 모덱서스 인수 마무리 수순', pubMs: atK('10:02'), link: 'https://news.example.com/g', source: '테스트일보' },
+    { title: '[단독] 삼성전자, 파운드리 2나노 고객 추가 확보', pubMs: atK('10:06'), link: 'https://n.news.naver.com/mnews/article/015/0005012399', source: '한국경제' },
+  ] } };
+  assert.deepEqual(al.nightPicks(qs, nws, {}, atK('10:10'), '', sentN).map((x) => x.t), ['[단독] 삼성전자, 파운드리 2나노 고객 추가 확보'], '보낸 것과 같은 소식은 제목이 조금 달라도 뺌');
+  assert.equal(al.nightPicks(qs, nws, {}, atK('10:10')).length, 2, '보낸 것이 없으면 둘 다');
+  const both = { '005930': { items: [{ title: '[단독] 삼성전자, 美 모덱서스 인수 마무리 수순', pubMs: atK('10:01'), link: 'https://n.news.naver.com/mnews/article/015/0005012345', source: '한국경제' }] },
+    '000660': { items: [{ title: '[단독] 삼성전자 美 모덱서스 인수 마무리 수순', pubMs: atK('10:02'), link: 'https://news.example.com/g', source: '테스트일보' }] } };
+  assert.deepEqual(al.nightPicks(qs, both, {}, atK('10:10')).map((x) => x.t), ['[단독] 삼성전자, 美 모덱서스 인수 마무리 수순'], '한 번에 들어온 같은 소식도 하나만(먼저 것)');
+  // ⑨ 도움말
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('기사는 구글 뉴스 검색과 함께 국내 종목은 네이버 증권, 미국 종목은 야후 파이낸스의 종목 기사 목록에서도 받아요'), '도움말');
+  assert.ok(help.includes('무료 공개 데이터(네이버·야후 금융, 구글 뉴스·네이버 증권·야후 파이낸스 기사, 전자공시 OpenDART)'), '도움말 첫머리 출처');
+  assert.ok(!help.includes('기사는 구글 뉴스 검색에 잡힌 뒤에야 받을 수 있어'), '예전 말 없음');
+  src.resetState();
   NET.routes = [];
 });
 
