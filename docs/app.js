@@ -317,6 +317,25 @@ function attachHover(cv) {
 }
 
 // ---------- 시장 분위기 + 지수 ----------
+// ---------- 미국 지수 선물(187차) ----------
+// 12/9 사용자 — 시안 A('미국 지수' 칸에 선물 두 줄)를 고름. 미국 정규장 밖(국내 장중·새벽·월요일 아침)엔 S&P 500·나스닥이 지난 정규장 종가 그대로라, 그 사이 미국 분위기를
+// 거의 24시간 거래되는 지수 선물(CME — 야후 ES=F·NQ=F)로 나스닥 다음 두 줄에. 등락은 지난 미국 정규장 마감 때 선물 값 대비(봇 scripts/sources.mjs futFromChart) ·
+// 미국 정규장 중(S&P 500·나스닥 OPEN)이거나 선물 마지막 체결이 6시간 넘게 지났으면(주말·선물 휴장) 안 보임 · 묶음 이름 옆에 마지막 체결 시각(휴대폰은 묶음 이름이 없음)
+const FUT_STALE_MS = 6 * 3600e3;
+const futKst = (ms) => new Date(ms + 9 * 3600e3).toISOString();
+function futView(m, now = Date.now()) {
+  const fut = (m && Array.isArray(m.futures) ? m.futures : []).filter((f) => f && f.name && f.price > 0 && Number.isFinite(f.change) && Number.isFinite(f.changePct)
+    && Number.isFinite(f.at) && now - f.at < FUT_STALE_MS);
+  const open = ((m && m.indices) || []).some((i) => i && (i.symbol === '^GSPC' || i.symbol === '^IXIC') && i.marketStatus === 'OPEN');
+  return fut.length && !open ? { fut, at: Math.max(...fut.map((f) => f.at)) } : null;
+}
+// 줄의 풍선 도움말 — 무엇 대비인지(기준 시각·값)와 마지막 체결 시각(한국 시각)
+function futTip(f) {
+  const md = (ms) => { const s = futKst(ms); return `${+s.slice(5, 7)}/${+s.slice(8, 10)} ${s.slice(11, 16)}`; };
+  const base = f.base > 0 && Number.isFinite(f.baseAt)
+    ? `지난 미국 정규장 마감(${md(f.baseAt)}) 때 ${f.base.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 대비` : '지난 미국 정규장 마감 때 대비';
+  return `CME 지수 선물(야후 ${f.symbol || ''}) — ${base} · 마지막 체결 ${md(f.at)}(한국 시각)`;
+}
 async function loadMarket() {
   try {
     const m = await loadData('market.json');
@@ -325,19 +344,26 @@ async function loadMarket() {
     // 국내 / 미국 / 환율 세 묶음의 줄 목록 — 작은 카드 7개가 줄바꿈되며 하나만 남던 배치를 없애고, 휴대폰에서 높이를 절반으로.
     // 지수 변동폭은 '포인트'라 통화 기호를 붙이지 않는다(예전엔 미국 지수에 $가 붙었다).
     const num2 = (v) => Math.abs(v ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const row = (name, price, change, pct, unit = '', est = false) => {
+    const row = (name, price, change, pct, unit = '', est = false, tip = '', cls = '') => {
       const c = dirClass(pct);
       const arrow = pct > 0 ? '▲' : pct < 0 ? '▼' : '–';
-      return `<div class="idx-row"${est ? ` title="${EST_TIP}"` : ''}><span class="nm">${esc(name)}${est ? ' <span class="est">예상</span>' : ''}</span>
+      return `<div class="idx-row${cls ? ` ${cls}` : ''}"${est ? ` title="${EST_TIP}"` : tip ? ` title="${esc(tip)}"` : ''}><span class="nm">${esc(name)}${est ? ' <span class="est">예상</span>' : ''}</span>
         <span class="pv">${price}${unit ? `<span class="fx-u">${unit}</span>` : ''}</span>
         <span class="ch ${c}-c">${arrow} ${num2(change)}</span><span class="pc ${c}-c">${fmtPct(pct)}</span></div>`;
     };
     const idxRow = (i) => row(i.name, (i.price ?? 0).toLocaleString('en-US', { maximumFractionDigits: 2 }), i.change, i.changePct, '', expIdx(i));
     const fxRow = (f) => row(f.name, (f.price ?? 0).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), f.change, f.changePct, '원');
     const idx = m.indices || [];
+    // 미국 지수 선물 두 줄(187차) — 나스닥 다음(나스닥이 없으면 VIX 앞·끝)에, 묶음 이름 옆에 마지막 체결 시각
+    const us = idx.filter((i) => i.currency !== 'KRW'), usRows = us.map(idxRow), fv = futView(m);
+    const futRow = (f) => row(f.name, f.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), f.change, f.changePct, '', false, futTip(f), 'fut');
+    if (fv) {
+      const nq = us.findIndex((i) => i.symbol === '^IXIC'), vx = us.findIndex((i) => i.symbol === '^VIX');
+      usRows.splice(nq >= 0 ? nq + 1 : vx >= 0 ? vx : usRows.length, 0, ...fv.fut.map(futRow));
+    }
     const groups = [
       ['국내 지수', idx.filter((i) => i.currency === 'KRW').map(idxRow)],
-      ['미국 지수', idx.filter((i) => i.currency !== 'KRW').map(idxRow)],
+      [`미국 지수${fv ? ` <small>· 선물은 ${futKst(fv.at).slice(11, 16)} 기준</small>` : ''}`, usRows],
       ['환율', (m.forex || []).map(fxRow)],
     ].filter(([, rows]) => rows.length);
     $('#indices').innerHTML = groups.map(([title, rows]) => `<div class="idx-group"><div class="idx-gt">${title}</div>${rows.join('')}</div>`).join('')
@@ -448,9 +474,9 @@ const isNarrow = () => window.matchMedia('(max-width: 720px)').matches;
 
 // ---------- 보유 종목 ----------
 async function loadQuotes() {
-  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx;
+  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac;
   try {
-    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx] = await Promise.all([
+    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac] = await Promise.all([
       loadData('quotes.json'),
       loadData('news.json').catch(() => ({})),
       loadData('history.json').catch(() => ({})),
@@ -462,6 +488,7 @@ async function loadQuotes() {
       loadData('themes.json', true).catch(() => null), // 큰 소식(78차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
       loadData('extwhy.json', true).catch(() => null), // 애프터마켓 이유(85차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
       loadData('overnight.json', true).catch(() => null), // 간밤 미국(141차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
+      loadData('macro.json', true).catch(() => null), // 시장 일정 소식(187차 — 큰 소식 맨 앞 일정 칸) — 못 받으면 직전 값(아직 없으면 요청 안 함)
     ]);
   } catch (e) {
     // 자동 새로고침 중 일시적 실패(5xx·오프라인 등)로 이미 그려진 화면을 지우지 않는다.
@@ -481,6 +508,7 @@ async function loadQuotes() {
   if (themes && Array.isArray(themes.items)) state.themes = themes;
   if (extwhy && extwhy.items && typeof extwhy.items === 'object') state.extwhy = extwhy;
   if (nx && Array.isArray(nx.sectors)) state.overnight = nx;
+  if (mac && Array.isArray(mac.items)) state.macro = mac;
   state.data = data;
   state.checkedAt = Date.now();
   renderClock(); // 상단 시계 — 확인 시각(새로고침 버튼의 결과는 버튼 아래 알림창, 92차)
@@ -1334,14 +1362,44 @@ function themeToneTag(t) {
   const [cls, lab] = t === 'pos' ? ['pos', '호재'] : t === 'neg' ? ['neg', '악재'] : t === 'mixed' ? ['neutral', '엇갈림'] : [];
   return cls ? `<span class="tag ${cls} th-tone" title="AI가 기사 제목으로 판단 — 관련 내 종목에 좋은 소식이면 호재, 나쁜 소식이면 악재, 종목마다 다르거나 좋고 나쁜 면이 함께면 엇갈림">${lab}</span>` : '';
 }
-function themesHtml(th, now = Date.now()) {
+// 시장 일정 소식(187차 — 12/9 사용자 '왜 큰 소식에 곧 있을 미국 금리인상 같은건 없어? 영향력이 꽤 있는 소식이잖아', 시안 A '큰 소식 맨 앞 일정 칸'):
+// 봇이 발표 36시간 전부터 12시간 뒤까지인 FOMC·CPI·고용·금통위마다 받아 둔 기사(macro.json — 180차 scripts/calendar.mjs macroEvents)를 큰 소식 맨 앞에 일정 칸으로.
+// 관련 종목은 따로 없음(시장 전체) · 기간은 화면에서도 다시 봄(일정이 없으면 봇이 파일을 그대로 둠) · 발표 뒤엔 '발표됨'
+const MACRO_BEFORE_MS = 36 * 3600e3, MACRO_AFTER_MS = 12 * 3600e3; // 봇 calendar.mjs와 같음
+const MACRO_TIME_RE = /^((?:새벽|오전|오후|낮|저녁|밤)\s*\d{1,2}시(?:\s*\d{1,2}분)?쯤?)/;
+function macroItems(mac, now) {
+  return (mac && Array.isArray(mac.items) ? mac.items : []).filter((e) => e && e.t && Number.isFinite(e.at) && now >= e.at - MACRO_BEFORE_MS && now < e.at + MACRO_AFTER_MS)
+    .sort((a, b) => a.at - b.at);
+}
+// 발표 때(한국 시각) — '오늘(12/10 목) 새벽 4시'·'내일(12/10 목) 밤 10시 30분' · 시각 말은 봇이 적은 b의 앞머리(없으면 HH:MM)
+function macroWhen(e, now) {
+  const ymd = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const kd = /^\d{8}$/.test(String(e.kd ?? '')) ? String(e.kd) : ymd(e.at);
+  const day = (s) => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8));
+  const rel = { '-1': '어제', 0: '오늘', 1: '내일', 2: '모레' }[Math.round((day(kd) - day(ymd(now))) / 864e5)];
+  const d = new Date(day(kd)), md = `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${'일월화수목금토'[d.getUTCDay()]}`;
+  const tm = (String(e.b ?? '').match(MACRO_TIME_RE) || [])[1] || new Date(e.at + 9 * 3600e3).toISOString().slice(11, 16);
+  return `${rel ? `${rel}(${md})` : md} ${tm}`;
+}
+function macroHtml(list, now) {
+  return list.map((e) => {
+    const heads = (Array.isArray(e.heads) ? e.heads : []).filter((h) => h && h.t && h.link);
+    return `<div class="theme th-ev">
+      <div class="th-title"><span class="tag neutral th-tone">일정</span>${esc(e.m === 'US' ? `미국 ${e.t}` : e.t)}</div>
+      <div class="th-sum"><b>${esc(macroWhen(e, now))}</b> ${now >= e.at ? '발표됨' : '발표'} · 시장 전체에 걸리는 일정(관련 종목 따로 없음)</div>
+      ${heads.length ? `<ul class="th-refs">${heads.map((r) => `<li>${extLink(r.link, r.t)} <span class="muted">${esc(srcName(r.src))}${r.ms ? `${r.src ? ' · ' : ''}${esc(newsTime({ pubMs: r.ms }))}` : ''}</span></li>`).join('')}</ul>` : ''}
+    </div>`;
+  }).join('');
+}
+function themesHtml(th, now = Date.now(), mac = state.macro) {
   const since = themeSince(now, state.data?.closed?.KR || '');
   const list = th && Array.isArray(th.items) && Number.isFinite(th.at) && now - th.at < THEME_STALE_MS
     ? th.items.filter((x) => x && x.title).map((x) => {
       const refs = Array.isArray(x.refs) ? x.refs : [], keep = refs.filter((r) => r && !(Number.isFinite(r.ms) && r.ms < since));
       return refs.length && !keep.length ? null : { ...x, refs: keep };
     }).filter(Boolean) : [];
-  if (!list.length) return '';
+  const evs = macroItems(mac, now); // 시장 일정 소식(187차) — 맨 앞 · 다른 큰 소식이 없어도 일정만으로
+  if (!list.length && !evs.length) return '';
   const nameOf = (c) => ((state.data && state.data.quotes) || []).find((q) => q && q.code === c)?.name || c;
   const rows = list.map((x) => `<div class="theme">
       <div class="th-title">${themeToneTag(x.tone)}${esc(x.title)}</div>
@@ -1349,7 +1407,8 @@ function themesHtml(th, now = Date.now()) {
       ${Array.isArray(x.codes) && x.codes.length ? `<div class="th-codes"><span class="muted">관련</span> ${x.codes.map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(nameOf(c))}</button>`).join('<span class="muted"> · </span>')}</div>` : ''}
       ${Array.isArray(x.refs) && x.refs.length ? `<ul class="th-refs">${x.refs.map((r) => `<li>${extLink(r.link, r.t)} <span class="muted">${esc(srcName(r.src))}${r.ms ? `${r.src ? ' · ' : ''}${esc(newsTime({ pubMs: r.ms }))}` : ''}</span></li>`).join('')}</ul>` : ''}
     </div>`).join('');
-  return `<div class="themes"><div class="why-head">큰 소식 <span class="muted">${esc(themeSinceLabel(since, now))} 장 마감 뒤 · AI가 기사 제목으로 묶음 · ${esc(fmtAiTime(th.at))}</span></div>${rows}</div>`;
+  const head = list.length ? `${esc(themeSinceLabel(since, now))} 장 마감 뒤 · AI가 기사 제목으로 묶음 · ${esc(fmtAiTime(th.at))}` : '시장 일정 · 발표 36시간 전부터 12시간 뒤까지';
+  return `<div class="themes"><div class="why-head">큰 소식 <span class="muted">${head}</span></div>${macroHtml(evs, now)}${rows}</div>`;
 }
 // ---------- 새 공시·단독(153차) ----------
 // 12/4 사용자 요청 — 시안 B('한눈에' 위 한 줄 띠)를 고름. AI가 '큰 소식'으로 묶기 전에 들어온 내 종목 주요 공시·'[단독]' 기사를 바로 보여 준다(큰 소식은 약 3시간마다·

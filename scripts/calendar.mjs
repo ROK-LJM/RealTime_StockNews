@@ -282,6 +282,19 @@ function nyToKst(s, h, mi = 0) {
   }
   return null;
 }
+// 지난 미국 정규장 마감 시각(ms, 187차 — 미국 지수 선물 등락의 기준, sources.mjs getFutures): now 앞의 마지막 미국 거래일 16:00 ET(조기 폐장일 13:00 — US_EARLY) ·
+// 주말·휴장일(US_CLOSED) 건너뜀 · 서머타임은 뉴욕 시각으로(nyToKst). 휴장 표는 2027년까지(US_CAL_UNTIL) — 그 뒤 휴장일은 평일로 본다(표를 늘릴 때 함께)
+export function usLastClose(now) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now)
+    .map((x) => [x.type, x.value]));
+  let s = `${p.year}${p.month}${p.day}`;
+  for (let k = 0; k < 10; k++, s = plus(s, -1)) {
+    if ([0, 6].includes(new Date(dU(s)).getUTCDay()) || US_CLOSED[s]) continue;
+    const c = nyToKst(s, US_EARLY[s] ? 13 : 16);
+    if (c && c.ms <= now) return c.ms;
+  }
+  return NaN;
+}
 // 그 달 n번째 요일(dow: 0 일 … 6 토) · 휴장·주말이면 앞 영업일
 const nthDow = (y, m, dow, n) => { const fd = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); return sOf(Date.UTC(y, m - 1, 1 + ((dow - fd + 7) % 7) + (n - 1) * 7)); };
 const prevBiz = (s, closed) => {

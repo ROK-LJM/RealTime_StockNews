@@ -127,7 +127,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   let marketNow = null; // 2) 시장 조치에서 지수 방향 확인용 · 6) 종목 AI 분석의 시장 흐름
   let measuresNow = null; // 6) 종목 AI 분석의 시장 흐름(그날 시장 조치, 30차)
   try {
-    const market = await getMarket();
+    const market = await getMarket(now); // 회차 시각 — 미국 지수 선물 등락의 기준(지난 미국 정규장 마감, 187차)
     marketNow = market;
     if (market?.indices?.length) {
       market.indices = calmExpected(market.indices, now); // 동시호가 시작 직후(08:55 전) 예상 지수는 어제 종가·0%로

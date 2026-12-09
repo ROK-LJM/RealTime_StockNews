@@ -9340,6 +9340,137 @@ await test('네이버 증권 목록의 줄인 제목(\'...\')은 전체 제목�
   assert.deepEqual([callsTo(/n\.news\.naver\.com/), NET.blocked.length], [0, 0], `기사 페이지 안 엶 — 차단된 호출: ${NET.blocked.join(', ')}`);
 });
 
+await test('미국 지수 선물(187차, 봇): 지난 미국 정규장 마감(16:00 ET · 조기 폐장 13:00 · 휴장·주말 건너뜀) 때 15분봉 값 대비 · 일봉·마감에서 먼 봉·마감 전 체결은 버림 · market.json futures · 받기 실패한 선물만 뺌', async () => {
+  const cal = await import('./calendar.mjs');
+  const kst = (s) => T(`${s}+09:00`);
+  const lc = (s) => new Date(cal.usLastClose(kst(s)) + 9 * 3600e3).toISOString().slice(0, 16);
+  assert.deepEqual(['2026-12-09T15:00:00', '2026-12-10T05:59:00', '2026-12-10T06:00:00', '2026-12-12T10:00:00', '2026-11-27T12:00:00', '2026-11-28T03:00:00', '2026-11-30T09:00:00',
+    '2026-12-26T09:00:00', '2027-01-04T09:00:00', '2027-03-15T09:00:00', '2026-10-15T12:00:00'].map(lc),
+  ['2026-12-09T06:00', '2026-12-09T06:00', '2026-12-10T06:00', '2026-12-12T06:00', '2026-11-26T06:00', '2026-11-28T03:00', '2026-11-28T03:00',
+    '2026-12-25T03:00', '2027-01-01T06:00', '2027-03-13T06:00', '2026-10-15T05:00'],
+  '평일 · 마감 1분 전·마감 때 · 토요일 · 추수감사절 휴장 · 그다음 날 조기 폐장(13:00 ET) · 주말 뒤 월요일 · 성탄 휴장(전날 조기 폐장) · 새해 휴장 · 서머타임 시작 주말 · 서머타임(05:00)');
+  const now = kst('2026-11-30T09:00:00'), close = cal.usLastClose(now); // 월요일 아침 — 지난 금요일 조기 폐장(11/27 13:00 ET = 11/28 03:00 KST)
+  // 15분봉 — 마감 2시간 전부터 지금 15분 전까지 · 마감에 끝나는 봉 baseVal, 그 앞 6790, 그 뒤 6820
+  const chart = ({ start = close - 2 * 3600e3, end = now - 900e3, step = 900, price = 6834, at = now - 60e3, baseVal = 6800 } = {}) => {
+    const ts = [], cl = [];
+    for (let t = start; t <= end; t += step * 1000) { ts.push(t / 1000); cl.push(t + 900e3 === close ? baseVal : t + 900e3 < close ? 6790 : 6820); }
+    return { chart: { result: [{ meta: { regularMarketPrice: price ?? undefined, regularMarketTime: at == null ? undefined : at / 1000 }, timestamp: ts, indicators: { quote: [{ close: cl }] } }] } };
+  };
+  assert.deepEqual(src.futFromChart(chart(), close), { price: 6834, change: 34, changePct: 0.5, base: 6800, baseAt: close, at: now - 60e3 });
+  assert.deepEqual(src.futFromChart(chart({ price: null, at: null }), close), { price: 6820, change: 20, changePct: 0.29, base: 6800, baseAt: close, at: now - 900e3 }, '야후 마지막 체결이 없으면 마지막 봉(값·시각)');
+  const j1 = chart(), r1 = j1.chart.result[0];
+  r1.indicators.quote[0].close[r1.timestamp.indexOf((close - 900e3) / 1000)] = null;
+  assert.equal(src.futFromChart(j1, close)?.base, 6790, '마감 봉 값이 비면 그 앞 봉(마감 15분 전에 끝남)');
+  assert.equal(src.futFromChart(chart({ end: close - 45 * 60e3 }), close)?.base, 6790, '마감 30분 전에 끝난 봉까지는 씀');
+  assert.equal(src.futFromChart(chart({ start: close - 2 * 3600e3 - 60e3, end: close - 45 * 60e3 }), close), null, '마지막 봉이 마감 31분 전에 끝났으면 모름');
+  assert.equal(src.futFromChart(chart({ step: 1800 }), close), null, '15분 간격이 아닌 봉(30분봉)');
+  assert.equal(src.futFromChart(yahooChart('ES=F'), close), null, '일봉(다른 꼴 응답)');
+  assert.equal(src.futFromChart(chart({ at: close - 60e3 }), close), null, '마지막 체결이 마감 전이면(마감 뒤 체결 없음) 모름');
+  assert.equal(src.futFromChart(chart({ start: close - 900e3, end: close - 900e3 }), close), null, '봉 하나뿐');
+  assert.equal(src.futFromChart(chart({ baseVal: 0 }), close), null, '기준 값 0');
+  assert.equal(src.futFromChart(chart(), NaN), null, '마감 시각 모름');
+  assert.equal(src.futFromChart({ chart: { result: [] } }, close), null);
+  // 회차 — 두 선물을 15분봉 5일치로 받아 market.json futures에 · 받기 실패한 선물만 뺌 · 기본 응답(일봉)이면 빈 목록
+  const yahooFut = (fail = '') => (m, u) => {
+    const sym = decodeURIComponent(m[1]);
+    if (/=F$/.test(sym)) return fail === sym ? text('error', 500) : json(chart(sym === 'NQ=F' ? { price: 25125, baseVal: 25000 } : {}));
+    return json(/interval=5m/.test(u) ? { chart: { result: [{ meta: {}, timestamp: [], indicators: { quote: [{ close: [] }] } }] } } : yahooChart(sym));
+  };
+  const root = workspace();
+  const p1 = await pipeline(root, { ...CALM, yahoo: yahooFut() }, now, { refreshAll: false });
+  const mk = read(root, 'market.json');
+  assert.deepEqual((mk.futures || []).map((f) => [f.name, f.symbol, f.price, f.change, f.changePct, f.base, f.baseAt, f.at]),
+    [['S&P 500 선물', 'ES=F', 6834, 34, 0.5, 6800, close, now - 60e3], ['나스닥100 선물', 'NQ=F', 25125, 125, 0.5, 25000, close, now - 60e3]], p1.lines.join('\n').slice(-800));
+  assert.deepEqual([callsTo(/chart\/ES=F\?interval=15m&range=5d&includePrePost=true$/), callsTo(/chart\/NQ=F\?interval=15m&range=5d&includePrePost=true$/)], [1, 1], '15분봉 5일치(프리·애프터 포함) 한 번씩');
+  assert.ok(mk.indices.some((i) => i.symbol === '^GSPC') && mk.vix, '지수·VIX는 그대로');
+  const root2 = workspace();
+  await pipeline(root2, { ...CALM, yahoo: yahooFut('NQ=F') }, now, { refreshAll: false });
+  assert.deepEqual((read(root2, 'market.json').futures || []).map((f) => f.symbol), ['ES=F'], '받기 실패한 선물만 뺌');
+  const root3 = workspace();
+  await pipeline(root3, CALM, now, { refreshAll: false });
+  assert.deepEqual(read(root3, 'market.json').futures, [], '기본 응답(일봉)은 15분봉이 아니라 버림');
+});
+await test('미국 지수 선물(187차, 화면): 미국 정규장 밖에서만 나스닥 다음 두 줄(가격 소수 둘째 자리) · 묶음 이름 옆 마지막 체결 시각 · 미국 장중이거나 6시간 넘었으면 안 보임 · 줄 도움말에 기준(지난 정규장 마감 때 값) · 도움말', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const fut = appJs.slice(appJs.indexOf('// ---------- 미국 지수 선물(187차)'), appJs.indexOf('// ---------- 코스피·코스닥 급등락 핵심 이유'));
+  const el = {}, ctx = { state: {}, EST_TIP: '예상', expIdx: () => false, renderMood() {}, renderBriefs() {}, console, M: null };
+  ctx.$ = (s) => (el[s] ??= { textContent: '', innerHTML: '', classList: { add() {} } });
+  ctx.loadData = async () => ctx.M;
+  const g = vm.runInNewContext(`${top}\n${fut}; ({ futView, futTip, loadMarket })`, ctx);
+  const now = Date.now(), at = now - 5 * 60e3, baseAt = now - 9 * 3600e3; // 화면은 지금 시각으로 판단
+  const us = (symbol, name, marketStatus = 'CLOSED') => ({ name, symbol, currency: 'USD', price: 7000, change: 10, changePct: 0.14, marketStatus });
+  const FUT = [{ name: 'S&P 500 선물', symbol: 'ES=F', price: 6834, change: 34, changePct: 0.5, base: 6800, baseAt, at: at - 60e3 },
+    { name: '나스닥100 선물', symbol: 'NQ=F', price: 25125.25, change: -125.5, changePct: -0.5, base: 25250.75, baseAt, at }];
+  const M = ({ st = 'CLOSED', futures = FUT, drop = [] } = {}) => ({ mood: {}, forex: [], futures,
+    indices: [{ name: '코스피', symbol: '^KS11', currency: 'KRW', price: 5000, change: -10, changePct: -0.2, marketStatus: 'OPEN' }, us('^GSPC', 'S&P 500', st), us('^IXIC', '나스닥', st), us('^VIX', 'VIX', st)]
+      .filter((i) => !drop.includes(i.symbol)) });
+  const render = async (o) => { ctx.M = M(o); await g.loadMarket(); return el['#indices'].innerHTML; };
+  const names = (h) => [...h.matchAll(/<span class="nm">([^<]+)/g)].map((x) => x[1]);
+  const html = await render();
+  assert.deepEqual(names(html), ['코스피', 'S&amp;P 500', '나스닥', 'S&amp;P 500 선물', '나스닥100 선물', 'VIX'], '나스닥 다음 두 줄');
+  const hm = new Date(at + 9 * 3600e3).toISOString().slice(11, 16);
+  assert.ok(html.includes(`미국 지수 <small>· 선물은 ${hm} 기준</small>`), '두 선물 중 마지막 체결 시각(한국 시각)');
+  assert.ok(['6,834.00', '25,125.25', '▼ 125.50', '-0.50%', '▲ 34.00', '+0.50%'].every((s) => html.includes(s)), '가격 소수 둘째 자리 · 등락폭·%');
+  assert.match(html, /<div class="idx-row fut" title="CME 지수 선물\(야후 ES=F\) — 지난 미국 정규장 마감\(\d{1,2}\/\d{1,2} \d\d:\d\d\) 때 6,800\.00 대비 · 마지막 체결 \d{1,2}\/\d{1,2} \d\d:\d\d\(한국 시각\)">/, '줄 도움말 — 무엇 대비인지');
+  assert.ok(!(await render({ st: 'OPEN' })).includes('선물'), '미국 정규장 중엔 안 보임');
+  assert.equal(g.futView({ indices: [us('^IXIC', '나스닥', 'OPEN')], futures: FUT }, now), null, '나스닥만 열려 있어도');
+  assert.ok(!(await render({ futures: [] })).includes('<small>'), '선물이 없으면 시각도 없음');
+  assert.deepEqual(names(await render({ drop: ['^IXIC'] })), ['코스피', 'S&amp;P 500', 'S&amp;P 500 선물', '나스닥100 선물', 'VIX'], '나스닥이 없으면 VIX 앞');
+  assert.deepEqual(names(await render({ drop: ['^IXIC', '^VIX'] })), ['코스피', 'S&amp;P 500', 'S&amp;P 500 선물', '나스닥100 선물'], '둘 다 없으면 끝');
+  const old = (ms) => FUT.map((f) => ({ ...f, at: now - ms }));
+  assert.equal(g.futView(M({ futures: old(6 * 3600e3) }), now), null, '마지막 체결이 6시간 지났으면(주말) 안 보임');
+  assert.equal(g.futView(M({ futures: old(6 * 3600e3 - 60e3) }), now)?.fut.length, 2);
+  assert.deepEqual(g.futView(M({ futures: [{ ...FUT[0], price: 0 }, { ...FUT[1], changePct: null }, { ...FUT[1], at: undefined }, FUT[1]] }), now)?.fut.map((f) => f.symbol), ['NQ=F'], '값 빠진 선물은 뺌');
+  assert.ok(g.futTip({ ...FUT[0], base: undefined }).includes('— 지난 미국 정규장 마감 때 대비 ·'), '기준 값을 모르면 말로만');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(css.includes('.idx-gt small { margin-left: 4px; font-weight: 500; }'), '시각은 묶음 이름보다 옅게');
+  assert.ok(help.includes('{lab:"미국 지수 선물"') && help.includes('지난 미국 정규장 마감 때의 선물 값 대비'), '도움말');
+});
+await test('큰 소식 일정 칸(187차, 화면): 발표 36시간 전부터 12시간 뒤까지인 시장 일정(macro.json)을 큰 소식 맨 앞에 — 이름·발표 때(오늘·내일·모레·어제, 한국 시각 · 지나면 발표됨)·기사 링크 · 다른 큰 소식이 없어도 일정만으로 · 화면이 받는 파일', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const links = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const block = appJs.slice(appJs.indexOf('const THEME_STALE_MS'), appJs.indexOf('function renderBoard('));
+  const clock = appJs.slice(appJs.indexOf('function marketClock('), appJs.indexOf('\n', appJs.indexOf('const krHours = ')) + 1);
+  const ctx = { state: { data: { quotes: [{ code: '005930', name: '삼성전자' }] } }, location: { href: 'https://example.com/' }, URL };
+  const g = vm.runInNewContext(`${top}\n${links}\n${clock}\n${block}; ({ themesHtml, macroWhen })`, ctx);
+  const kst = (s) => T(`${s}+09:00`);
+  const fomc = { id: 'FOMC-20261209', w: 'FOMC', t: 'FOMC 금리 결정', m: 'US', kd: '20261210', b: '새벽 4시 FOMC 금리 결정', at: kst('2026-12-10T04:00:00'),
+    heads: [{ t: '美 연준, 오늘 밤 금리 결정…인하 폭 주목', link: 'https://news.example.com/f1', src: '뉴시스', ms: kst('2026-12-09T13:00:00') }, { t: '주소 없는 기사', link: '' }] };
+  const cpi = { id: '미국 CPI-20261210', w: '미국 CPI', t: '소비자물가(CPI) 발표', m: 'US', kd: '20261210', b: '밤 10시 30분 미국 CPI 발표', at: kst('2026-12-10T22:30:00'), heads: [] };
+  const mac = { at: kst('2026-12-09T14:30:00'), items: [cpi, fomc] };
+  const evs = (h) => [...h.matchAll(/th-tone">일정<\/span>([^<]+)<\/div>\s*<div class="th-sum"><b>([^<]+)<\/b> (발표됨?) /g)].map((x) => `${x[1]} | ${x[2]} ${x[3]}`);
+  const h1 = g.themesHtml(null, kst('2026-12-09T15:00:00'), mac);
+  assert.deepEqual(evs(h1), ['미국 FOMC 금리 결정 | 내일(12/10 목) 새벽 4시 발표', '미국 소비자물가(CPI) 발표 | 내일(12/10 목) 밤 10시 30분 발표'], h1.slice(0, 600));
+  assert.ok(h1.includes('<div class="why-head">큰 소식 <span class="muted">시장 일정 · 발표 36시간 전부터 12시간 뒤까지</span></div>'), '다른 큰 소식이 없으면 머리글은 일정');
+  assert.ok(h1.includes('href="https://news.example.com/f1"') && h1.includes('뉴시스') && !h1.includes('주소 없는 기사'), '기사 링크·출처(주소 없는 기사 뺌)');
+  assert.ok(h1.includes('시장 전체에 걸리는 일정(관련 종목 따로 없음)') && !h1.includes('th-codes'), '관련 종목 없음');
+  assert.deepEqual(evs(g.themesHtml(null, kst('2026-12-10T08:00:00'), mac)), ['미국 FOMC 금리 결정 | 오늘(12/10 목) 새벽 4시 발표됨', '미국 소비자물가(CPI) 발표 | 오늘(12/10 목) 밤 10시 30분 발표'], '발표 뒤엔 발표됨');
+  assert.equal(evs(g.themesHtml(null, fomc.at + 12 * 3600e3 - 1, mac)).length, 2, '발표 12시간 뒤까지');
+  assert.deepEqual(evs(g.themesHtml(null, fomc.at + 12 * 3600e3, mac)), ['미국 소비자물가(CPI) 발표 | 오늘(12/10 목) 밤 10시 30분 발표']);
+  assert.deepEqual(evs(g.themesHtml(null, kst('2026-12-11T09:00:00'), mac)), ['미국 소비자물가(CPI) 발표 | 어제(12/10 목) 밤 10시 30분 발표됨']);
+  assert.deepEqual(evs(g.themesHtml(null, fomc.at - 36 * 3600e3, mac)), ['미국 FOMC 금리 결정 | 모레(12/10 목) 새벽 4시 발표'], '발표 36시간 전부터');
+  assert.equal(g.themesHtml(null, fomc.at - 36 * 3600e3 - 1, mac), '', '그 전엔(다른 큰 소식도 없으면) 안 보임');
+  const bok = { id: '금통위-20270114', w: '금통위', t: '기준금리 결정(금통위)', m: 'KR', kd: '20270114', b: '오전 10시쯤 금통위 기준금리 결정', at: kst('2027-01-14T10:00:00'), heads: [] };
+  assert.deepEqual(evs(g.themesHtml(null, kst('2027-01-14T08:00:00'), { items: [bok] })), ['기준금리 결정(금통위) | 오늘(1/14 목) 오전 10시쯤 발표'], '국내 일정은 미국 안 붙임');
+  assert.equal(g.macroWhen({ ...cpi, b: '', kd: undefined }, kst('2026-12-09T15:00:00')), '내일(12/10 목) 22:30', '시각 말이 없으면 HH:MM · 날짜는 발표 시각으로');
+  assert.equal(g.macroWhen(cpi, kst('2026-12-05T10:00:00')), '12/10 목 밤 10시 30분', '사흘 넘게 떨어지면 날짜만');
+  const th = { at: kst('2026-12-09T14:00:00'), items: [{ title: '앤트로픽 상장 추진', summary: '앤트로픽 IPO 기대', codes: ['005930'], refs: [{ t: 'Anthropic IPO', link: 'https://news.example.com/a', src: 'Benzinga', ms: kst('2026-12-09T13:30:00') }] }] };
+  const h2 = g.themesHtml(th, kst('2026-12-09T15:00:00'), mac);
+  assert.ok(h2.includes('장 마감 뒤 · AI가 기사 제목으로 묶음') && h2.indexOf('th-ev') > 0 && h2.indexOf('th-ev') < h2.indexOf('앤트로픽 상장 추진'), '일정 칸이 맨 앞');
+  ctx.state.macro = mac;
+  assert.equal(evs(g.themesHtml(null, kst('2026-12-09T15:00:00'))).length, 2, '받아 둔 macro.json(state.macro)');
+  ctx.state.macro = { at: 0, items: [{ ...fomc, at: kst('2026-11-01T04:00:00') }] };
+  assert.equal(g.themesHtml(null, kst('2026-12-09T15:00:00')), '', '지난 일정만 남은 파일이면 안 보임');
+  assert.ok(util.MANIFEST_FILES.includes('macro.json') && appJs.includes("loadData('macro.json', true)") && appJs.includes('if (mac && Array.isArray(mac.items)) state.macro = mac;'), '화면이 1분마다 받는 파일');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(css.includes('.th-ev .th-sum b { color: var(--text); font-weight: 700; }'), '발표 때 굵게');
+  assert.ok(help.includes('{lab:"큰 소식의 일정 칸"') && help.includes('발표 36시간 전부터 12시간 뒤까지 큰 소식 맨 앞에'), '도움말');
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

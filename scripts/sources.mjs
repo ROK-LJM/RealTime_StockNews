@@ -5,6 +5,7 @@
 import { mapLimit, sigMove, prevWeekday } from './util.mjs';
 import { allowance, pickModel, isKrSession, krHours } from './aibudget.mjs';
 import { MINOR_DISC_RE } from './dart.mjs';
+import { usLastClose } from './calendar.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
@@ -249,16 +250,52 @@ export async function getKrIndices(fallback = true) {
     }
   }));
 }
-export async function getMarket() {
+// ---------- 미국 지수 선물(187차) ----------
+// 12/9 사용자 — 시안 A('미국 지수' 칸에 선물 두 줄)를 고름. 국내 장중(한국 9~15시 = 뉴욕 밤)엔 '미국 지수'가 지난 미국 정규장 종가 그대로라, 그 사이 미국 분위기를
+// 보려면 거의 24시간 거래되는 지수 선물(CME E-mini — 야후 ES=F·NQ=F)이 필요하다. 등락은 지난 미국 정규장 마감(calendar.mjs usLastClose — 16:00 ET, 조기 폐장일
+// 13:00, 휴장일 건너뜀) 때의 선물 값 대비 — '정규장이 끝난 뒤 지금까지'. 야후의 '전일 대비'는 선물 거래일 경계를 개발 중에 확인하지 못해(외부 데이터에 접속하지 않음)
+// 쓰지 않고 15분봉으로 직접 센다. 화면은 미국 정규장 밖에서만 보여 준다(docs/app.js futView)
+export const US_FUTURES = [['ES=F', 'S&P 500 선물'], ['NQ=F', '나스닥100 선물']];
+const FUT_BAR_S = 15 * 60, FUT_NEAR_MS = 30 * 60e3;
+const round2 = (x) => Math.round(x * 100) / 100;
+export function futFromChart(j, closeMs) {
+  const r = j?.chart?.result?.[0], m = r?.meta, ts = r?.timestamp || [], cl = r?.indicators?.quote?.[0]?.close || [];
+  if (!m || !Number.isFinite(closeMs)) return null;
+  // 마감 때 값 — 마감 시각까지 끝난 마지막 15분봉의 종가 · 그 봉이 마감 30분 안에 끝났고 앞 봉과 15분 간격일 때만(일봉 같은 다른 꼴 응답은 버림)
+  let bi = -1;
+  for (let i = ts.length - 1; i >= 0; i--) if (Number.isFinite(ts[i]) && (ts[i] + FUT_BAR_S) * 1000 <= closeMs && Number.isFinite(cl[i])) { bi = i; break; }
+  if (bi < 1 || closeMs - (ts[bi] + FUT_BAR_S) * 1000 > FUT_NEAR_MS || ts[bi] - ts[bi - 1] !== FUT_BAR_S || !(cl[bi] > 0)) return null;
+  const base = cl[bi];
+  // 지금 값 — 야후 마지막 체결가·시각(없으면 마지막 봉) · 마감 뒤 체결이 없으면(받은 값이 마감 전 것) 모름
+  let li = -1;
+  for (let i = ts.length - 1; i >= 0; i--) if (Number.isFinite(ts[i]) && Number.isFinite(cl[i])) { li = i; break; }
+  const price = Number.isFinite(m.regularMarketPrice) ? m.regularMarketPrice : li >= 0 ? cl[li] : NaN;
+  const at = Number.isFinite(m.regularMarketTime) ? m.regularMarketTime * 1000 : li >= 0 ? ts[li] * 1000 : NaN;
+  if (!(price > 0) || !Number.isFinite(at) || at < closeMs) return null;
+  return { price: round2(price), change: round2(price - base), changePct: round2(((price - base) / base) * 100), base: round2(base), baseAt: closeMs, at };
+}
+// 두 선물을 함께 — 받기·읽기에 실패한 것은 뺀다(화면은 남은 것만)
+export async function getFutures(now = Date.now()) {
+  const closeMs = usLastClose(now);
+  const got = await Promise.all(US_FUTURES.map(async ([sym, name]) => {
+    try {
+      const f = futFromChart(await http(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=15m&range=5d&includePrePost=true`, { as: 'json' }), closeMs);
+      return f ? { name, symbol: sym, ...f } : null;
+    } catch { return null; }
+  }));
+  return got.filter(Boolean);
+}
+// now: 회차 시각(선물 등락의 기준 — 지난 미국 정규장 마감, 187차)
+export async function getMarket(now = Date.now()) {
   const cached = getCache('market', 8000);
   if (cached) return cached;
-  // 한국 지수: 네이버 실시간 우선(야후 폴백) / 미국 지수·VIX: 야후
+  // 한국 지수: 네이버 실시간 우선(야후 폴백) / 미국 지수·VIX·지수 선물: 야후
   const usDefs = [['^GSPC', 'S&P 500'], ['^IXIC', '나스닥'], ['^VIX', 'VIX']];
   const krIdx = await getKrIndices();
-  const usIdx = await Promise.all(usDefs.map(async ([sym, name]) => {
+  const [usIdx, futures] = await Promise.all([Promise.all(usDefs.map(async ([sym, name]) => {
     try { const n = normalize(sym, await yahoo(sym), name); return { name, symbol: sym, currency: 'USD', price: n.price, change: n.change, changePct: n.changePct, marketStatus: n.marketStatus }; }
     catch { return null; }
-  }));
+  })), getFutures(now)]);
   const indices = [...krIdx, ...usIdx].filter(Boolean);
   const vix = indices.find((i) => i.symbol === '^VIX');
   const mood = computeMood(indices.filter((i) => i.symbol !== '^VIX'), vix?.price, vix?.changePct);
@@ -277,7 +314,7 @@ export async function getMarket() {
   }));
   const forex = fxSettled.filter(Boolean);
 
-  return setCache('market', { indices, vix: vix || null, mood, forex });
+  return setCache('market', { indices, vix: vix || null, mood, forex, futures });
 }
 
 // 시장 분위기(공포·탐욕) — 개장 직후 집중 갱신(burst.mjs)도 같은 식으로 다시 계산한다

@@ -188,6 +188,7 @@ input::placeholder { color: var(--muted); }
 .indices > .muted { padding: 16px 20px; border-left: 1px solid var(--line); }
 .idx-group { min-width: 0; padding: 16px 20px; border-left: 1px solid var(--line); container-type: inline-size; }
 .idx-gt { margin-bottom: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.idx-gt small { margin-left: 4px; font-weight: 500; } /* 미국 지수 선물 마지막 체결 시각(187차) */
 .idx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: baseline; gap: 10px;
   padding: 8px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .idx-gt + .idx-row { border-top: 0; }
@@ -367,6 +368,7 @@ input::placeholder { color: var(--muted); }
 .th-title { font-size: 14px; font-weight: 700; }
 .th-title .th-tone { display: inline-block; margin: 0 6px 0 0; vertical-align: 1px; } /* 큰 소식 호재·악재(169차) — 카드 뉴스 칸(.tag)을 이름 앞 글줄 안에 */
 .th-sum { margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.th-ev .th-sum b { color: var(--text); font-weight: 700; } /* 시장 일정 발표 때(187차) */
 .th-codes { margin-top: 4px; font-size: 12px; }
 .th-code { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
   text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
