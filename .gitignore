@@ -12,3 +12,8 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# Claude Code 개인 설정·기록은 올리지 않는다 — 함께 쓰는 미리보기 설정(.claude/launch.json)만 올림(191차)
+.claude/*
+!.claude/launch.json
+CLAUDE.local.md

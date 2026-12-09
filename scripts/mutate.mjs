@@ -2,6 +2,10 @@
 //
 // 사용: node scripts/mutate.mjs [이름 정규식]     예) node scripts/mutate.mjs "\[편집\]|\[AI\]"
 //       node scripts/mutate.mjs --check            찾을 글이 파일마다 정확히 한 번씩 있는지만 확인(테스트는 안 돌림)
+//       node scripts/mutate.mjs --list <파일>      고른 변이 목록을 JSON으로 씀(테스트는 안 돌림 · 대상 파일도 안 읽음)
+//       여러 갈래로 함께: node scripts/mutate-par.mjs "<이름 정규식>" [-j 갈래 수] [--since <커밋>] — 갈래마다 임시 작업 폴더(191차)
+// · 환경 변수(mutate-par.mjs가 씀): ONLY_FILE=<이름 목록 파일 — 한 줄에 하나, 이름이 똑같은 것만> · SHARD=k/n(고른 것 중 차례 % n === k만)
+//   · MUT_TIMEOUT=<자체 테스트 한 번 시간 제한 ms, 기본 180000>. 자체 테스트는 SELFTEST_ONLY를 지우고 늘 전체를 돌린다.
 // · 변이마다 원본을 복구한다 — 도는 동안 scripts·docs 파일을 고치지 말 것(복구할 때 덮어쓴다).
 // · 테스트가 '결과:' 줄 없이 끝나면(문법 오류 등) 잡은 것으로 세지 않고 '실행 오류'로 따로 보인다.
 // · 봇·화면 동작과 무관한 개발 도구 — 자동 실행(워크플로) 대상이 아니다.
@@ -3055,13 +3059,32 @@ const MUTANTS = [
   ["[190 도움말] 보유 줄 없음", 'docs/help.html', "{lab:\"보유 줄 (보유 입력)\"", "{lab:\"보유 줄\""],
   ["[190 도움말] 새 표시 설명 없음", 'docs/help.html', "10분 안에 돌아오면 표시는 그대로", "돌아오면 표시는 그대로"],
   ["[190 도움말] 저장 곳 물음 없음", 'docs/help.html', "{q:\"보유 수량·평단은 어디에 저장되나요?\"", "{q:\"보유 수량·평단은?\""],
+  // ---------- 191차 변이 도구 자신(찾을 글은 이 줄에서 끊어 써서 이 파일에 한 번만 나오게) ----------
+  ["[191 변이 도구] 갈래 나눔 없음", 'scripts/mutate.mjs', '.filter((_, i) => i % SN ' + '=== SK)', ''],
+  ["[191 변이 도구] 이름 목록 파일 안 봄", 'scripts/mutate.mjs', ' && (!onlyNames || ' + 'onlyNames.has(name))', ''],
+  ["[191 변이 도구] 목록 파일에 고르기 전 것", 'scripts/mutate.mjs', 'JSON.stringify(' + 'list)', 'JSON.stringify(MUTANTS)'],
+  ["[191 변이 도구] 잘못된 갈래 값 통과", 'scripts/mutate.mjs', ' && SK ' + '< SN))', '))'],
+  ["[191 GIF 도구] 크기 다른 프레임 통과", 'scripts/giftools.mjs', "if (frames.some((f) => f.width !== W || f.height !== H)) throw new Error('프레임 크기가 다름 — canvas로 같은 크기에 붙일 것');", ""],
+  ["[191 GIF 도구] PNG Paeth 필터 안 풂", 'scripts/giftools.mjs', "v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;", "v += a;"],
+  ["[191 GIF 도구] 붙일 자리 가로 어긋남", 'scripts/giftools.mjs', "((dy + y) * dst.width + dx) * 4", "((dy + y) * dst.width) * 4"],
+  ["[191 갱신 조건] 봇 파일도 무시", Y, '      - "scripts/make-icons.mjs"', '      - "scripts/make-icons.mjs"\n      - "scripts/sources.mjs"'],
+  ["[191 갱신 조건] 무시 목록 없음", Y, '    paths-ignore:', '    # paths-ignore:'],
+  ["[191 자체 시험] 일부만 조건 없이 거름", 'scripts/selftest.mjs', '  if (ONLY_T.length && !ONLY_T.some((k) => name.includes(k))) return;', '  if (!ONLY_T.some((k) => name.includes(k))) return;'],
+  ["[191 자체 시험] 전체 실행에서 건너뜀", 'scripts/selftest.mjs', '  if (ONLY_T.length && !ONLY_T.some((k) => name.includes(k))) return;', "  if (name.includes('191차') && !ONLY_T.some((k) => name.includes(k))) return;"],
 ];
 
 const args = process.argv.slice(2);
 const CHECK = args.includes('--check');
-const ONLY = args.find((a) => a !== '--check');
+const LI = args.indexOf('--list'), LIST_OUT = LI >= 0 ? args[LI + 1] || '' : '';
+if (LI >= 0 && !LIST_OUT) { console.log('사용: node scripts/mutate.mjs --list <파일>'); process.exit(2); }
+const ONLY = args.find((a, i) => a !== '--check' && a !== '--list' && !(LI >= 0 && i === LI + 1));
 const pick = ONLY ? new RegExp(ONLY) : null;
-const list = MUTANTS.filter(([name]) => !pick || pick.test(name));
+const onlyNames = process.env.ONLY_FILE ? new Set(fs.readFileSync(process.env.ONLY_FILE, 'utf8').split('\n').map((x) => x.replace(/\r$/, '')).filter(Boolean)) : null;
+const [SK, SN] = (process.env.SHARD || '0/1').split('/').map(Number);
+if (!(Number.isInteger(SK) && Number.isInteger(SN) && SN >= 1 && SK >= 0 && SK < SN)) { console.log(`SHARD 값이 잘못됨: ${process.env.SHARD} (k/n — 0 ≤ k < n)`); process.exit(2); }
+const TIMEOUT = Number(process.env.MUT_TIMEOUT) > 0 ? Number(process.env.MUT_TIMEOUT) : 180000;
+const list = MUTANTS.filter(([name]) => (!pick || pick.test(name)) && (!onlyNames || onlyNames.has(name))).filter((_, i) => i % SN === SK);
+if (LIST_OUT) { fs.writeFileSync(LIST_OUT, JSON.stringify(list)); process.exit(0); }
 
 const cache = new Map();
 const original = (rel) => { if (!cache.has(rel)) cache.set(rel, fs.readFileSync(path.join(PAGES, rel), 'utf8')); return cache.get(rel); };
@@ -3084,7 +3107,7 @@ for (const [name, rel, find, repl] of list) {
   let out = '', code = 0;
   try {
     fs.writeFileSync(file, src.replace(find, () => repl));
-    try { out = execFileSync(process.execPath, ['scripts/selftest.mjs'], { cwd: PAGES, encoding: 'utf8', timeout: 180000, stdio: ['ignore', 'pipe', 'pipe'] }); }
+    try { out = execFileSync(process.execPath, ['scripts/selftest.mjs'], { cwd: PAGES, encoding: 'utf8', timeout: TIMEOUT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SELFTEST_ONLY: '' } }); }
     catch (e) { code = e.status ?? 1; out = `${e.stdout || ''}${e.stderr || ''}`; }
   } finally { fs.writeFileSync(file, src); }
   const ran = /결과: \d+개 중/.test(out);

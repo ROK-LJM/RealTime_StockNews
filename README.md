@@ -18,10 +18,9 @@
 ### 1) GitHub에 빈 저장소 만들기
 github.com → New repository → 이름 입력(예: `my-market`) → **Public** 선택 → Create.
 
-### 2) 이 `pages` 폴더를 그 저장소에 올리기
-터미널에서 (USERNAME/REPO는 본인 것으로):
+### 2) 이 폴더를 그 저장소에 올리기
+터미널에서 이 폴더로 이동한 뒤 (USERNAME/REPO는 본인 것으로):
 ```bash
-cd "D:\claudeCode_dev\개인프로젝트\01_실시간주식시장파악\pages"
 git init
 git add .
 git commit -m "init: 실시간 주식 대시보드"
@@ -49,6 +48,7 @@ git push -u origin main
 저장소 → **Settings → Secrets and variables → Actions → New repository secret**
 - `GEMINI_API_KEY` — Google AI Studio 무료 키 → 지수 AI 핵심·종목 AI 종합분석
 - `DART_API_KEY` — opendart.fss.or.kr 무료 인증키 → 국내 종목 카드의 최근 공시(AI 분석·지난 급등락 이유에도 반영)
+- `TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID` — 텔레그램 알림(아침 조건·지수 급변·장 마감 뒤 새 소식·장중 내 종목 급변 — 기준은 `config/alerts.json`) · Actions 탭의 "텔레그램 연결 확인"으로 시험
 
 키가 없으면 그 기능만 꺼지고 나머지는 그대로 동작합니다.
 
@@ -75,32 +75,44 @@ git push -u origin main
 
 ---
 
-## 로컬에서 미리보기 (선택)
+## 개발 · 미리보기 (어느 PC에서든)
+Git·Node.js 24만 있으면 됩니다(설치할 패키지·로컬에 둘 키 없음 — 키는 깃허브 Secret에만).
 ```bash
-cd pages
-node scripts/selftest.mjs   # 오프라인 자체 테스트 (외부 접속 없음)
-node scripts/mutate.mjs     # 변이 검사(개발용 — 일부러 망가뜨려 테스트가 잡는지, 수십 분 · 도는 동안 코드 수정 금지 · --check는 대상만 점검)
-node scripts/fetch.mjs      # 데이터 JSON 생성 (외부 데이터 소스에 접속함)
-node scripts/serve.mjs      # http://localhost:5175 에서 확인
+git clone https://github.com/ROK-LJM/RealTime_StockNews.git
+cd RealTime_StockNews
+node scripts/selftest.mjs                      # 오프라인 자체 테스트(외부 접속 없음, 1~2분)
+node scripts/mutate-par.mjs "^\[190 " --dry    # 변이 검사 목록 보기(--dry를 빼면 갈래마다 임시 작업 폴더에서 함께 돌림)
+node scripts/serve.mjs                         # http://localhost:5175 — 저장소의 데이터로 화면 확인
 ```
+- Claude Code로 개선을 맡길 때는 이 폴더에서 열면 [`CLAUDE.md`](CLAUDE.md)(작업 원칙·시험·배포 절차)를 먼저 읽고, 자세한 기준은 [`devdocs/작업지침서.md`](devdocs/작업지침서.md)를 봅니다.
+- 봇이 5분마다 데이터를 커밋하므로 작업 전 `git pull --rebase`, 올릴 때도 `git pull --rebase` 뒤 `git push`.
+- `node scripts/fetch.mjs`는 외부 데이터 소스에 실제로 접속하므로 개발 중에는 돌리지 않습니다(자체 테스트가 가짜 응답으로 대신함).
+- 공개 저장소라 커밋 작성자 메일이 그대로 보입니다 — `git config user.email`은 깃허브 noreply 주소(Settings → Emails)로.
 
 ---
 
 ## 한계
-- 깃허브 예약작업 특성상 **갱신은 약 5분 주기**(실시간 10~30초 아님 — 국내 장이 열리는 09:00~09:10만 1분마다). "왜 급등/급락했는지" 파악엔 충분합니다.
+- 깃허브 예약작업 특성상 **갱신은 약 5분 주기**(실시간 10~30초 아님 — 평일 08:00~10:00만 국내 시세·지수를 1분마다). "왜 급등/급락했는지" 파악엔 충분합니다.
 - 야후·구글뉴스는 비공식 공개 데이터입니다(개인용).
 - 저장소가 60일간 활동이 없으면 예약작업이 자동 비활성화됩니다(봇이 매 5분 커밋하므로 보통 유지됨).
 - Gemini 무료 한도는 모델당 하루 수십 회뿐이라 무료 Flash-Lite 모델 3개(2.5·3.5·3.1)를 함께 쓰고 국내 장 시간에 우선 배분합니다(매일 16:00 KST, 겨울 17:00 초기화). 한도를 다 쓰면 그날 AI만 쉬고 요금은 없습니다(결제 계정 미연결). 사용량·상태는 화면 하단 'AI 상태'에서 확인.
-- 공개 저장소·공개 사이트라 주소를 아는 사람은 볼 수 있습니다(검색 결과에는 나오지 않게 `noindex` 표시). 그래서 종목 이름만 두고 수량·금액·계좌는 넣지 않습니다.
+- 공개 저장소·공개 사이트라 주소를 아는 사람은 볼 수 있습니다(검색 결과에는 나오지 않게 `noindex` 표시). 그래서 저장소에는 종목 이름만 두고 수량·금액·계좌는 넣지 않습니다 — 화면의 **보유 입력**(수량·평단)과 **내 매매 돌아보기**(거래 내역 파일)는 그 브라우저 안에서만 쓰이고 어디로도 보내지 않습니다.
 - 매매·주문 기능 없음(모니터링 전용).
 
 ## 구조
 ```
-pages/
-  .github/workflows/update.yml   5분마다 데이터 갱신 + 커밋(평일 09:00~09:10은 1분마다 국내 시세·지수)
+RealTime_StockNews/
+  CLAUDE.md                      Claude Code 작업 안내(원칙·시험·배포 — 어느 PC에서든 이것부터)
+  devdocs/작업지침서.md · 작업이력.md   개발 기준 문서 · 지난 회차별 기록(사이트에는 안 나감)
+  .claude/launch.json            로컬 미리보기 설정(5175 · 편집 시험 5176)
+  .gitattributes                 저장소는 LF로
+  .github/workflows/update.yml   5분마다 데이터 갱신 + 커밋(평일 08:00~10:00은 1분마다 국내 시세·지수 · 문서·개발 도구만 바뀐 푸시는 안 돎)
   .github/workflows/watchlist.yml  '종목 편집' 이슈 → watchlist.json 반영 → 시세 갱신 실행
   .github/workflows/stocklist.yml  매일 검색용 전체 종목 목록 갱신
+  .github/workflows/alert-test.yml 텔레그램 연결 확인(누를 때만)
   config/watchlist.json          추적 종목 목록(최대 60개 · "ai": false = AI 종합분석 끔)
+  config/alerts.json             텔레그램 알림 기준
+  state/*.json                   봇의 알림 기록(보낸 것·기다리는 것)
   scripts/
     fetch.mjs                    시세·뉴스 → docs/data/*.json 생성(급등락 기록·파일 지문 포함)
     sources.mjs                  시세·뉴스·수급 수집, 태깅, 분위기 산출, AI(Gemini)
@@ -109,10 +121,13 @@ pages/
     aibudget.mjs                 AI 무료 한도 하루 배분(장 시간 가중치·모델 배분)
     stocklist.mjs                검색용 국내·미국 전체 종목 목록 생성
     watchlist-apply.mjs          '종목 편집' 요청 검증·반영
-    burst.mjs                    개장 직후 집중 갱신 — 국내 09:00~09:10 1분마다 시세·코스피·코스닥만(update.yml 마지막 단계)
+    burst.mjs                    아침 집중 갱신 — 평일 08:00~10:00 1분마다 국내 시세·코스피·코스닥만(update.yml 마지막 단계)
+    alerts.mjs                   텔레그램 알림(아침 조건·지수 급변·새 소식·장중 급변)
+    pages-wait.mjs               푸시 전 앞 커밋의 Pages 배포가 끝났는지 확인
     util.mjs                     설정 검증·원자적 쓰기·파일 지문 등 공통 유틸
     selftest.mjs                 오프라인 자체 테스트(가짜 네트워크)
-    mutate.mjs                   변이 검사(개발용 — 핵심 줄을 일부러 망가뜨려 자체 테스트가 잡는지)
+    mutate.mjs · mutate-par.mjs  변이 검사(개발용 — 핵심 줄을 일부러 망가뜨려 자체 테스트가 잡는지 · 여러 갈래로 함께)
+    giftools.mjs                 화면 시안 GIF·확인 사진(개발용 — 헤드리스 Edge/Chrome)
     serve.mjs                    로컬 미리보기용(배포 미사용, --mock-github로 편집 저장 시험)
     make-icons.mjs               홈 화면 아이콘 PNG 생성(로고 모양을 직접 그림)
   docs/                          ← GitHub Pages가 서빙하는 폴더
@@ -121,6 +136,7 @@ pages/
     editor.js                    종목 편집(검색·추가·삭제·저장)
     help.html                    사용설명서
     calendar.html / calendar.js / calendar.css   공시 일정 달력(상단바 '일정')
+    review.html / review.js / review.css         내 매매 돌아보기(거래 내역 파일을 브라우저 안에서만 읽음)
     favicon.svg · icon-*.png · manifest.webmanifest   로고·홈 화면 아이콘·앱 설명
     data/*.json                  봇이 생성 (시세·뉴스·분위기·급등락 기록·종목 목록·공시 일정, manifest.json = 파일별 지문)
 ```

@@ -1,15 +1,18 @@
 // pages/scripts/selftest.mjs — 오프라인 자체 테스트 (외부 접속 없음)
-// 실행: node scripts/selftest.mjs   (pages 폴더에서)
+// 실행: node scripts/selftest.mjs   (저장소 폴더에서)
+//       개발 중 일부만: SELFTEST_ONLY='190차|뉴스 시각' node scripts/selftest.mjs — 이름에 그 낱말이 든 시험만(앞 시험에 기대는 시험은 일부만 돌리면 실패할 수 있음 · 배포 전엔 늘 전체)
 //
 // · 네트워크는 가짜 fetch로 대체한다. 등록되지 않은 주소로 나가려 하면 차단하고 테스트를 실패시킨다.
 // · 데이터는 OS 임시 폴더에만 쓰고 지운다 — 실제 docs/data, 외부 API, 저장소를 건드리지 않는다.
 // · API 키 자리에는 가짜 값만 넣는다(가짜 fetch만 받으므로 어디에도 전송되지 않음).
 // · AI 예산은 시각에 따라 달라지므로 파이프라인은 고정 시각(now)으로 돌린다.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 // ---------- 가짜 네트워크 ----------
@@ -263,7 +266,11 @@ async function pipeline(root, routeOpts, now = NOW_KR, { refreshAll = true, cale
 
 // ---------- 테스트 러너 ----------
 const results = [];
+const ONLY_T = (process.env.SELFTEST_ONLY || '').split('|').map((s) => s.trim()).filter(Boolean); // 일부만(맨 위 설명) — 변이 검사는 이 값을 지우고 돌림
+let registered = 0; // 부른 시험 수 — 전체 실행인데 건너뛴 시험이 있으면 실패(끝)
 async function test(name, fn) {
+  registered++;
+  if (ONLY_T.length && !ONLY_T.some((k) => name.includes(k))) return;
   try { await fn(); results.push({ ok: true, name }); }
   catch (e) { results.push({ ok: false, name, err: e }); }
 }
@@ -9944,9 +9951,95 @@ globalThis.F = { holdNum, holdParse, holdMoney, holdUnit, holdQty, holdRow, hold
     && help.includes('{lab:"내 보유 합계"') && help.includes('{q:"보유 수량·평단은 어디에 저장되나요?"'), '도움말');
 });
 
+await test('변이 도구(191차): --list는 고른 목록만 · ONLY_FILE은 이름이 똑같은 것만(목록 순서) · SHARD=k/n은 겹치거나 빠지지 않게 나눔 · 잘못된 SHARD는 멈춤', async () => {
+  // mutate-par.mjs가 이 길로 변이를 나눠 갈래마다 돌린다 — --list는 대상 파일을 읽지 않아, 변이 검사 중(다른 파일이 망가진 때)에도 결과가 같다
+  const root = workspace(), cwd = fileURLToPath(new URL('..', import.meta.url));
+  const run = (args, env = {}) => execFileSync(process.execPath, ['scripts/mutate.mjs', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SHARD: '', ONLY_FILE: '', ...env } });
+  let n = 0;
+  const listOf = (env = {}, pre = []) => { const f = path.join(root, `list${n++}.json`); run([...pre, '--list', f], env); return JSON.parse(fs.readFileSync(f, 'utf8')); };
+  const names = (l) => l.map(([nm]) => nm);
+  const all = listOf();
+  assert.ok(all.length > 2000 && all.every((m) => Array.isArray(m) && m.length === 4 && m.every((x) => typeof x === 'string')), '전체 목록 꼴 [이름, 파일, 찾을 글, 바꿀 글]');
+  assert.equal(new Set(names(all)).size, all.length, '이름이 겹치지 않음(이름으로 고름)');
+  const pickN = [all[all.length - 2][0], all[3][0], all[200][0], all[10][0], all[all.length - 1][0]];
+  const nf = path.join(root, 'names.txt');
+  fs.writeFileSync(nf, pickN.join('\r\n') + '\r\n');
+  const only = listOf({ ONLY_FILE: nf });
+  assert.deepEqual(names(only), names(all).filter((nm) => pickN.includes(nm)), 'ONLY_FILE — 그 이름만, 목록 순서대로(CRLF 줄도)');
+  const s0 = listOf({ ONLY_FILE: nf, SHARD: '0/2' }), s1 = listOf({ ONLY_FILE: nf, SHARD: '1/2' });
+  assert.deepEqual([s0.length, s1.length], [3, 2], '두 갈래로');
+  assert.deepEqual([...names(s0), ...names(s1)].sort(), names(only).sort(), '겹치지도 빠지지도 않음');
+  const re = listOf({}, ['^\\[190 ']);
+  assert.ok(re.length >= 100 && re.every(([nm]) => nm.startsWith('[190 ')), '이름 정규식');
+  const bad = path.join(root, 'bad.json');
+  assert.throws(() => run(['--list', bad], { SHARD: '2/2' }), '잘못된 SHARD는 멈춤');
+  assert.ok(!fs.existsSync(bad), '목록도 안 씀');
+});
+
+await test('시안 GIF 도구(191차): PNG 해독(필터 Sub·Up·Paeth, RGB·RGBA) · 그림 붙이기 자리 · GIF 꼴(머리·크기·프레임 수·끝) · 크기 다른 프레임은 멈춤', async () => {
+  const g = await import(new URL('./giftools.mjs', import.meta.url));
+  // 작은 PNG를 직접 만듦 — 줄마다 다른 필터(브라우저 스크린샷은 줄마다 필터가 바뀜) · CRC는 해독에서 안 봄
+  const png = (w, h, bpp, px, filters) => {
+    const paeth = (a, b, c) => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; };
+    const raw = Buffer.alloc(h * (w * bpp + 1)), stride = w * bpp;
+    for (let y = 0; y < h; y++) {
+      const f = filters[y]; raw[y * (stride + 1)] = f;
+      for (let x = 0; x < stride; x++) {
+        const v = px[y * stride + x], a = x >= bpp ? px[y * stride + x - bpp] : 0, b = y ? px[(y - 1) * stride + x] : 0, c = y && x >= bpp ? px[(y - 1) * stride + x - bpp] : 0;
+        raw[y * (stride + 1) + 1 + x] = (v - (f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : f === 4 ? paeth(a, b, c) : 0)) & 255;
+      }
+    }
+    const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); return Buffer.concat([len, Buffer.from(type, 'ascii'), data, Buffer.alloc(4)]); };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = bpp === 4 ? 6 : 2;
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  };
+  const px = [200, 10, 30, 255, 15, 250, 40, 255, 90, 90, 240, 255, 30, 60, 90, 255, 120, 33, 7, 200, 250, 251, 252, 128, 5, 6, 7, 255, 99, 140, 180, 255, 77, 66, 55, 0];
+  const img = g.decodePng(png(3, 3, 4, px, [1, 4, 2]));
+  assert.deepEqual([img.width, img.height, [...img.rgba]], [3, 3, px], 'RGBA — Sub·Paeth·Up 줄');
+  const rgb = [10, 200, 30, 40, 50, 60, 255, 0, 128, 1, 2, 3];
+  assert.deepEqual([...g.decodePng(png(2, 2, 3, rgb, [3, 4])).rgba], [10, 200, 30, 255, 40, 50, 60, 255, 255, 0, 128, 255, 1, 2, 3, 255], 'RGB — Average·Paeth 줄, 불투명');
+  const c = g.canvas(6, 5, [1, 2, 3]);
+  g.blit(c, img, 2, 1);
+  const at = (x, y) => [...c.rgba.subarray((y * 6 + x) * 4, (y * 6 + x) * 4 + 4)];
+  assert.deepEqual([at(0, 0), at(2, 1), at(4, 3), at(5, 4)], [[1, 2, 3, 255], [200, 10, 30, 255], [77, 66, 55, 0], [1, 2, 3, 255]], '붙인 자리');
+  const gif = g.encodeGif([c, c, c], { delayCs: 120 });
+  assert.deepEqual([gif.toString('ascii', 0, 6), gif.readUInt16LE(6), gif.readUInt16LE(8), gif[gif.length - 1]], ['GIF89a', 6, 5, 0x3b], '머리·크기·끝');
+  let p = 13 + 256 * 3, frames = 0, delays = [];
+  while (p < gif.length && gif[p] !== 0x3b) {
+    if (gif[p] === 0x21) { if (gif[p + 1] === 0xf9) delays.push(gif.readUInt16LE(p + 4)); p += 2; while (gif[p]) p += gif[p] + 1; p++; }
+    else if (gif[p] === 0x2c) { frames++; p += 11; while (gif[p]) p += gif[p] + 1; p++; }
+    else throw new Error(`알 수 없는 블록 ${gif[p]} @${p}`);
+  }
+  assert.deepEqual([frames, delays], [3, [120, 120, 120]], '프레임 수·간격');
+  assert.throws(() => g.encodeGif([c, g.canvas(5, 5)]), /프레임 크기가 다름/, '크기 다른 프레임');
+});
+
+await test('갱신 워크플로 푸시 조건(191차): 문서·개발 도구만 바뀐 푸시는 봇을 안 돌림 · 봇이 쓰는 파일(워크플로가 부르는 스크립트와 그 import)·설정·워크플로·사이트는 무시 목록에 없음', async () => {
+  const yml = fs.readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const m = yml.match(/\n {2}push:\n {4}branches: \[ main \]\n(?: {4}#[^\n]*\n)* {4}paths-ignore:\n((?: {6}- "[^"]+"\n)+)/);
+  assert.ok(m, 'push에 paths-ignore');
+  const ign = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  for (const p of ['devdocs/**', 'CLAUDE.md', 'README.md', '.claude/**', 'scripts/selftest.mjs', 'scripts/mutate.mjs']) assert.ok(ign.includes(p), `무시: ${p}`);
+  const used = new Set(), q = [...new Set([...yml.matchAll(/node (scripts\/[\w.-]+\.mjs)/g)].map((x) => x[1]))];
+  while (q.length) {
+    const f = q.shift();
+    if (used.has(f)) continue;
+    used.add(f);
+    const src = fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    for (const im of src.matchAll(/from '\.\/([\w.-]+\.mjs)'|import\(['"`]\.\/([\w.-]+\.mjs)/g)) q.push('scripts/' + (im[1] || im[2]));
+  }
+  assert.ok(['scripts/fetch.mjs', 'scripts/sources.mjs', 'scripts/alerts.mjs', 'scripts/burst.mjs', 'scripts/dart.mjs', 'scripts/util.mjs'].every((f) => used.has(f)), '봇 파일을 따라 찾음');
+  const hit = (p, f) => (p.endsWith('/**') ? f.startsWith(p.slice(0, -2)) : p === f);
+  for (const f of used) assert.ok(!ign.some((p) => hit(p, f)), `봇이 쓰는 ${f}는 무시하면 안 됨`);
+  assert.ok(!ign.some((p) => /^(config|\.github|docs|state)\b/.test(p)), '설정·워크플로·사이트·봇 기록은 무시 안 함');
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n결과: ${results.length}개 중 ${results.length - failed}개 통과${failed ? ` · ${failed}개 실패` : ''}`);
-process.exitCode = failed ? 1 : 0;
+if (ONLY_T.length) console.log(results.length ? `(SELFTEST_ONLY='${ONLY_T.join('|')}' — 일부만 돌림 · 배포 전엔 전체를 돌릴 것)` : `SELFTEST_ONLY='${ONLY_T.join('|')}'에 맞는 시험이 없음`);
+const skipped = ONLY_T.length ? 0 : registered - results.length;
+if (skipped) console.log(`전체 실행인데 시험 ${skipped}개가 돌지 않음`);
+process.exitCode = failed || !results.length || skipped ? 1 : 0;

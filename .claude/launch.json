@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "market-dashboard-pages",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/serve.mjs"],
+      "port": 5175
+    },
+    {
+      "name": "market-dashboard-pages-mock",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/serve.mjs", "--mock-github", "--port=5176"],
+      "port": 5176
+    }
+  ]
+}

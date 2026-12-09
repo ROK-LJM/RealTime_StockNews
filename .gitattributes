@@ -1,0 +1,6 @@
+# 저장소에는 텍스트를 LF로 둔다(다른 PC·편집기에서 CRLF가 섞여 들어오지 않게 — 191차).
+# 작업 폴더의 줄 끝은 그 PC의 Git 설정을 따른다(Windows용 Git 기본은 CRLF, macOS·Linux는 LF).
+* text=auto
+*.png binary
+*.gif binary
+*.ico binary

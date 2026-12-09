@@ -8,6 +8,20 @@ on:
   workflow_dispatch: {}
   push:
     branches: [ main ]
+    # 문서·개발 도구만 바뀐 푸시는 돌리지 않는다(봇이 쓰는 코드가 같으면 데이터도 같음 · 하나라도 다른 파일이 바뀌면 돎 — 191차)
+    paths-ignore:
+      - "devdocs/**"
+      - "CLAUDE.md"
+      - "README.md"
+      - ".claude/**"
+      - ".gitattributes"
+      - ".gitignore"
+      - "scripts/selftest.mjs"
+      - "scripts/mutate.mjs"
+      - "scripts/mutate-par.mjs"
+      - "scripts/giftools.mjs"
+      - "scripts/serve.mjs"
+      - "scripts/make-icons.mjs"
 
 # 데이터 JSON을 저장소에 커밋해야 하므로 쓰기 권한 필요
 permissions:
