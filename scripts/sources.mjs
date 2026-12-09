@@ -464,7 +464,8 @@ export function sameStory(a, b, keys = []) {
 const SECTION_TAIL_RE = /\s:\s[가-힣·]{2,8}$/;
 // recentDays>0 이면 최근 N일 뉴스만(구글 when: 연산자 + pubDate 필터), 최신순 정렬.
 // 같은 기사·같은 소식은 최신 하나만(keys: 종목 이름·별칭 — 빼고 비교), 시세 안내 기사는 뒤로 — 8건 안에 서로 다른 실제 뉴스가 먼저(카드·AI 입력 모두)
-// keep(title): 남길 기사 판정(종목 뉴스의 관련도 필터). 주면 후보를 넉넉히(40건) 읽고 걸러 8건까지.
+// keep(title): 남길 기사 판정(종목 뉴스의 관련도 필터). 주면 검색 결과를 모두(최대 100건) 읽고 걸러 8건까지 — 182차: 앞 40건만 읽을 땐 기사가 많은 종목일수록
+// 새 기사가 늦게 들어왔다(12/8 새 기사 10건 넘는 15종목은 발행부터 처음 들어오기까지 중앙 33분·60분 넘게 늦은 것 36% — 4건 이하 23종목은 중앙 20분·24%).
 // 도박·카지노 광고 같은 스팸 제목은 어느 검색이든 뺀다.
 // more: 3건이 안 되면 넓혀서 한 번 더 찾을 검색어(37차 — 합쳐서 고른다. 두 번째가 실패해도 첫 결과는 지킨다)
 async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], more = null) {
@@ -473,7 +474,7 @@ async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], mor
   const q = recentDays > 0 ? `${one} when:${recentDays}d` : one;
   const xml = await http(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}&gl=${gl}&ceid=${ceid}`, { as: 'text' });
   const items = [];
-  for (const b of xml.split('<item>').slice(1, keep ? 41 : 13)) {
+  for (const b of xml.split('<item>').slice(1, keep ? 101 : 13)) {
     const pick = (tag) => { const m = b.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`)); return m ? decodeEntities(m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim()) : ''; };
     let title = pick('title');
     let source = pick('source');
@@ -493,9 +494,15 @@ async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], mor
     out = out.filter((it) => it.pubMs == null || it.pubMs >= cutoff);
   }
   out.sort((a, b) => (b.pubMs || 0) - (a.pubMs || 0));
-  out = out.filter((it, i) => !out.slice(0, i).some((p) => sameStory(p.title, it.title, keys)));
-  out = [...out.filter((it) => !priceOnly(it.title)), ...out.filter((it) => priceOnly(it.title))];
-  return out.slice(0, 8);
+  // 같은 소식은 최신 하나만(앞선 모든 기사와 비교) · 시세 안내는 뒤로 · 8건 — 시세 안내가 아닌 기사 8건이 차면 더 비교하지 않는다(182차 — 100건을 서로 다 비교하면
+  // 54종목에 26만 번, 로컬에서 79초(변이 시험과 함께 돌 때) · 남는 8건은 다 비교한 것과 같다)
+  const uniq = [], price = [];
+  for (let i = 0; i < out.length && uniq.length < 8; i++) {
+    const it = out[i];
+    if (out.slice(0, i).some((p) => sameStory(p.title, it.title, keys))) continue;
+    (priceOnly(it.title) ? price : uniq).push(it);
+  }
+  return [...uniq, ...price].slice(0, 8);
   };
   const first = await read(query);
   let out = pipe(first);

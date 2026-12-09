@@ -19,7 +19,7 @@ import {
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
   aiNoCauseOf, noCauseLine, PROMO_RE,
 } from './sources.mjs';
-import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours } from './aibudget.mjs';
+import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours, fastNews } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
 import { dartEnabled, resetDart, dartHalted, ensureCorpTable, getDisclosures, MINOR_DISC_RE, VAGUE_DISC_RE, discDir, discSeen } from './dart.mjs';
 import { calendarDue, buildCalendar, macroEvents } from './calendar.mjs';
@@ -35,7 +35,9 @@ const NEWS_REDO_MS = 60 * 60 * 1000;
 // 자주 안 바뀌는 데이터는 매 회차(5분) 받지 않는다 — 비공식 API 과호출(차단 위험)·뉴스 변동에 따른 AI 재분석·커밋을 줄인다.
 // 시각 기준(정시부터 N분마다 첫 5분 안에 도는 회차)이라 '언제 받았는지'를 파일에 따로 적지 않아도 된다(불필요한 커밋 방지).
 // 그 사이 회차와 실패한 종목은 직전 값을 그대로 쓴다. 새로 추가된 종목은 바로 받는다.
+// 뉴스·공시는 그 종목 시장이 움직이는 시간대엔 회차마다(5분 — 182차, FAST_KINDS · aibudget.mjs fastNews)
 const REFRESH_MIN = { history: 30, investors: 30, news: 15, disclosures: 15 };
+const FAST_KINDS = new Set(['news', 'disclosures']);
 
 // 급등락 기록(moves.json) — AI 분석 기준(±2%)과 같은 날만, 120일·종목당 20건까지. 날짜는 그 시장 현지 날짜(YYYYMMDD)
 const MOVE_KEEP_DAYS = 120, MOVE_KEEP_N = 20, MOVE_REASON_MAX = 140;
@@ -84,7 +86,8 @@ async function marketMeasures(prev, quotes, indices, now) {
 // refreshAll: 과거 시세·수급·뉴스를 간격과 상관없이 모두 새로 받는다(자체 테스트용, 아래 REFRESH_MIN 참고).
 // calendar: 공시 일정 달력 단계(3시간마다) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다
 // macro: 시장 일정 소식 단계(180차) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다(다른 테스트의 뉴스 요청 수가 흔들리지 않게)
-export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data'), now = Date.now(), refreshAll = false, calendar = true, themes = true, extWhy = true, macro = true } = {}) {
+// fast: 뉴스·공시를 그 시장이 움직이는 시간대엔 회차마다(182차) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다(넣어 둔 뉴스로 보는 테스트가 흔들리지 않게)
+export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data'), now = Date.now(), refreshAll = false, calendar = true, themes = true, extWhy = true, macro = true, fast = true } = {}) {
   resetState(); // 회차마다 캐시·AI 상태를 새로 시작
   fs.mkdirSync(dataDir, { recursive: true });
   const written = [];
@@ -289,14 +292,16 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
 
   // 3~5) 과거 시세·수급·뉴스 — 정해진 간격(REFRESH_MIN)에만 새로 받고, 그 사이엔 직전 값 재사용.
   //      받기에 실패한 종목도 직전 값을 지킨다(예전엔 그 종목이 파일에서 빠져 차트·수급이 사라졌다).
+  //      182차(12/9 사용자 '주식은 정보를 누가 더 빨리 얻느냐') — 뉴스·공시는 그 종목 시장이 움직이는 시간대(국내 평일 07~20시 · 미국 평일 04~20시 뉴욕)엔 회차마다.
+  //      12/8 내 종목 새 기사가 발행 시각부터 news.json에 처음 들어오기까지 국내 중앙 20.5분(274건) · 미국 49분(244건) — 15분 간격이 평균 7.5분쯤(어림)을 더했다
   const minute = new Date(now).getUTCMinutes(); // 한국시간과 분은 같다(정시 단위 시차)
-  const due = (kind) => refreshAll || minute % REFRESH_MIN[kind] < 5;
+  const due = (kind, it = null) => refreshAll || minute % REFRESH_MIN[kind] < 5 || (fast && FAST_KINDS.has(kind) && !!it && fastNews(it.market, now));
   async function collect(kind, label, prevFile, isValid, fetchOne, out) {
     const prev = readJson(prevFile) || {};
     let fresh = 0, kept = 0;
     for (const it of items) {
       const old = isValid(prev[it.code]) ? prev[it.code] : null;
-      if (old && !due(kind)) { out[it.code] = old; kept++; continue; }
+      if (old && !due(kind, it)) { out[it.code] = old; kept++; continue; }
       try {
         const v = await fetchOne(it);
         if (v && (v.ok !== false || !old)) { out[it.code] = v; fresh++; }
@@ -306,7 +311,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
         if (old) { out[it.code] = old; kept++; }
       }
     }
-    console.log(`  · ${label}: 새로 ${fresh}건 · 직전 값 ${kept}건${due(kind) ? '' : ` (다음 갱신: 매 ${REFRESH_MIN[kind]}분)`}`);
+    const slow = items.filter((it) => !due(kind, it)).length;
+    console.log(`  · ${label}: 새로 ${fresh}건 · 직전 값 ${kept}건${slow ? ` (${slow < items.length ? `${slow}종목 ` : ''}다음 갱신: 매 ${REFRESH_MIN[kind]}분)` : ''}`);
   }
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 

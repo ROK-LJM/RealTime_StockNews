@@ -253,9 +253,9 @@ async function quiet(fn) {
   try { return { value: await fn(), lines }; } finally { Object.assign(console, orig); }
 }
 // 기본은 과거 시세·수급·뉴스를 매번 새로 받는다(refreshAll) — 간격 재사용 자체는 전용 테스트에서 검증
-async function pipeline(root, routeOpts, now = NOW_KR, { refreshAll = true, calendar = false, themes = false, extWhy = false, macro = false } = {}) {
+async function pipeline(root, routeOpts, now = NOW_KR, { refreshAll = true, calendar = false, themes = false, extWhy = false, macro = false, fast = false } = {}) {
   NET.routes = routes(routeOpts); NET.calls = []; NET.bodies = []; NET.blocked = [];
-  return quiet(() => run({ root, now, refreshAll, calendar, themes, extWhy, macro }));
+  return quiet(() => run({ root, now, refreshAll, calendar, themes, extWhy, macro, fast }));
 }
 
 // ---------- 테스트 러너 ----------
@@ -714,23 +714,24 @@ const callsTo = (re) => NET.calls.filter((u) => re.test(decodeURIComponent(u))).
 const HIST_RE = /query1\.finance\.yahoo\.com\/v8\/finance\/chart\/.*range=6mo/;
 const STOCK_NEWS_RE = /news\.google\.com\/rss\/search\?q=.*(주가|stock)/;
 const STOCK_TREND_RE = /m\.stock\.naver\.com\/api\/stock\/\d{6}\/trend/;
-await test('외부 호출 줄이기: 과거시세·수급 30분, 뉴스 15분마다만 새로 받고 그 사이엔 직전 값 · 새 종목은 바로', async () => {
+await test('외부 호출 줄이기: 과거시세·수급 30분, 뉴스 15분마다(그 종목 시장이 움직이는 시간대엔 회차마다 — 182차)만 새로 받고 그 사이엔 직전 값 · 새 종목은 바로', async () => {
   const root = workspace();
-  const opt = { refreshAll: false };
+  const opt = { refreshAll: false, fast: true };
   await pipeline(root, { newsTag: 'a' }, NOW_KR, opt);                       // 12:00 — 모두 갱신 시각
   assert.deepEqual([callsTo(HIST_RE), callsTo(STOCK_NEWS_RE), callsTo(STOCK_TREND_RE)], [3, 3, 2]);
   const hist0 = raw(root, 'history.json');
-  await pipeline(root, { newsTag: 'b' }, NOW_KR + 6 * MIN, opt);             // 12:06 — 어느 것도 갱신 시각 아님
-  assert.deepEqual([callsTo(HIST_RE), callsTo(STOCK_NEWS_RE), callsTo(STOCK_TREND_RE)], [0, 0, 0], '직전 값 재사용');
-  assert.ok(read(root, 'news.json')['005930'].items[0].title.startsWith('a '), '뉴스는 직전 것 그대로');
+  await pipeline(root, { newsTag: 'b' }, NOW_KR + 6 * MIN, opt);             // 12:06 — 과거시세·수급 갱신 시각 아님 · 국내 뉴스는 장 시간대라 회차마다(182차) · 미국(뉴욕 23:06)은 15분마다
+  assert.deepEqual([callsTo(HIST_RE), callsTo(STOCK_NEWS_RE), callsTo(STOCK_TREND_RE)], [0, 2, 0], '과거시세·수급·미국 뉴스는 직전 값 재사용');
+  assert.ok(read(root, 'news.json')['005930'].items[0].title.startsWith('b '), '국내 뉴스는 새로');
+  assert.ok(read(root, 'news.json').AAPL.items[0].title.startsWith('a '), '미국 뉴스는 직전 것 그대로');
   assert.equal(raw(root, 'history.json'), hist0);
-  assert.equal(geminiCalls(), 0, '뉴스가 그대로라 AI 재분석도 없음');
-  await pipeline(root, { newsTag: 'b' }, NOW_KR + 15 * MIN, opt);            // 12:15 — 뉴스만 갱신 시각
+  assert.equal(geminiCalls(), 0, '장중 기사만 바뀐 것은 1시간 안 다시 분석 안 함(81차)');
+  await pipeline(root, { newsTag: 'b' }, NOW_KR + 15 * MIN, opt);            // 12:15 — 뉴스 갱신 시각(미국도)
   assert.deepEqual([callsTo(HIST_RE), callsTo(STOCK_NEWS_RE), callsTo(STOCK_TREND_RE)], [0, 3, 0]);
   assert.ok(read(root, 'news.json')['005930'].items[0].title.startsWith('b '));
   fs.writeFileSync(path.join(root, 'config', 'watchlist.json'), JSON.stringify({ items: [...ITEMS, { code: '035420', market: 'KR', name: 'NAVER' }] }));
   await pipeline(root, { newsTag: 'b' }, NOW_KR + 21 * MIN, opt);            // 12:21 — 새 종목만 바로
-  assert.deepEqual([callsTo(HIST_RE), callsTo(STOCK_NEWS_RE), callsTo(STOCK_TREND_RE)], [1, 1, 1], '추가된 종목만 받음');
+  assert.deepEqual([callsTo(HIST_RE), callsTo(STOCK_NEWS_RE), callsTo(STOCK_TREND_RE)], [1, 3, 1], '추가된 종목만 받음(국내 뉴스는 장 시간대라 회차마다 — 182차)');
   assert.ok(read(root, 'history.json')['035420'] && read(root, 'news.json')['035420'] && read(root, 'investors.json')['035420']);
 });
 await test('받기에 실패한 종목은 직전 과거시세·뉴스를 유지(파일에서 빠지지 않음)', async () => {
@@ -8994,6 +8995,58 @@ await test("자회사 공시는 자회사의 일로(181차, AI 입력·결과 �
   assert.equal((await ask(SA('반도체 업종 약세로 하락'), analyze))?.headline, '반도체 업종 약세로 하락', '증자 말이 없으면 그대로');
   // 도움말
   assert.ok(fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8').includes('자회사(종속회사) 공시는 AI에게 ‘자회사의 일’이라고 밝혀 넘기고'), '도움말');
+});
+
+await test('뉴스·공시는 그 시장이 움직이는 시간대엔 회차마다(182차, 국내 평일 07~20시·미국 평일 04~20시 뉴욕 — 그 밖엔 15분) · 구글 결과는 100건까지 읽고 기사 8건이 차면 같은 소식 비교를 멈춤(남는 것은 다 비교한 것과 같게)', async () => {
+  // ① 시간대 — 한국 시각으로 넣음(뉴욕 = 한국 - 14시간, 여름엔 - 13시간)
+  const k = (s) => T(`${s}:00+09:00`);
+  assert.deepEqual(['2026-12-09T06:59', '2026-12-09T07:00', '2026-12-09T19:59', '2026-12-09T20:00', '2026-12-12T12:00', '2026-12-13T12:00'].map((s) => bud.fastNews('KR', k(s))),
+    [false, true, true, false, false, false], '국내 평일 07:00~19:59 · 토·일은 아님');
+  assert.deepEqual(['2026-12-09T17:59', '2026-12-09T18:00', '2026-12-10T09:59', '2026-12-10T10:00', '2026-12-12T09:00', '2026-12-12T20:00', '2026-12-15T03:00'].map((s) => bud.fastNews('US', k(s))),
+    [false, true, true, false, true, false, true], '미국 평일 뉴욕 04:00~19:59(겨울 한국 18:00~다음 날 09:59) · 토요일 아침은 뉴욕 금요일 저녁 · 뉴욕 토요일은 아님');
+  assert.deepEqual(['2026-10-15T16:59', '2026-10-15T17:00'].map((s) => bud.fastNews('US', k(s))), [false, true], '여름(뉴욕 서머타임)엔 한국 17:00부터');
+  // ② 회차 — 10/15(목) 12:06 국내 장 시간대: 국내 뉴스·공시는 회차마다 · 미국 뉴스(뉴욕 23:06)·과거시세·수급은 아님 · 21:06엔 거꾸로 · 주말은 15분마다
+  const LIST_RE = /opendart\.fss\.or\.kr\/api\/list\.json/;
+  const stockQ = () => NET.calls.filter((u) => STOCK_NEWS_RE.test(decodeURIComponent(u))).map(queryName).sort();
+  await withDartKey(async () => {
+    const root = workspace(), opt = { refreshAll: false, fast: true };
+    await pipeline(root, {}, NOW_KR, opt);                                            // 12:00 — 모두 받는 시각
+    assert.deepEqual([callsTo(LIST_RE), stockQ().length], [2, 3]);
+    await pipeline(root, {}, NOW_KR + 6 * MIN, opt);                                  // 12:06
+    assert.deepEqual([callsTo(LIST_RE), stockQ(), callsTo(HIST_RE), callsTo(STOCK_TREND_RE)], [2, ['SK하이닉스', '삼성전자'], 0, 0], '국내 공시·뉴스는 회차마다');
+    await pipeline(root, {}, NOW_KR + (9 * 60 + 6) * MIN, opt);                       // 21:06 — 국내는 15분마다 · 미국은 뉴욕 08:06(프리마켓)이라 회차마다
+    assert.deepEqual([callsTo(LIST_RE), stockQ().length], [0, 1]);
+    assert.match(stockQ()[0], /AAPL/);
+    await pipeline(root, {}, T('2026-10-17T03:06:00Z'), opt);                         // 토 12:06 — 모두 15분마다
+    assert.deepEqual([callsTo(LIST_RE), stockQ().length], [0, 0], '주말엔 15분마다');
+    await pipeline(root, {}, T('2026-10-17T03:15:00Z'), opt);
+    assert.deepEqual([callsTo(LIST_RE), stockQ().length], [2, 3], '15분 눈금엔 모두');
+  });
+  // 봇 기본은 켬(update.yml은 옵션 없이 부름) — 12:06에 국내 뉴스를 받음 · 끄면(자체 테스트 기본) 안 받음
+  const r0 = workspace();
+  await pipeline(r0, {}, NOW_KR, { refreshAll: false });
+  NET.routes = routes({}); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await quiet(() => run({ root: r0, now: NOW_KR + 6 * MIN }));
+  assert.equal(stockQ().length, 2, '봇 기본 — 장 시간대 국내 뉴스는 회차마다');
+  await pipeline(r0, {}, NOW_KR + 12 * MIN, { refreshAll: false });
+  assert.equal(stockQ().length, 0, '끄면 15분마다');
+  // ③ 구글 결과 100건 — 가장 새 기사가 50번째로 와도 들어온다 · 같은 소식은 앞선 모든 기사와 비교(A~B·B~C면 C도 뺌 — 남은 것끼리만 보면 C가 남음) ·
+  //    시세 안내는 뒤로(기사 8건이 차면 빠짐)
+  const base = Date.parse(RSS_PUB), at = (m) => new Date(base + m * MIN).toUTCString();
+  const W1 = ['반도체', '배터리', '로봇팔', '바이오', '조선소', '방산업', '원전용', '자동차', '게임기', '통신망'], W2 = ['미국행', '유럽산', '일본발', '중동권', '인도향', '남미쪽'];
+  const rows = Array.from({ length: 60 }, (_, i) => [`삼성전자 ${W1[i % 10]}${W2[Math.floor(i / 10)]} 협력`, at(-i)]);
+  rows[41] = ['삼성전자 가나다라마바사아', at(40)];
+  rows[42] = ['삼성전자 가나다라마바사아자차카타파하거너', at(39)];
+  rows[43] = ['삼성전자 자차카타파하거너더', at(38)];
+  rows[45] = ['삼성전자, 3.2% 상승 마감', at(45)];
+  rows[49] = ['삼성전자 차세대 메모리 양산 돌입', at(50)];
+  const xml = `<?xml version="1.0"?><rss><channel>${rows.map(([t, p], i) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/g${i}</link><pubDate>${p}</pubDate><source url="https://news.example.com">테스트일보</source></item>`).join('')}</channel></rss>`;
+  const r3 = workspace();
+  await pipeline(r3, { news: (m, u) => text(queryName(u) === '삼성전자' ? xml : rss('', queryName(u))) });
+  assert.deepEqual(read(r3, 'news.json')['005930'].items.map((x) => x.title), ['삼성전자 차세대 메모리 양산 돌입', '삼성전자 가나다라마바사아', ...rows.slice(0, 6).map((x) => x[0])]);
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('국내 종목은 평일 아침 7시~저녁 8시, 미국 종목은 프리마켓~애프터마켓(평일 뉴욕 4시~20시, 한국 시각 겨울 18시~다음 날 10시) — 엔 5분마다, 그 밖엔 15분마다'), '도움말');
+  assert.ok(!help.includes('공시는 봇이 15분마다'), '도움말 — 15분마다만이라는 말 없음');
 });
 
 // ---------- 정리 · 결과 ----------
