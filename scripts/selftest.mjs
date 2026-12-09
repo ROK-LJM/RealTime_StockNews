@@ -8440,7 +8440,8 @@ await test("전망 반등 글(172차, 봇·화면 — 12/4 심텍 -9.64%·대덕
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
   const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
   // 전망 반등 말 목록은 UP_RE가 오름 말로 세지 않는 목록(135차)과 같다 · 화면 = 봇
-  const m135 = srcJs.match(/const UP_RE = \/.*?반등\(\?!(\[[^\]]*\]\?)?\\s\?\(\?:의\\s\)\?\(\?:([^)]+)\)\)/), mOut = srcJs.match(/const OUTLOOK_RE = \/반등(\[[^\]]*\]\?)?\\s\?\(\?:의\\s\)\?\(\?:([^)]+)\)\//);
+  // 목록 안에 괄호 한 겹('[가-힣]{0,3}까(?![가-힣])' — 177차)까지
+  const m135 = srcJs.match(/const UP_RE = \/.*?반등\(\?!(\[[^\]]*\]\?)?\\s\?\(\?:의\\s\)\?\(\?:((?:[^()]|\([^()]*\))+)\)\)/), mOut = srcJs.match(/const OUTLOOK_RE = \/반등(\[[^\]]*\]\?)?\\s\?\(\?:의\\s\)\?\(\?:((?:[^()]|\([^()]*\))+)\)\//);
   assert.deepEqual([mOut[1], mOut[2]], [m135[1], m135[2]], '전망 반등 목록 = UP_RE 135차 목록(반등 뒤 닫는 따옴표 꼴도 — 176차)');
   assert.equal(appJs.match(/const OUTLOOK_RE = (\/.+\/);/)[1], srcJs.match(/const OUTLOOK_RE = (\/.+\/);/)[1], '화면 = 봇 OUTLOOK_RE');
   const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
@@ -8722,6 +8723,7 @@ await test("양보 마디는 방향에서도 빼고 봄(176차, 봇·화면 같�
   assert.equal(dir("삼성전자, 주가 급락에도…이익 전망 '상향'", ['삼성전자']), -1, '이름 뒤 양보 마디에만 방향 — 그대로');
   assert.deepEqual([dir('삼성전자·SK하이닉스 하락에도 SFA반도체 12% 급등', ['삼성전자']), dir('삼성전자·SK하이닉스 하락에도 SFA반도체 12% 급등', ['SFA반도체'])], [-1, 1], '제 이름이 든 마디는 그대로');
   assert.equal(dir('삼성전자, 역사적 급락했지만...KB證 “반등 전환점”', ['삼성전자']), -1, "'…했지만'은 방향에선 그대로");
+  assert.equal(dir('가나, 주가 급락했지만…다라 반등', ['가나']), -1, "'…했지만'은 방향에선 그대로 — 뒤에 오름 말(177차부터 '반등 전환점'은 전망 말)");
   assert.equal(dir('가나 상승에도…다라 하락, 마바 상승', ['다라']), -1, '빈칸은 같은 길이 — 이름 뒤 10자 자리 그대로');
   assert.equal(dir('삼성전자·SK하이닉스 하락에도 SFA반도체 12% 급등', ['SEC', '삼성전자']), -1, '이름이 여럿이면 제목에 든 이름의 자리로');
   // ③ 따옴표 닫힌 반등 전망(''W자 반등' 전망'·'반등” 전망'·'‘V자 반등’의 열쇠')은 오름 말이 아님 · 전망 글
@@ -8750,6 +8752,49 @@ await test("양보 마디는 방향에서도 빼고 봄(176차, 봇·화면 같�
     assert.equal(stmt(appJs, n), stmt(botJs, n), '화면·봇 글자까지 같음: ' + n);
   const ret = 'return dirIn(concedeBlank(u, at)) || (concedeSpans(u).some(([a]) => at < a) ? dirIn(u) : 0);';
   assert.ok(appJs.includes(ret) && botJs.includes(ret), 'nameDir 끝 줄 같음');
+});
+await test("뒤집는 말·자사주 매입 끝·전망 반등 더함(177차, 봇 태그·봇·화면 방향 — '10월 4주차 대덕전자 주가 상승분 반납'·'삼전닉스, 7일만 상승세 꺾여…'가 속의 '상승'으로 호재, '[특징주] 55조 자사주 매수 끝났다…삼성전자·SK하이닉스 약세'가 '자사주·매수'로 호재, 'KB증권 \"기술주 공매도 정점…삼전·닉스 반등 탄력 커질 것\"'이 오름 기사였다): 태그도 뒤집는 말 하나로 셈(낱말은 앞뒤 두 말) · 자사주 매입이 끝났다는 말은 호재 아님 · '반등 전환점·확률·탄력·분수령·시험대…'·'반등론'·'반등 온다'·'…까' 물음은 전망 말 · 이름 뒤 10자 창에서 시작한 전망 반등 말은 끝까지 · '반등까지'·'반등 주도'·'반등 시동'은 그대로", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const botJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ nameDir, pickReasonNews, outlookNews })`, {});
+  const tk = (t) => { const s = src.tagSentiment(t); return [s.tone, s.keywords.join(',')]; };
+  // ① 뒤집는 말은 태그에서도 그 말 하나로 — 속의 상승·하락은 안 셈(낱말은 앞뒤 두 말, 따옴표 뗌)
+  for (const [t, want] of [
+    ['10월 4주차 대덕전자 주가 상승분 반납', ['neg', '상승분 반납']], ['삼전닉스, 7일만 상승세 꺾여...시장 "현재 주가, 비관론 과도하게 반영"', ['neg', '상승세 꺾여']],
+    ["[속보] 휴림로봇 VI 발동, 주가 8%대 급락…최근 이틀 연속 상한가 이후 상승세 '제동'", ['neg', '상한가,급락,상승세 제동']],
+    ['휴림로봇 주가 반등, 장초반 7000원선 터치…전일 하락분 만회는 아직', ['pos', '하락분 만회']], ['가나 상승세 7거래일 만에 제동', ['neg', '상승세 제동']],
+    ['가나 하락세 멈춰', ['pos', '하락세 멈춰']], ['가나 연승 마침표', ['neg', '연승 마침표']], ['가나 연패 탈출', ['pos', '연패 탈출']], ['가나 상승분 일부 반납', ['pos', '상승']]])
+    assert.deepEqual(tk(t), want, '뒤집는 말 태그: ' + t);
+  // ② 자사주 매입이 끝났다는 말은 호재 아님(사이엔 짧은 말 하나까지 · '마감'은 아님)
+  for (const [t, want] of [
+    ['[특징주] 55조 자사주 매수 끝났다…삼성전자·SK하이닉스 약세', ['neg', '약세']], ['SK하이닉스, 자사주 매입 작업 마무리…40조원 규모', ['neutral', '']],
+    ['SK하이닉스, 40조 자사주 매입 종료…증시 ‘수급 공백’ 우려', ['neg', '우려']], ['가나 자사주 매입 중단', ['neutral', '']],
+    ["자사주 끝난 삼전·닉스 흔들…반등 열쇠는 '3분기 실적'", ['neg', '흔들']], ['가나 자사주 매입 결정', ['pos', '자사주']], ['가나 자사주 소각 결정에 하락세 멈춰', ['pos', '자사주,하락세 멈춰']], ['가나 자사주 매입 마감', ['pos', '자사주']]])
+    assert.deepEqual(tk(t), want, '자사주 매입 끝: ' + t);
+  // ③ 전망 반등 더함 — 봇·화면 같음
+  const dir = (t) => { const a = src.nameDir(t, ['가나']), b = f.nameDir(t, ['가나']); assert.equal(b, a, '봇·화면 같음: ' + t); return a; };
+  const outlook = (t) => { assert.equal(dir(t), 0, '전망 반등: ' + t); assert.deepEqual([src.outlookNews(t), f.outlookNews(t)], [true, true], '전망 글: ' + t); };
+  for (const w of ['전환점', '확률 97%', '탄력 커질 것', '모멘텀 여부는', '분수령', '시험대', '요원', '예고', '선결조건', '실마리는', '트리거', '기로에 선', '서막', '지속성 불투명', '공식', '온다', '언제오나', '가를 변수', '막는 변수', '승부수', '이끌까', '이어갈까', '가능할까'])
+    outlook('가나 반등 ' + w);
+  for (const t of ['가나 주가 반등론 부상', '가나 4분기부터 반등할 것', '가나 4분기 반등한다는데', "가나 'W자 반등' 열릴까", '가나 반등의 트리거']) outlook(t);
+  for (const t of ['가나 반등까지 사흘', '가나 반등 주도', '가나 5% 반등', '가나 반등 시동', '가나 장 초반 7%대 급등…반등 탄력', '가나 반등 가까이']) assert.equal(dir(t), 1, '그대로 오름: ' + t);
+  // ④ 이름 뒤 10자 창에서 시작한 전망 반등 말은 끝까지(창 끝에서 '반등 시나리'·'반등 선결조'로 끊겨 오름이던 것)
+  for (const t of ['가나 주가 반등 시나리오', '가나 주가 반등 선결조건', '가나, 내년 마진 반등 온다', '가나 주가 반등 이어갈까']) outlook(t);
+  assert.equal(dir('가나 주가 반등 시도…3% 상승'), 1, '창 끝까지 봐도 다른 오름 말은 그대로');
+  // ⑤ 이유 고르기 — 상승분 반납·자사주 매입 끝은 오른 날 이유 아님, 전망 반등은 내린 날 이유 아님(봇·화면 같음)
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title) => ({ title, pubMs: Date.parse('2026-12-08T11:00:00+09:00'), sentiment: src.tagSentiment(title) });
+  const both = (t, pct, names) => { const a = src.pickReasonNews([it(t)], pct, '20261208', kst, names), b = f.pickReasonNews([it(t)], pct, '20261208', kst, names); assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음'); return a?.title ?? null; };
+  const masga = 'MASGA 기대에 치솟더니 상승분 모두 반납…한화오션 다시 평가받나', buy = 'SK하이닉스, 40조 자사주 매입 종료…증시 ‘수급 공백’ 우려';
+  assert.deepEqual([both(masga, 3, ['한화오션']), both(masga, -3, ['한화오션'])], [null, masga], '상승분 반납 — 오른 날 이유 아님, 내린 날 이유');
+  assert.deepEqual([both(buy, 3, ['SK하이닉스']), both(buy, -3, ['SK하이닉스'])], [null, buy], '자사주 매입 종료 우려 — 오른 날 이유 아님');
+  const eg = 'SK하이닉스, 100조원 주주환원 승부수…주가 반등 이끌까';
+  assert.equal(both(eg, -3, ['SK하이닉스']), null, '전망 반등 — 내린 날 이유 아님');
+  // ⑥ 창 끝까지 보는 전망 반등 말 줄은 봇과 글자까지 같음
+  const stmt = (s, n) => { const m = s.match(new RegExp(`\\n(?:export )?(const ${n} = [^\\n]*(?:\\n[ \\t][^\\n]*)*)`)); assert.ok(m, n); return m[1].replace(/\r/g, ''); };
+  for (const n of ['OUTLOOK_G', 'segAfter', 'UP_RE', 'OUTLOOK_RE']) assert.equal(stmt(appJs, n), stmt(botJs, n), '화면·봇 글자까지 같음: ' + n);
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });

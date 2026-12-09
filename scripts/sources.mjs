@@ -391,6 +391,14 @@ const concedeOff = (m, a, at, s) => (CONCEDE_TIME_RE.test(m) || (TARGET_RE.test(
 const concedeSpans = (t) => { const out = []; String(t).replace(CONCEDE_RE, (m, a, at, s) => { if (!/지만$/.test(m) && concedeOff(m, a, at, s) !== m) out.push([at + a.length, at + m.length]); return m; }); return out; };
 const concedeBlank = (t, at = -1) => concedeSpans(t).reduce((s, [a, b]) => (at >= a && at < b ? s : s.slice(0, a) + ' '.repeat(b - a) + s.slice(b)), String(t));
 const nameAt = (t, names) => { for (const n of names || []) { const i = n ? String(t).indexOf(n) : -1; if (i >= 0) return i; } return -1; };
+// 방향을 뒤집는 말(155차 FLIP_DOWN_RE·FLIP_UP_RE)은 태그에서도 그 말 하나로 센다(177차 — '10월 4주차 대덕전자 주가 상승분 반납'·'삼전닉스, 7일만 상승세 꺾여…'가
+// 속의 '상승'으로 호재, '…전일 하락분 만회는 아직'이 '하락'으로 악재였다 · 10/20~12/8 제목 18,166건 중 뒤집는 말 든 19건, 태그 바뀜 14건) · 낱말은 앞뒤 두 말만
+// ('상승세 7거래일 만에 제동' → '상승세 제동', 따옴표는 뗌)
+const flipWord = (m) => { const w = m.replace(/['‘’"“”]/g, '').trim().split(/\s+/); return w.length > 2 ? w[0] + ' ' + w[w.length - 1] : w.join(' '); };
+// 자사주 매입이 끝났다는 말('55조 자사주 매수 끝났다…'·'자사주 매입 작업 마무리'·'자사주 매입 종료되면서 주가 부진')은 호재가 아니다 — '자사주·매수'를 세지 않음
+// (177차 — '[특징주] 55조 자사주 매수 끝났다…삼성전자·SK하이닉스 약세'가 '자사주·매수' 둘로 호재였다 · 같은 기간 11건 중 태그 바뀜 10건) · 사이엔 짧은 말 하나까지('매입 작업 마무리' —
+// '자사주 소각 결정에 하락세 멈춰'의 '멈춰'는 뒤집는 말 몫) · '마감'은 장 마감 말이라 넣지 않음
+const BUYBACK_END_RE = /자사주\s?(?:매입|매수|소각)?(?:\s?[가-힣]{1,4})?\s?(?:종료|끝났|끝난|끝나|마무리|중단|멈춘|멈춰|멈췄)/g;
 export function tagSentiment(text) {
   // 환율 강세·약세는 종목 호재·악재가 아니다('현대차, 원화 강세·원자재 부담…목표가 하향')
   // 규제·제재 완화·해제·유예는 호재(62차 — '…해상풍력 규제 완화 논의에 기대감'·'제재 유예 2개월 연장'을 '규제'·'제재'로 악재로 보던 것)
@@ -400,20 +408,22 @@ export function tagSentiment(text) {
   // '무인수상함'·'신주인수권부사채' 속 '인수'는 인수합병이 아니라 빼고 센다(119차 — '심텍, 1500억원 규모 영구 신주인수권부사채 사모 발행 결정'·'HD현대중공업·안두릴, 600t급 무인수상함 진수…'가 호재였다)
   // '급등락'은 오름 말이 아니고 '성장통'은 성장이 아니다(174차 — '11월 4주차 한미반도체 주가 급등락 속 16만원대 마감'·'…에이피알, 성장통인가 한계인가'가 호재였다)
   // '무배당'은 배당이 아니라 악재 말로 센다(176차 — '1.4조 자사주 소각에도 주주들 손에는 "한푼도 없다"…삼성SDI, 2027년까지 "무배당"'이 '배당'으로 호재였다)
-  const offs = [];
+  const offs = [], flips = { pos: [], neg: [] };
   let noDiv = false;
   const raw = String(text || '').replace(CONCEDE_RE, concedeOff).replace(CONCEDE_EN_RE, ' ').replace(/(?:원화|달러|엔화|유로)\s?(?:강세|약세)|무인\s?수상|신주\s?인수권|급등락|성장통/g, '').replace(/(?:규제|제재)\s?(?:완화|해제|철폐|폐지|정지|유예)/g, '호재').replace(WORRY_OFF_RE, '호재').replace(NEG_GROW_RE, '$1')
     .replace(/흔들(?:리지\s?않|림\s?없|릴\s?때가\s?아니|려도)|경쟁\s?입찰[^…,·]{0,6}무산/g, '')
     .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w))
     .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; })
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
-    .replace(/무배당/g, () => { noDiv = true; return ' '; });
+    .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ')
+    .replace(FLIP_DOWN_RE, (m) => { flips.neg.push(flipWord(m)); return ' '; }).replace(FLIP_UP_RE, (m) => { flips.pos.push(flipWord(m)); return ' '; });
   const low = raw.toLowerCase();
   const hits = { pos: [], neg: [] };
   for (const w of POS) if (kwHit(raw, low, w)) hits.pos.push(w);
   for (const w of NEG) if (kwHit(raw, low, w)) hits.neg.push(w);
   if (offs.length) hits.neg.push(offs[0]);
   if (noDiv) hits.neg.push('무배당');
+  hits.pos.push(...flips.pos); hits.neg.push(...flips.neg);
   if (/뚝(?![심섬딱배])/.test(raw) && !COST_DOWN_RE.test(raw)) hits.neg.push('뚝');
   if (EN_CRASHES_RE.test(raw) && !hits.neg.includes('crashed')) hits.neg.push('crashes');
   let score = hits.pos.length - hits.neg.length;
@@ -832,9 +842,13 @@ export const alertDownOk = (t) => ALERT_HARD_RE.test(t) && !/예고/.test(t); //
 // 공시 모음 2건은 원래 뺌) · 오르내림 말이 있으면 그대로 · '…해제·종료·재개'는 아님 · 오른 날은 이 규칙으로 빼지 않는다(어조가 악재라 대개 반대 방향으로 빠짐)
 const SHORT_ALERT_RE = /공매도\s?(?:과열|금지)/;
 export const shortAlert = (t) => SHORT_ALERT_RE.test(t) && !/해제|종료|재개/.test(t);
+// 177차 — '반등 전환점·확률·탄력·모멘텀·분수령·시험대·요원·예고·선결조건·실마리·트리거·기로·서막·지속성·공식'·'반등론'·'반등 온다·…할 것·…한다는데·언제·가를·막는·
+// 승부수'와 '…까' 물음('반등 이끌까·이어갈까·굳힐까·열릴까·가능할까' — '반등까지'는 아님)도 전망 말(10/20~12/8 제목 18,166건 중 '고점 대비 40% 폭락 후 반등 확률 97%'·
+// 'KB증권 "기술주 공매도 정점…삼전·닉스 반등 탄력 커질 것"'처럼 오름으로 세던 것 — 제목×종목 41쌍의 방향이 바뀜) · '반등 시동·성공·마감'과 '반등 배경은'(이미 오른
+// 것)은 그대로 · '반등 주도'는 일어난 일('외국인이 반등 주도')에도 쓰여 그대로 · docs/app.js와 같음
 // '반등 열쇠·조건·가능성·기대·여부·시도·신호·불씨…'의 반등은 오른 게 아니라 전망 말이라 오름 말로 세지 않는다(135차 — 12/2 LG생활건강 +2.49%의 이유가
 // '…화장품 부진으로 녹아내렸다…LG생활건강, 반등 열쇠는 ‘북미·수익성’ 검증'이었다 · 10/20~12/1 제목 14,461건 중 83건, 모두 전망·분석 글)
-const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!['’"”]?\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
+const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!['’"”]?\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오|전환점|확률|탄력|모멘텀|분수령|시험대|요원|예고|선결\s?조건|실마리|트리거|기로|서막|지속성|공식|론|온다|할\s?것|한다는|언제|가를|막는|승부수|[가-힣]{0,3}까(?![가-힣])))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
 // '…2.80% 조정'·'조정세'·'조정 국면'도 내림 말('목표가 상향 조정'처럼 방향이 붙은 조정은 아님)
 // '밀렸다'도 내림 말(170차 — 12/8 HD현대중공업 +3.08%의 급등락 기록 이유가 12/7 'HD현대중공업 수주는 넘치는데…주가는 27만원대로 밀렸다'였다: '밀려·밀린'만 있어
 // 방향을 몰라 '수주'로 호재가 되어 그날 블룸버그 '내년 주목할 50대 기업' 기사(중립)보다 앞섰다 · 10/20~12/8 제목 18,166건 중 방향이 바뀌는 것 2건, 둘 다 주가가 내린
@@ -861,7 +875,9 @@ const dirRaw = (s) => { const r = s.replace(FLIP_DOWN_RE, ' ').replace(FLIP_UP_R
 const condOff = (t) => String(t).replace(COND_MOVE_RE, (m) => ' '.repeat(m.length)); // 조건 말을 같은 길이의 빈칸으로(자리 그대로 — 173차)
 const titleDir = (t) => dirRaw(condOff(t));
 // 이름 뒤 10자 — 그 안에서 시작한 뒤집는 말은 끝까지 본다(155차 — '코스피, 장중 상승폭 반납…'은 10자에서 '상승폭 반'으로 끊겨 오름이 됐다)
-const segAfter = (t, at) => { const w = t.slice(at, at + 40); let end = 10; for (const re of [FLIP_DOWN_RE, FLIP_UP_RE]) for (const m of w.matchAll(re)) if (m.index < 10) end = Math.max(end, m.index + m[0].length); return w.slice(0, end); };
+// 창 안에서 시작한 전망 반등 말도 끝까지 본다(177차 — '…에이피알, 내년 마진 반등 온다'·'삼성전자, 118% 반등 시나리오 열리나'가 10자 창에서 '반등 시나리'로 끊겨
+// 오름이었다 · 10/20~12/8 제목×종목 10쌍)
+const segAfter = (t, at) => { const w = t.slice(at, at + 40); let end = 10; for (const re of [FLIP_DOWN_RE, FLIP_UP_RE, OUTLOOK_G]) for (const m of w.matchAll(re)) if (m.index < 10) end = Math.max(end, m.index + m[0].length); return w.slice(0, end); };
 // 그 종목의 방향 — 한 제목에 여러 종목이면('[특징주] 삼성전자 '상승' SK하이닉스 1%대 '하락'') 종목 이름 바로 뒤 10자 안의
 // 오름·내림 말로, 없으면 제목 전체로 판단 · 153차 — 텔레그램 지수 급변 알림의 기사 방향도(지수 이름으로 — alerts.mjs jumpHeads)
 // 176차 — 그 이름이 들지 않은 '…에도' 양보 마디(태그와 같은 자리)를 빈칸으로 한 제목에서 먼저 보고, 거기서 방향이 없을 때만 예전대로
@@ -929,7 +945,8 @@ const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분
 // pickReasonNews). 'SK하이닉스, 솔리다임 상장 철회에 4.42%↑…반등 기대'·'…80만원선까지 밀려…반등 여부 '촉각''처럼 그날 오르내림 말이 함께면 그대로 · docs/app.js와 같음
 // '반등 전망·여지·여력·시나리오'도 같음(173차 — 'KB증권 "삼성전자·SK하이닉스 저평가…연말 코스피 반등 전망"'·'SKT, AI 우려 털고 배당·요금제 기대…주가 반등 여력 커'
 // 같은 증권가 전망이 오른 날 같은 방향 이유가 됐다 · 10/20~12/8 제목 18,166건 중 11건 · UP_RE 목록과 같음 · '상승 여력'은 목표가 리포트라 그대로)
-const OUTLOOK_RE = /반등['’"”]?\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오)/;
+const OUTLOOK_RE = /반등['’"”]?\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오|전환점|확률|탄력|모멘텀|분수령|시험대|요원|예고|선결\s?조건|실마리|트리거|기로|서막|지속성|공식|론|온다|할\s?것|한다는|언제|가를|막는|승부수|[가-힣]{0,3}까(?![가-힣]))/;
+const OUTLOOK_G = new RegExp(OUTLOOK_RE.source, 'g'); // 이름 뒤 10자 창 끝까지 보는 전망 반등 말(segAfter — 177차)
 export const outlookNews = (t) => (OUTLOOK_RE.test(t) || String(t).search(COND_MOVE_RE) >= 0) && titleDir(t) === 0; // 오르내림 말이 조건 말뿐인 제목('KB증권, 삼성전자 상승 시 최대 연 37% ELB 모집'·'금리 내려가면 바이오·이차전지 뜬다…')도(173차)
 export const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c) || outlookNews(c); };
 // '소식에도'·'불구'처럼 거스르는 말이 있으면 호재·악재 낱말로 방향을 짐작하지 않는다 — 그 종목 이름이 들지 않은 양보 마디는 태그도 빼고 세니 지운 뒤 봄(176차 —
