@@ -235,20 +235,24 @@ export async function runIndexJump({ root = ROOT, now = Date.now(), env = proces
   return a || b ? `보냄 급변 ${a} · 원인 ${b}` : open ? '새 알림 없음' : '장 밖';
 }
 
-// ---------- ③ 장 마감 뒤 새 소식(153차) ----------
+// ---------- ③ 장 마감 뒤·장중 새 소식(153차·183차) ----------
 // 12/4 사용자 요청('남들은 빠르게 확인 못 하는 영향력 큰 소식' — '바로 받기'를 고름) — 지난 국내 장 마감 뒤(큰 소식과 같은 기간 — themeSince) 들어온 내 종목 주요 공시와
-// '[단독]' 기사(sources.mjs firstNews — 화면 '새 공시·단독' 띠와 같은 고르기)를 들어오는 대로 보낸다. 국내 정규장 시간에 나온 것은 아님(장중 소식은 화면에서 —
-// 봇이 확인한 휴장일은 정규장 아님 · 개장 전 소식은 개장 뒤 회차에도 보냄). 밤 22시~아침 7시엔 보내지 않고 모아 두었다가 7시 뒤 첫 회차에 한 번에.
+// '[단독]' 기사(sources.mjs firstNews — 화면 '새 공시·단독' 띠와 같은 고르기)를 들어오는 대로 보낸다. 183차(12/9 사용자 '주식은 정보를 누가 더 빨리 얻느냐') — 국내 정규장
+// 시간에 나온 것도 바로 보낸다(예전엔 '장중 소식은 화면에서'라 안 보냄 — 12/9 09:30 한화오션 단일판매ㆍ공급계약체결·12/7 10:15 삼성전자 조회공시요구 같은 것,
+// 12/4~12/9 4거래일 5건). config/alerts.json의 live가 false면 장중 것은 안 보낸다(그때도 봇이 확인한 휴장일은 정규장 아님 · 개장 전 소식은 개장 뒤 회차에도 보냄).
+// 머리는 국내 정규장 시간이면 '[장중 새 소식 …]', 아니면 '[장 마감 뒤 새 소식 …]'. 밤 22시~아침 7시엔 보내지 않고 모아 두었다가 7시 뒤 첫 회차에 한 번에.
 // 같은 것은 한 번만(보낸 기록 state/nightnews.json — id와 그 소식의 시각, 기간보다 사흘 넘게 앞선 것은 지움). 한 메시지에 8건까지(넘으면 나눠 보냄).
-// 공시는 봇이 15분마다 확인해 처음 본 시각, 기사는 발행 시각(11/16~12/4 내 종목 주요 공시 58건 중 36건이 장 마감 뒤에 처음 보였다 — 148차)
+// 공시는 봇이 확인해 처음 본 시각(평일 07~20시 5분마다·그 밖엔 15분마다 — 182차), 기사는 발행 시각(11/16~12/4 내 종목 주요 공시 58건 중 36건이 장 마감 뒤에 처음 보였다 — 148차)
 export const NIGHT_PER_MSG = 8;
 export const quietHour = (now) => { const h = new Date(now + KST_MS).getUTCHours(); return h >= 22 || h < 7; };
-export function nightPicks(quotes, news, disc, now, closedKR = '', sent = new Map()) {
-  return firstNews(quotes, news, disc, themeSince(now, closedKR), now).filter((x) => !(inKrRegular(x.ms) && kstDay(x.ms) !== closedKR) && !sent.has(x.id));
+// 장중 새 소식을 보낼지(183차) — config/alerts.json의 live가 false(또는 'false')일 때만 끔, 없거나 다른 값이면 켬
+export const liveOn = (cfg) => !(cfg && (cfg.live === false || cfg.live === 'false'));
+export function nightPicks(quotes, news, disc, now, closedKR = '', sent = new Map(), live = true) {
+  return firstNews(quotes, news, disc, themeSince(now, closedKR), now).filter((x) => (live || !(inKrRegular(x.ms) && kstDay(x.ms) !== closedKR)) && !sent.has(x.id));
 }
-export function nightText(list, now) {
+export function nightText(list, now, closedKR = '') {
   const when = (ms) => { const d = kstDay(ms); return d === kstDay(now) ? kstHm(ms) : `${+d.slice(5, 7)}/${+d.slice(8, 10)} ${kstHm(ms)}`; };
-  const lines = [`[장 마감 뒤 새 소식 ${kstHm(now)}]`];
+  const lines = [`[${inKrRegular(now) && kstDay(now) !== closedKR ? '장중 새 소식' : '장 마감 뒤 새 소식'} ${kstHm(now)}]`];
   for (const x of list) {
     lines.push(`${x.t} — ${[srcOf(x.src), when(x.ms)].filter(Boolean).join(' ')}`);
     if (x.link) lines.push(x.link);
@@ -267,12 +271,13 @@ export async function runNightNews({ root = ROOT, now = Date.now(), env = proces
   const statePath = path.join(root, 'state', 'nightnews.json'), st = readJsonFile(statePath) || {};
   const keepFrom = themeSince(now, closedKR) - 3 * 86400e3;
   const sent = new Map(Object.entries(st.sent && typeof st.sent === 'object' ? st.sent : {}).filter(([, t]) => Number.isFinite(t) && t >= keepFrom));
-  const list = nightPicks(quotes.quotes, data('news.json') || {}, data('disclosures.json') || {}, now, closedKR, sent);
+  const live = liveOn(readJsonFile(path.join(root, 'config', 'alerts.json')));
+  const list = nightPicks(quotes.quotes, data('news.json') || {}, data('disclosures.json') || {}, now, closedKR, sent, live);
   let n = 0, err = null;
   for (let i = 0; i < list.length && !err; i += NIGHT_PER_MSG) {
     const part = list.slice(i, i + NIGHT_PER_MSG);
     try {
-      await sendTelegram(tg.token, tg.chat, nightText(part, now));
+      await sendTelegram(tg.token, tg.chat, nightText(part, now, closedKR));
       for (const x of part) sent.set(x.id, x.ms);
       n += part.length;
     } catch (e) { err = e; }
@@ -298,10 +303,10 @@ export async function runTest({ root = ROOT, now = Date.now(), env = process.env
   if (!tg) return '설정 없음';
   let cfg = null;
   try { cfg = JSON.parse(fs.readFileSync(path.join(root, 'config', 'alerts.json'), 'utf8')); } catch {}
-  const r = alertRules(cfg);
+  const r = alertRules(cfg), live = liveOn(cfg);
   await sendTelegram(tg.token, tg.chat, `[연결 확인 ${kstHm(now)}]\n아침 조건 알림이 이 대화로 옵니다 — 평일 8~10시, 등락 +${r.pct}% · 시가 대비 +${r.fromOpen}% · 프리마켓 +${r.pre}%를 처음 넘으면(같은 종목·조건은 하루 한 번)\n`
     + `지수 급변 — 장중 코스피·코스닥이 30분 새 ${r.idx}%p 넘게 움직이면(오늘 기사 제목 · AI 원인은 나오면 한 번 더)\n`
-    + `장 마감 뒤 새 소식 — 내 종목 주요 공시·[단독] 기사가 들어오는 대로(밤 22시~아침 7시 것은 7시에 모아서)\n${SITE}`);
+    + `장 마감 뒤·장중 새 소식 — 내 종목 주요 공시·[단독] 기사가 들어오는 대로(${live ? '' : '장중 것은 꺼 둠 · '}밤 22시~아침 7시 것은 7시에 모아서)\n${SITE}`);
   return '보냄';
 }
 

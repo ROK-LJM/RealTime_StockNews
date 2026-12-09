@@ -5128,7 +5128,7 @@ await test('텔레그램 연결 확인(124차): 값이 없으면 \'설정 없음
   assert.equal(body.chat_id, '42');
   assert.equal(body.text, '[연결 확인 15:00]\n아침 조건 알림이 이 대화로 옵니다 — 평일 8~10시, 등락 +3% · 시가 대비 +2% · 프리마켓 +2%를 처음 넘으면(같은 종목·조건은 하루 한 번)\n'
     + '지수 급변 — 장중 코스피·코스닥이 30분 새 1.5%p 넘게 움직이면(오늘 기사 제목 · AI 원인은 나오면 한 번 더)\n'
-    + '장 마감 뒤 새 소식 — 내 종목 주요 공시·[단독] 기사가 들어오는 대로(밤 22시~아침 7시 것은 7시에 모아서)\nhttps://rok-ljm.github.io/RealTime_StockNews/');
+    + '장 마감 뒤·장중 새 소식 — 내 종목 주요 공시·[단독] 기사가 들어오는 대로(밤 22시~아침 7시 것은 7시에 모아서)\nhttps://rok-ljm.github.io/RealTime_StockNews/');
   fs.mkdirSync(path.join(root, 'config'), { recursive: true });
   fs.writeFileSync(path.join(root, 'config', 'alerts.json'), JSON.stringify({ pct: 4, fromOpen: 2.5, pre: 3 }));
   await al.runTest({ root, now, env: ENV });
@@ -7325,10 +7325,11 @@ await test('장 마감 뒤 새 소식(153차, 12/4 사용자 요청 — 텔레�
   // ② 정규장 시간 소식은 아님 — 개장 전 소식은 개장 뒤 회차에도 · 휴장일(봇이 확인) 낮은 보냄 · 보낸 것 빼고
   const mon = { '079550': { items: [n('[단독] LIG디앤에이, 사우디 대공 방어 3조 수주 임박', '09:48', '2026-12-07'), n('[단독] LIG디앤에이, 美 방산 업체 인수 추진', '08:30', '2026-12-07')] } };
   const m10 = at('10:00', '2026-12-07');
-  assert.deepEqual(al.nightPicks(quotes, mon, {}, m10).map((x) => x.t), ['[단독] LIG디앤에이, 美 방산 업체 인수 추진'], '장중(09:48) 소식은 아님 · 개장 전(08:30)은 개장 뒤에도');
+  assert.deepEqual(al.nightPicks(quotes, mon, {}, m10, '', new Map(), false).map((x) => x.t), ['[단독] LIG디앤에이, 美 방산 업체 인수 추진'], '장중 것을 끄면(183차 live: false) 장중(09:48) 소식은 아님 · 개장 전(08:30)은 개장 뒤에도');
+  assert.deepEqual(al.nightPicks(quotes, mon, {}, m10).map((x) => x.t), ['[단독] LIG디앤에이, 美 방산 업체 인수 추진', '[단독] LIG디앤에이, 사우디 대공 방어 3조 수주 임박'], '기본은 장중 소식도(183차)');
   assert.deepEqual(al.nightPicks(quotes, mon, {}, m10, '2026-12-07').map((x) => x.t), ['[단독] LIG디앤에이, 美 방산 업체 인수 추진', '[단독] LIG디앤에이, 사우디 대공 방어 3조 수주 임박'], '휴장일 낮은 정규장 아님');
   assert.equal(al.nightPicks(quotes, mon, {}, at('17:00', '2026-12-07'), '2026-12-07').length, 2, '휴장일 저녁 — 기간은 앞 거래일 마감부터(그날 낮 소식도)');
-  assert.deepEqual(al.nightPicks(quotes, mon, {}, m10, '', new Map([['N:[단독] LIG디앤에이, 美 방산 업체 인수 추진', at('08:30', '2026-12-07')]])), [], '보낸 것은 아님');
+  assert.deepEqual(al.nightPicks(quotes, mon, {}, m10, '', new Map([['N:[단독] LIG디앤에이, 美 방산 업체 인수 추진', at('08:30', '2026-12-07')]])).map((x) => x.t), ['[단독] LIG디앤에이, 사우디 대공 방어 3조 수주 임박'], '보낸 것은 아님(183차 — 장중 것은 남음)');
   assert.deepEqual(al.nightPicks(quotes, { '079550': { items: [n('[단독] LIG디앤에이, 美 방산 업체 인수 추진', '08:30', '2026-12-04')] } }, {}, m10).length, 0, '기간(지난 마감) 앞 것은 아님');
   assert.deepEqual(['21:59', '22:00', '06:59', '07:00'].map((s) => al.quietHour(at(s))), [false, true, true, false], '밤 22시~아침 7시');
   // ③ 메시지
@@ -9047,6 +9048,54 @@ await test('뉴스·공시는 그 시장이 움직이는 시간대엔 회차마�
   const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
   assert.ok(help.includes('국내 종목은 평일 아침 7시~저녁 8시, 미국 종목은 프리마켓~애프터마켓(평일 뉴욕 4시~20시, 한국 시각 겨울 18시~다음 날 10시) — 엔 5분마다, 그 밖엔 15분마다'), '도움말');
   assert.ok(!help.includes('공시는 봇이 15분마다'), '도움말 — 15분마다만이라는 말 없음');
+});
+
+await test('장중에 나온 내 종목 주요 공시·[단독]도 텔레그램으로 바로(183차, 12/9 사용자 \'정보를 누가 더 빨리 얻느냐\' — config/alerts.json live: false면 장 마감 뒤 것만) · 머리 \'[장중 새 소식 …]\'', async () => {
+  const al = await import(new URL('./alerts.mjs', import.meta.url));
+  const at = (hm, d = '2026-12-09') => T(`${d}T${hm}:00+09:00`);
+  const quotes = [{ ok: true, code: '042660', name: '한화오션', market: 'KR' }, { ok: true, code: '005930', name: '삼성전자', market: 'KR' }];
+  const disc = { '042660': { ok: true, items: [{ title: '단일판매ㆍ공급계약체결', date: '20261209', no: '20261209800092', tag: '계약', key: true, seen: at('09:30') }] } };
+  const news = { '005930': { items: [{ title: '[단독] 삼성전자, 美 모덱서스 인수 마무리 수순', pubMs: at('10:02'), link: 'https://news.example.com/x', source: '테스트일보' }] } };
+  // ① 고르기 — 기본은 장중 것도 · live: false면 장중 것은 아님
+  const picks = al.nightPicks(quotes, news, disc, at('10:05'));
+  assert.deepEqual(picks.map((x) => x.t), ['[공시] 한화오션 단일판매ㆍ공급계약체결', '[단독] 삼성전자, 美 모덱서스 인수 마무리 수순']);
+  assert.deepEqual(al.nightPicks(quotes, news, disc, at('10:05'), '', new Map(), false), [], '장중 것 끔');
+  assert.deepEqual(al.nightPicks(quotes, news, disc, at('10:05'), '2026-12-09', new Map(), false).map((x) => x.t), picks.map((x) => x.t), '꺼 두어도 봇이 확인한 휴장일의 낮 것은 보냄(장이 안 열린 날)');
+  assert.deepEqual([al.liveOn(null), al.liveOn({}), al.liveOn({ live: true }), al.liveOn({ live: false }), al.liveOn({ live: 'false' })], [true, true, true, false, false], 'false만 끔');
+  // ② 머리 — 국내 정규장 시간이면 '장중 새 소식', 마감 시각부터·봇이 확인한 휴장일엔 '장 마감 뒤 새 소식'
+  assert.equal(al.nightText(picks, at('10:05')).split('\n')[0], '[장중 새 소식 10:05]');
+  assert.equal(al.nightText(picks, at('15:30')).split('\n')[0], '[장 마감 뒤 새 소식 15:30]', '마감 시각부터');
+  assert.equal(al.nightText(picks, at('10:05'), '2026-12-09').split('\n')[0], '[장 마감 뒤 새 소식 10:05]', '휴장일');
+  // ③ 실행 — 10:05 바로 · 한 번만 · 휴장일 머리 · 설정에서 끄면 장중 것은 안 보냄(마감 뒤에도)
+  const ENV = { TELEGRAM_BOT_TOKEN: '123:TEST', TELEGRAM_CHAT_ID: '42' };
+  const OK_TG = [{ re: /api\.telegram\.org\/bot[^/]+\/sendMessage/, fn: () => json({ ok: true, result: {} }) }];
+  const ws = (closed = {}, cfg = null) => {
+    const r = workspace();
+    writeData(r, 'quotes.json', { quotes, closed }); writeData(r, 'news.json', news); writeData(r, 'disclosures.json', disc);
+    if (cfg) fs.writeFileSync(path.join(r, 'config', 'alerts.json'), JSON.stringify(cfg));
+    return r;
+  };
+  NET.calls = []; NET.bodies = []; NET.routes = OK_TG;
+  const root = ws();
+  assert.equal(await al.runNightNews({ root, now: at('10:05'), env: ENV }), '보냄 2');
+  assert.equal(JSON.parse(NET.bodies[0]).text, ['[장중 새 소식 10:05]', '[공시] 한화오션 단일판매ㆍ공급계약체결 — DART 09:30', 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261209800092',
+    '[단독] 삼성전자, 美 모덱서스 인수 마무리 수순 — 테스트일보 10:02', 'https://news.example.com/x', 'https://rok-ljm.github.io/RealTime_StockNews/'].join('\n'));
+  assert.equal(await al.runNightNews({ root, now: at('10:10'), env: ENV }), '새 소식 없음', '한 번만');
+  assert.equal(await al.runNightNews({ root: ws({ KR: '2026-12-09' }), now: at('10:05'), env: ENV }), '보냄 2');
+  assert.equal(JSON.parse(NET.bodies.at(-1)).text.split('\n')[0], '[장 마감 뒤 새 소식 10:05]', '봇이 확인한 휴장일');
+  const off = ws({}, { live: false });
+  assert.equal(await al.runNightNews({ root: off, now: at('10:05'), env: ENV }), '새 소식 없음', 'live: false — 장중 것은 안 보냄');
+  assert.equal(await al.runNightNews({ root: off, now: at('15:35'), env: ENV }), '새 소식 없음', '마감 뒤에도 장중에 나온 것은 아님');
+  await al.runTest({ root: off, now: at('15:40'), env: ENV });
+  assert.match(JSON.parse(NET.bodies.at(-1)).text, /새 소식 — 내 종목 주요 공시·\[단독\] 기사가 들어오는 대로\(장중 것은 꺼 둠 · 밤 22시/, '연결 확인에 꺼 둠 표시');
+  // ④ 저장소 설정·도움말
+  const repoCfg = JSON.parse(fs.readFileSync(new URL('../config/alerts.json', import.meta.url), 'utf8'));
+  assert.equal(repoCfg.live, true, '저장소 설정은 켬');
+  assert.match(repoCfg['설명'], /live\(183차\): 장중에 나온 내 종목 주요 공시·\[단독\]도 바로 보낼지/);
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('장중에 나온 것도 바로 보내요(머리 ‘[장중 새 소식 10:05]’'), '도움말');
+  assert.ok(!help.includes('장중에 나온 소식은 화면에서 보도록 보내지 않고'), '예전 말 없음');
+  NET.routes = [];
 });
 
 // ---------- 정리 · 결과 ----------
