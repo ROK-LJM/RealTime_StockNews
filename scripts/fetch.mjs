@@ -17,7 +17,7 @@ import {
   getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
-  aiNoCauseOf, noCauseLine, PROMO_RE,
+  aiNoCauseOf, noCauseLine, PROMO_RE, seedFullTitles,
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours, fastNews } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
@@ -376,6 +376,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       const last = Number.isFinite(at) ? 2 + dn(today) - dn(ymdIn(at, tz)) : 2;
       return Math.min(5, Math.max(2, base, last));
     };
+    // 186차 — 지난 회차까지 찾은 전체 제목(네이버 목록의 줄인 제목 '...'의 전체)을 직전 news.json에서 다시 씀 — 구글 검색에서 밀려난 뒤에도 지키게
+    seedFullTitles(readJson('news.json'));
     await collect('news', '뉴스', 'news.json', (v) => isObj(v) && v.ok === true && Array.isArray(v.items), (it) => getNews(withEn(it), newsDays(it)), news);
     const anyNews = Object.values(news).some((n) => n && n.items && n.items.length);
     if (anyNews) write('news.json', news);

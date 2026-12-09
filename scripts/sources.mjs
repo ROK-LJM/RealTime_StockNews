@@ -491,6 +491,12 @@ async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], mor
   return items;
   };
   const pipe = (items) => {
+  // 줄인 제목인 네이버 기사(186차)는 함께 받은 것(구글 결과 등)에 같은 기사의 더 긴 제목이 있으면 그것으로 — 관련도·스팸 거르기·같은 소식·시세 안내 판정이 모두 전체 제목으로
+  // (구글 쪽 제목은 줄인 것이 아니다 — 일부러 '…'로 끝낸 제목을 다른 기사 제목으로 바꾸지 않게 네이버 기사만)
+  for (const it of items) {
+    const c = NAVER_ART_RE.test(String(it.link ?? '')) ? cutTitle(it.title) : '', f = c && fullestOf(c, items.map((x) => x.title));
+    if (f) { it.title = f; it.sentiment = tagSentiment(f); }
+  }
   let out = items.filter((it) => it.title && !SPAM_RE.test(it.title) && !QUOTE_PAGE_RE.test(it.title) && !HOLDINGS_RE.test(it.title) && !INSIDER_RE.test(it.title) && !SPORTS_RE.test(it.title) && (!keep || keep(it.title)));
   if (recentDays > 0) {
     const cutoff = Date.now() - recentDays * 86400000;
@@ -523,6 +529,33 @@ const freshNewsMs = (ms, now) => ms <= now + 10 * 60000 && ms >= now - 7 * 86400
 const plainText = (s) => decodeEntities(String(s ?? '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
 // 네이버 시각 '202612091003' — 한국 시각 12자리
 export const kstStamp = (s) => { const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(s ?? '').trim()); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5]) : NaN; };
+// ---------- 줄인 제목 → 전체 제목(186차) ----------
+// 네이버 증권 목록의 제목은 길면 40자 안팎에서 '...'로 끝난다(12/9 14:21 news.json 네이버 기사 51건 중 13건 · 구글 231건·야후 목록 31건은 0건).
+// 잘린 제목은 화면·관련도·호재/악재·이유 고르기·AI 입력을 모두 흐린다 — 같은 기사 안의 더 긴 같은 제목 칸, 지난 회차에 찾아 둔 것, 함께 받은 구글 결과의
+// 같은 기사 순으로 전체 제목을 찾고, 못 찾으면 줄인 제목 그대로(구글 검색에 실리면 그 회차에 바뀐다).
+// 기사 페이지(n.news.naver.com)는 열지 않는다 — robots.txt가 모든 봇을 막고 AI 학습·RAG 목적의 접근을 금지한다(12/9 확인 · 29차처럼 네이버 화면 페이지는 읽지 않음)
+// cutTitle: 끝이 '...'·'…'이면 그 앞부분(아니면 '')
+export const cutTitle = (t) => { const m = /^(.*\S)\s*(?:\.{3}|…)$/.exec(String(t ?? '').trim()); return m ? m[1] : ''; };
+// fullerTitle: s가 줄인 제목의 앞부분(cut)으로 시작하고 그 뒤에 점·줄임표 말고 글자가 더 있는지(띄어쓰기는 무시) · 200자 넘는 글(기사 본문 등)은 아님 ·
+// 앞부분이 띄어쓰기 빼고 8자보다 짧으면 아님(일부러 '…'로 끝낸 짧은 제목을 다른 기사 제목으로 바꾸지 않게)
+const CUT_MIN = 8, squashSp = (s) => String(s ?? '').replace(/\s+/g, '');
+export const fullerTitle = (cut, s) => {
+  const a = squashSp(cut), t = String(s ?? '').trim(), b = squashSp(t);
+  return a.length >= CUT_MIN && t.length <= 200 && b.startsWith(a) && /[^.…]/.test(b.slice(a.length));
+};
+// 여럿 중 고르기 — 줄이지 않은 것 먼저, 그다음 긴 것(없으면 '')
+const fullestOf = (cut, list) => list.filter((v) => fullerTitle(cut, v)).sort((p, q) => (cutTitle(p) ? 1 : 0) - (cutTitle(q) ? 1 : 0) || q.length - p.length)[0] || '';
+const NAVER_ART_RE = /^https:\/\/n\.news\.naver\.com\/mnews\/article\/\d{3}\/\d{10}$/;
+// 제목 칸 이름 — 네이버 응답의 칸 이름을 확인하지 못해(184차의 titleFull은 12/9 공개 데이터에서 안 먹음) 이름에 title·headline·subject가 든 칸만 · 본문(body·summary 등)은
+// 첫머리가 제목과 같아도 제목이 아니다
+const TITLE_KEY_RE = /title|headline|subject/i;
+// 찾아 둔 제목(기사 주소 → 제목) — 봇은 회차마다 직전 news.json으로 채운다(seedFullTitles · resetState가 비움). 구글 결과로 한 번 찾은 전체 제목은
+// 그 기사가 구글 검색에서 밀려나도 내 종목 뉴스 목록에 남아 있는 동안 지킨다
+const FULL_TITLES = new Map();
+export function seedFullTitles(news) {
+  for (const v of Object.values(news && typeof news === 'object' ? news : {}))
+    for (const n of (v && Array.isArray(v.items) ? v.items : [])) if (n && n.link && typeof n.title === 'string') FULL_TITLES.set(String(n.link), n.title.trim());
+}
 // 네이버 증권 종목 뉴스 — 응답 어디에 있든 매체 번호(officeId)·기사 번호(articleId)·시각(datetime)·제목(title)이 있는 것을 기사로 · 주소는 네이버 뉴스 기사 페이지
 export async function naverStockNews(code, now = Date.now()) {
   const j = await http(`https://m.stock.naver.com/api/news/stock/${code}?pageSize=20&page=1`, { as: 'json', timeout: EXTRA_NEWS_TIMEOUT });
@@ -532,10 +565,12 @@ export async function naverStockNews(code, now = Date.now()) {
     if (Array.isArray(x)) { for (const y of x) walk(y, depth + 1); return; }
     const o = String(x.officeId ?? '').trim(), a = String(x.articleId ?? '').trim(), ms = kstStamp(x.datetime);
     let title = plainText(x.title);
-    const full = plainText(x.titleFull), cut = title.replace(/(?:…|\.{3})$/, '');
-    if (full && cut !== title && full.startsWith(cut)) title = full; // 줄인 제목('…')이면 전체 제목
     if (title && /^\d{1,4}$/.test(o) && /^\d{1,12}$/.test(a) && freshNewsMs(ms, now)) {
       const link = `https://n.news.naver.com/mnews/article/${o.padStart(3, '0')}/${a.padStart(10, '0')}`;
+      // 줄인 제목이면 같은 기사 안의 더 긴 같은 제목 칸(TITLE_KEY_RE — 여럿이면 줄이지 않은 것·긴 것 먼저)·지난 회차에 찾아 둔 제목으로(186차)
+      const cut = cutTitle(title);
+      const full = cut && fullestOf(cut, [...Object.entries(x).filter(([k, v]) => TITLE_KEY_RE.test(k) && typeof v === 'string').map(([, v]) => plainText(v)), FULL_TITLES.get(link)]);
+      if (full) title = full;
       if (!seen.has(link)) { seen.add(link); out.push({ title, source: plainText(x.officeName), time: newsClock(ms), pubMs: ms, link, sentiment: tagSentiment(title) }); }
       return;
     }
@@ -1266,6 +1301,7 @@ export function resetState() {
   Object.assign(ai, { disabled: '', calls: 0, ok: 0, failures: 0, skipped: 0, lastModel: null });
   budget = null;
   runOut = {};
+  FULL_TITLES.clear(); // 찾아 둔 제목은 회차마다 새로(186차 — 봇은 직전 news.json으로 다시 채운다)
 }
 resetState();
 

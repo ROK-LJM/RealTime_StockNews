@@ -9266,6 +9266,80 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+// ---------- 186차 — 네이버 목록의 줄인 제목 ----------
+await test('네이버 증권 목록의 줄인 제목(\'...\')은 전체 제목으로(186차 — 12/9 14:21 news.json 네이버 기사 51건 중 13건이 40자 안팎에서 잘림) — 같은 기사 안의 더 긴 같은 제목 칸 → 지난 회차에 찾아 둔 것 → 함께 받은 구글 결과의 같은 기사 · 못 찾으면 그대로 · 기사 페이지(robots.txt가 봇·AI 목적 금지)는 안 엶', async () => {
+  const now = Date.now(), stamp = (ms) => new Date(ms + 9 * 3600e3).toISOString().replace(/\D/g, '').slice(0, 12);
+  const art = (o, a, min, title, more = {}) => ({ officeId: o, articleId: a, officeName: '세계일보', datetime: stamp(now - min * MIN), title, ...more });
+  const L = (o, a) => `https://n.news.naver.com/mnews/article/${o}/${a}`;
+  // ① 줄인 제목 알아보기 · 더 긴 같은 제목인지
+  const C = '지니언스, 3분기 실적 발표…영업이익 시장 기대 크게', CUT = C + '...', FULL = C + ' 못 미친 어닝 쇼크';
+  assert.deepEqual([CUT, C + ' …', '삼성전자 노사 합의…', '삼성전자 주가', '삼성전자...그 뒤', '...', '…', '', null, '삼성전자 2..', '삼성전자 ‥'].map(src.cutTitle),
+    [C, C, '삼성전자 노사 합의', '', '', '', '', '', '', '', '']);
+  assert.equal(src.fullerTitle(C, FULL), true);
+  assert.equal(src.fullerTitle(C, FULL.replace('발표…영업이익', '발표… 영업이익')), true, '띄어쓰기만 다르면 같은 제목');
+  assert.deepEqual([CUT, C + '…', C, C + ' ', null].map((s) => src.fullerTitle(C, s)), [false, false, false, false, false], '뒤가 점·줄임표뿐이거나 같은 제목이면 아님');
+  assert.equal(src.fullerTitle(C, '3분기 실적 발표한 지니언스…영업이익 시장 기대 크게 못 미친 어닝 쇼크'), false, '앞부분이 다르면 아님');
+  const pad = (n) => C + ' ' + '가'.repeat(n - C.length - 1);
+  assert.deepEqual([pad(200).length, src.fullerTitle(C, pad(200)), pad(201).length, src.fullerTitle(C, pad(201))], [200, true, 201, false], '200자까지(기사 본문 같은 긴 글은 아님)');
+  assert.equal(src.fullerTitle('증시 어디로 가나', '증시 어디로 가나 — 외국인 순매도 이어져'), false, '앞부분이 띄어쓰기 빼고 8자보다 짧으면 아님(일부러 …로 끝낸 짧은 제목)');
+  assert.equal(src.fullerTitle('증시 어디로 가나요', '증시 어디로 가나요 — 외국인 순매도 이어져'), true, '8자부터');
+  assert.deepEqual([src.tagSentiment(CUT).tone, src.tagSentiment(FULL).tone], ['neutral', 'neg'], '시험 제목 — 잘린 뒷부분에 악재 말');
+  // ② 네이버 응답 — 이름에 title·headline·subject가 든 칸의 더 긴 같은 제목(줄이지 않은 것 먼저, 그다음 긴 것 · HTML 엔티티 풂) · 본문 칸(summary 등)은 첫머리가 제목과 같아도 아님 ·
+  //    200자 넘는 글은 아님 · 지난 회차에 찾아 둔 것(seedFullTitles — 앞뒤 빈칸 뗌)
+  src.resetState();
+  const CUT2 = '지니언스, 83억원 규모 교환청구권 행사 — 자사주 EB 투자자 대거 차익 실...';
+  const FULL3 = '제2의 에이피알?…구다이글로벌 \'불편한 숫자\' 뜯어보니 [참견하는 기자]', CUT3 = '제2의 에이피알?…구다이글로벌 \'불편한 숫자\' 뜯어보니 [참견하는 기...';
+  const FULL5 = "지니언스 'NAC' 공공 수주 잇따라…보안 투자 확대 수혜 기대감 커져", CUT5 = "지니언스 'NAC' 공공 수주 잇따라…보안 투자 확대 수혜 기대감 커...";
+  NET.routes = routes({ naverNews: () => json([{ total: 5, items: [
+    art('022', '0004181677', 30, CUT, { headline: C + ' 못 미친…', seoTitle: FULL, titleLong: FULL + '에 주가 하락세 이어지나 시장 관심 집중…',
+      summary: FULL + ' — 지니언스가 3분기 실적을 발표했다. 영업이익은 시장 기대를 크게 밑돌았다.', body: '지니언스가 3분기 실적을 발표했다.' }),
+    art('018', '0006421561', 40, CUT2, { body: '지니언스, 83억원 규모 교환청구권 행사 — 자사주 EB 투자자 대거 차익 실현에 나섰다. ' + '가'.repeat(200) }),
+    art('215', '0001275463', 50, CUT3),
+    art('001', '0015000009', 55, '지니언스 노사…', { titleFull: '지니언스 노사… 임금 협상 타결' }),
+    art('001', '0015000010', 58, CUT5, { titleFull: FULL5.replace(/'/g, '&#39;') }),
+  ] }]) }); NET.calls = []; NET.blocked = [];
+  src.seedFullTitles(null); src.seedFullTitles('x');
+  src.seedFullTitles({ 278470: { items: [null, { title: ' ' + FULL3 + ' ', link: L('215', '0001275463') }] }, x: null, y: { items: 5 },
+    z: { items: [{ title: 5, link: L('001', '0015000009') }, { title: '링크 없음 — 지니언스 노사… 임금 협상 타결' }] } });
+  const nv = await src.naverStockNews('263860', now);
+  assert.deepEqual(nv.map((x) => x.title), [FULL, CUT2, FULL3, '지니언스 노사…', FULL5],
+    '제목 칸의 줄이지 않은 더 긴 같은 제목 · 본문 칸·200자 넘는 글은 아님 · 찾아 둔 것 · 앞부분이 짧은 제목은 그대로 · 엔티티 풂');
+  assert.equal(nv[0].sentiment.tone, 'neg', '호재·악재도 전체 제목으로');
+  src.resetState();
+  assert.equal((await src.naverStockNews('263860', now))[2].title, CUT3, '찾아 둔 제목은 회차마다 비움(봇은 직전 news.json으로 다시 채움)');
+  assert.deepEqual([callsTo(/n\.news\.naver\.com/), NET.blocked.length], [0, 0], '기사 페이지 안 엶');
+  // ③ 종목 뉴스(getNews) — 함께 받은 구글 결과에 같은 기사가 있으면 그 제목으로(관련도 거르기 전에 — 종목 이름이 잘린 뒷부분에만 있어도 남음) · 구글 쪽 '…' 제목은 그대로
+  const gRss = (rows) => `<?xml version="1.0"?><rss><channel>${rows.map(([t, min]) => `<item><title>${t} - 테스트일보</title><link>https://news.example.com/${encodeURIComponent(t)}</link><pubDate>${new Date(now - min * MIN).toUTCString()}</pubDate><source url="https://news.example.com">테스트일보</source></item>`).join('')}</channel></rss>`;
+  const N1 = '정부, 내년 사이버보안 예산 두 배로…공공기관 보안 사업 수주 기대 지니언스 주목', N1C = '정부, 내년 사이버보안 예산 두 배로…공공기관 보안 사업 수주 기대 ...';
+  const G3 = '지니언스 클라우드 보안 서비스 국내 첫 상용화…';
+  src.resetState();
+  NET.routes = routes({
+    news: () => text(gRss([[N1, 25], [FULL, 35], [G3, 80], [G3 + ' 공공 시장 공략', 90]])),
+    naverNews: () => json([{ items: [art('001', '0015000001', 20, N1C), art('022', '0004181677', 30, CUT)] }]),
+  }); NET.calls = []; NET.blocked = [];
+  const r3 = await src.getNews({ code: '263860', market: 'KR', name: '지니언스' });
+  assert.deepEqual(r3.items.map((x) => [x.title, x.link]), [[N1, L('001', '0015000001')], [FULL, L('022', '0004181677')], [G3, `https://news.example.com/${encodeURIComponent(G3)}`]],
+    '네이버 기사(더 새것)가 구글의 같은 기사 제목으로 남음 · 종목 이름이 잘렸던 기사도 · 구글의 일부러 …로 끝낸 제목은 그대로');
+  assert.equal(r3.items[1].sentiment.tone, 'neg', '호재·악재도 전체 제목으로');
+  // ④ 구글에도 없으면 줄인 제목 그대로(구글 검색에 실리면 그 회차에 바뀜) — 기사 페이지(n.news.naver.com)는 열지 않음(robots.txt가 모든 봇을 막고 AI·RAG 목적 접근을 금지 ·
+  //    그 주소는 가짜 네트워크에 등록하지 않아 열면 차단 기록에 남는다)
+  const F3C = "대한항공, 3분기 실적 발표…'영업이익 시장 기대 크게 못 미친 어...", N0 = '대한항공, 인천~부다페스트 신규 취항 기념식', G0 = '대한항공, 신규 항공기 30대 도입 계약 체결';
+  src.resetState();
+  NET.routes = routes({ news: () => text(gRss([[G0, 60]])), naverNews: () => json([{ items: [art('001', '0015000003', 10, F3C), art('001', '0015000000', 40, N0)] }]) }); NET.calls = []; NET.blocked = [];
+  const r4 = await src.getNews({ code: '003490', market: 'KR', name: '대한항공' });
+  assert.deepEqual(r4.items.map((x) => x.title), [F3C, N0, G0]);
+  assert.deepEqual([callsTo(/n\.news\.naver\.com/), NET.blocked.length], [0, 0], `기사 페이지 안 엶 — 차단된 호출: ${NET.blocked.join(', ')}`);
+  // ⑤ 봇 회차 — 직전 news.json에 있던 전체 제목을 씀(구글 검색에서 밀려난 뒤에도) · 새 줄인 제목은 그대로 · 기사 페이지 안 엶
+  const F7 = '삼성전자, 美 텍사스 테일러 공장서 2나노 양산 돌입…테슬라 AI칩 첫 출하 임박', F7C = '삼성전자, 美 텍사스 테일러 공장서 2나노 양산 돌입…테슬라 AI칩...';
+  const F8C = '삼성전자 노사, 임금 협상 잠정 합의…성과급 제도 개선안 담겨...';
+  const root = workspace();
+  writeData(root, 'news.json', { '005930': { ok: true, items: [{ title: F7, link: L('015', '0005012345'), source: '한국경제', time: '', pubMs: now - 30 * MIN }], summary: null } });
+  const r5 = await pipeline(root, { naverNews: (code) => json(code === '005930' ? [{ items: [art('015', '0005012345', 30, F7C), art('015', '0005012346', 25, F8C)] }] : []) });
+  const n5 = read(root, 'news.json')['005930'].items;
+  assert.deepEqual([F7, F7C, F8C].map((t) => n5.filter((x) => x.title === t).length), [1, 0, 1], r5.lines.join('\n').slice(-600));
+  assert.deepEqual([callsTo(/n\.news\.naver\.com/), NET.blocked.length], [0, 0], `기사 페이지 안 엶 — 차단된 호출: ${NET.blocked.join(', ')}`);
+});
+
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
