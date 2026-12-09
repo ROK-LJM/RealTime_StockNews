@@ -1155,7 +1155,7 @@ await test('화면 지연 경고(app.js): 장중 45분 · 개장 30분 뒤 · �
   const mixed = [...q('OPEN', 50, KR_NOON), ...q('CLOSE', 5, KR_NOON)];
   assert.equal(s('KR', mixed, null, KR_NOON), '', '가장 최근 시세 기준');
 });
-await test('아침 집중 갱신 계획(burst.mjs, 121차): 평일 08:00~10:00 · 매분 10초 눈금 · 다음 정규 회차(5분 눈금) 직전까지 · 09:00:10~09:10:10 개장 순간은 이어서 · 주말·휴장(국내 시세가 개장 전·장중 아님·오늘 휴장 기록)·국내 시세 없음이면 끝 · 워크플로가 되풀이 실행', async () => {
+await test('아침 집중 갱신 계획(burst.mjs, 121차): 평일 08:00~10:00 · 매분 10초 눈금 · 다음 정규 회차(5분 눈금) 직전까지 · 09:00:10 개장 첫 눈금은 5분 눈금이어도(185차 — 전엔 09:10:10까지 이어서) · 주말·휴장(국내 시세가 개장 전·장중 아님·오늘 휴장 기록)·국내 시세 없음이면 끝 · 워크플로가 되풀이 실행', async () => {
   const at = (hms, d = '2026-11-05') => T(`${d}T${hms}+09:00`);
   const q = (status = 'PREOPEN', extra = {}) => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: status }, { code: 'AAPL', market: 'US', ok: true, marketStatus: 'CLOSE' }], ...extra });
   const plan = burst.burstPlan;
@@ -1167,8 +1167,8 @@ await test('아침 집중 갱신 계획(burst.mjs, 121차): 평일 08:00~10:00 �
   assert.deepEqual(plan(at('08:59:30'), q()), { at: at('09:00:10') }, '09:00:10 첫 눈금은 5분 눈금이어도 받음(개장 순간)');
   assert.deepEqual(plan(at('09:00:10'), q('OPEN')), { at: at('09:00:10') }, '눈금 그 시각이면 바로');
   assert.deepEqual(plan(at('09:00:25'), q('OPEN')), { at: at('09:01:10') }, '다음 눈금');
-  assert.deepEqual(plan(at('09:04:20'), q('OPEN')), { at: at('09:05:10') }, '개장 순간은 5분 눈금에도 이어서');
-  assert.deepEqual(plan(at('09:10:05'), q('OPEN')), { at: at('09:10:10') }, '개장 순간 끝 눈금');
+  assert.deepEqual(plan(at('09:04:20'), q('OPEN')), { stop: '다음 회차' }, '개장 첫 눈금 뒤엔 5분 눈금에서 끝(185차 — 시작 시각을 몰라도)');
+  assert.deepEqual(plan(at('09:10:05'), q('OPEN')), { stop: '다음 회차' }, '09:10:10도 다음 회차(185차)');
   assert.deepEqual(plan(at('09:10:20'), q('OPEN')), { at: at('09:11:10') }, '그 뒤는 회차마다');
   assert.deepEqual(plan(at('09:14:20'), q('OPEN')), { stop: '다음 회차' });
   assert.deepEqual(plan(at('09:58:30'), q('OPEN')), { at: at('09:59:10') });
@@ -1180,11 +1180,11 @@ await test('아침 집중 갱신 계획(burst.mjs, 121차): 평일 08:00~10:00 �
   assert.deepEqual(plan(at('09:03:00'), q('OPEN', { closed: { KR: '2026-11-04', US: '2026-11-05' } })), { at: at('09:03:10') }, '다른 날·다른 시장 기록은 무관 — 다음 눈금은 10초 뒤');
   assert.deepEqual(plan(at('09:03:00'), { quotes: [{ code: 'AAPL', market: 'US', ok: true, marketStatus: 'OPEN' }] }), { stop: '국내 시세 없음' });
   assert.deepEqual(plan(at('09:03:00'), null), { stop: '국내 시세 없음' }, '파일 없음');
-  // 워크플로 — 마지막 단계가 0으로 끝나는 동안 되풀이(커밋·푸시), 회차 시간 제한은 08:55 회차의 집중 갱신(~09:10)보다 길게
+  // 워크플로 — 마지막 단계가 0으로 끝나는 동안 되풀이(커밋·푸시), 회차 시간 제한·되풀이 횟수는 집중 갱신보다 넉넉히(185차 전 08:55 회차는 09:14:10까지)
   const yml = fs.readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8');
   assert.match(yml, /node scripts\/burst\.mjs \|\| break/, '되풀이 실행');
-  assert.ok(+(yml.match(/^ {4}timeout-minutes: (\d+)/m) || [])[1] >= 28, '회차 시간 제한 — 08:55 회차(개장 순간을 이어 09:14:10까지)보다 길게');
-  assert.ok(+(yml.match(/for n in \$\(seq 1 (\d+)\)/) || [])[1] >= 20, '되풀이 횟수 — 08:56:10~09:14:10 19번');
+  assert.ok(+(yml.match(/^ {4}timeout-minutes: (\d+)/m) || [])[1] >= 28, '회차 시간 제한 — 넉넉히(08:55 회차는 개장 첫 눈금까지 · 185차 전엔 09:14:10까지)');
+  assert.ok(+(yml.match(/for n in \$\(seq 1 (\d+)\)/) || [])[1] >= 20, '되풀이 횟수 — 넉넉히(시작 시각을 모르면 08:56:10~09:04:10 9번 · 185차 전엔 19번)');
 });
 await test('개장 직후 집중 갱신(burst.mjs): 국내 시세·코스피·코스닥만 새 값 · 해외·휴장 기록·상장 시장·AI 끔·내 별칭은 그대로 · 받기 실패한 종목·지수는 직전 값(야후 지연 값으로 대신 안 함) · 지수 브리핑·분위기도 같은 값 · 파일 지문 다시 계산', async () => {
   const root = workspace();
@@ -2855,12 +2855,14 @@ await test('늦게 여는 날(46차): 수능일 10:00~16:30·새해 첫 거래�
   assert.equal(src.calmExpected([pre], at('2026-11-19T09:50:00'))[0].changePct, 0, '수능일 09:55 전은 되돌림');
   assert.equal(src.calmExpected([pre], at('2026-11-19T09:55:00'))[0].changePct, -1.96, '09:55부터 예상');
   assert.equal(src.calmExpected([pre], at('2026-11-18T09:50:00'))[0].changePct, -1.96, '평일은 08:55부터');
-  // 집중 갱신 — 10시 개장이면 09:00~11:00(개장 순간 10:00:10~10:10:10, 121차)
+  // 집중 갱신 — 10시 개장이면 09:00~11:00(개장 첫 눈금 10:00:10 — 185차, 전엔 10:10:10까지 이어서)
   const q = (s) => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: s }] });
   assert.deepEqual(burst.burstPlan(at('2026-11-19T08:55:30'), q('PREOPEN')), { stop: '창 밖' }, '수능일 08:55 회차는 끝');
   assert.deepEqual(burst.burstPlan(at('2026-11-19T09:55:30'), q('PREOPEN')), { at: at('2026-11-19T09:56:10') }, '09:55 회차');
   assert.deepEqual(burst.burstPlan(at('2026-11-19T09:59:30'), q('PREOPEN')), { at: at('2026-11-19T10:00:10') }, '10:00:10 첫 눈금은 이어서');
-  assert.deepEqual(burst.burstPlan(at('2026-11-19T10:10:05'), q('OPEN')), { at: at('2026-11-19T10:10:10') }, '개장 순간 끝 눈금');
+  assert.deepEqual(burst.burstPlan(at('2026-11-19T10:10:05'), q('OPEN')), { stop: '다음 회차' }, '10:10:10도 다음 회차(185차)');
+  assert.deepEqual(burst.burstPlan(at('2026-11-19T10:00:16'), q('OPEN'), at('2026-11-19T09:55:50')), { stop: '개장 뒤 회차' }, '개장 전에 시작한 회차는 10:00:10까지(185차)');
+  assert.deepEqual(burst.burstPlan(at('2026-11-19T09:04:20'), q('PREOPEN'), at('2026-11-19T09:00:50')), { stop: '다음 회차' }, '9시는 개장 순간이 아님');
   assert.deepEqual(burst.burstPlan(at('2026-11-19T10:14:20'), q('OPEN')), { stop: '다음 회차' });
   assert.deepEqual(burst.burstPlan(at('2026-11-19T10:59:20'), q('OPEN')), { stop: '창 끝' }, '11:00 넘는 눈금');
   // 정규장 종가 — 수능일 16:30 시세(시간외 단일가 17시 전)는 closeFix · 놓쳤으면 야후 일봉 종가(시각은 그날 마감 16:30)
@@ -9214,6 +9216,54 @@ await test('종목 뉴스는 네이버 증권(국내)·야후 파이낸스(미�
   assert.ok(!help.includes('기사는 구글 뉴스 검색에 잡힌 뒤에야 받을 수 있어'), '예전 말 없음');
   src.resetState();
   NET.routes = [];
+});
+
+await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받고 끝 — 바로 뒤 09:00 회차가 뉴스·공시·AI·텔레그램을 돈다(185차, 12/9 사용자 \'주식은 정보를 누가 더 빨리 얻느냐\' — 전엔 08:55 회차가 09:00:10~09:14:10을 이어 받아 09:00·09:05 회차가 취소되고 뉴스·공시가 08:45~09:15 30분 동안 안 바뀌었다, 12/4·12/7~12/9) · 시작 시각은 워크플로가 BURST_T0로 · 모르면 다음 5분 눈금 직전까지', async () => {
+  const at = (hms, d = '2026-12-10') => T(`${d}T${hms}+09:00`);
+  const q = (status = 'PREOPEN') => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: status }] });
+  const plan = burst.burstPlan, s0855 = at('08:55:50'), s0901 = at('09:01:05');
+  // ① 08:55 회차(개장 전에 이 단계를 시작) — 08:56:10~09:00:10을 받고 그다음 눈금에서 끝
+  assert.deepEqual(plan(at('08:55:50'), q(), s0855), { at: at('08:56:10') }, '개장 전 눈금');
+  assert.deepEqual(plan(at('08:59:30'), q(), s0855), { at: at('09:00:10') }, '개장 첫 눈금은 5분 눈금이어도 받음');
+  assert.deepEqual(plan(at('09:00:10'), q('OPEN'), s0855), { at: at('09:00:10') }, '눈금 그 시각');
+  assert.deepEqual(plan(at('09:00:16'), q('OPEN'), s0855), { stop: '개장 뒤 회차' }, '첫 눈금을 받았으면 끝 — 09:00 회차가 이어 받음');
+  // ② 09:00 회차(개장 뒤에 시작) — 다음 5분 눈금 직전까지 · 개장 순간(09:00:00) 뒤 첫 눈금 전에 시작한 것도 개장 뒤 회차
+  assert.deepEqual(plan(at('09:01:05'), q('OPEN'), s0901), { at: at('09:01:10') });
+  assert.deepEqual(plan(at('09:03:20'), q('OPEN'), s0901), { at: at('09:04:10') });
+  assert.deepEqual(plan(at('09:04:20'), q('OPEN'), s0901), { stop: '다음 회차' }, '09:05:10은 09:05 회차');
+  assert.deepEqual(plan(at('09:00:16'), q('OPEN'), at('09:00:05')), { at: at('09:01:10') }, '09:00:05에 시작했으면 이어 받음');
+  // ③ 시작 시각을 모르면(직접 실행) 첫 눈금 뒤 다음 5분 눈금 직전까지
+  assert.deepEqual(plan(at('09:00:16'), q('OPEN')), { at: at('09:01:10') });
+  assert.deepEqual(plan(at('09:04:20'), q('OPEN')), { stop: '다음 회차' });
+  // ④ 시작 시각 읽기 — 워크플로의 BURST_T0(초) · 없거나 0·글자·초가 아닌 수면 모름
+  assert.equal(burst.stepStart('1796864150'), 1796864150000, '초 → ms');
+  assert.ok([undefined, null, '', '0', 'abc', '-5', '12345', 'Infinity'].every((v) => Number.isNaN(burst.stepStart(v))), '없거나 이상하면 모름');
+  // ⑤ burstOnce — 워크플로가 넘긴 시작 시각으로: 08:55 회차는 09:00:10을 받고 다음 부름에서 끝(더 받지 않음) · 09:00 회차는 이어 받음
+  const root = workspace();
+  writeData(root, 'quotes.json', { quotes: [{ code: '005930', market: 'KR', name: '삼성전자', currency: 'KRW', price: 70000, prevClose: 70000, change: 0, changePct: 0, marketStatus: 'PREOPEN', asOf: '2026-12-10T08:55:23+09:00', ok: true }] });
+  NET.routes = routes({ krPct: { '005930': 1.2 }, krAt: at('09:00:11') });
+  NET.calls = []; NET.bodies = []; NET.blocked = [];
+  let now = at('08:59:50');
+  const sleep = async (ms) => { now += ms; };
+  const prevT0 = process.env.BURST_T0;
+  try {
+    process.env.BURST_T0 = String(s0855 / 1000);
+    assert.equal(await burst.burstOnce({ root, clock: () => now, sleep }), 'written', '개장 첫 눈금');
+    assert.equal(now, at('09:00:10'));
+    assert.equal(read(root, 'quotes.json').quotes[0].marketStatus, 'OPEN');
+    const calls = NET.calls.length;
+    now = at('09:00:16');
+    assert.equal(await burst.burstOnce({ root, clock: () => now, sleep }), '개장 뒤 회차', '08:55 회차는 끝');
+    assert.equal(NET.calls.length, calls, '더 받지 않음');
+    process.env.BURST_T0 = String(s0901 / 1000);
+    now = at('09:01:05');
+    assert.equal(await burst.burstOnce({ root, clock: () => now, sleep }), 'written', '09:00 회차는 이어 받음');
+    assert.equal(now, at('09:01:10'));
+  } finally { if (prevT0 === undefined) delete process.env.BURST_T0; else process.env.BURST_T0 = prevT0; }
+  assert.equal(burst.exitCodeOf('개장 뒤 회차'), 3, '되풀이 멈춤');
+  // ⑥ 워크플로 — 되풀이 전에 이 단계를 시작한 시각을 BURST_T0로
+  const yml = fs.readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8');
+  assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
 // ---------- 정리 · 결과 ----------
