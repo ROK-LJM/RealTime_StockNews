@@ -760,7 +760,7 @@ const alertDownOk = (t) => ALERT_HARD_RE.test(t) && !/예고/.test(t); // 내린
 const SHORT_ALERT_RE = /공매도\s?(?:과열|금지)/;
 const shortAlert = (t) => SHORT_ALERT_RE.test(t) && !/해제|종료|재개/.test(t);
 // '반등 열쇠·조건·가능성·기대·여부·시도·신호·불씨…'의 반등은 전망 말이라 오름 말로 세지 않는다(135차, 봇과 같음) · '반등 전망·여지·여력·시나리오'도(173차)
-const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
+const UP_RE = /상승|(?<!(?:원화|달러|엔화|유로)\s?)강세|급등|반등(?!['’"”]?\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오))|↑|오름|올라|올랐|오른(?!쪽|손|팔)|치솟|솟구|폭등|껑충|뛰었|훨훨|불기둥|랠리|들썩|상한가|신고가/;
 // '…2.80% 조정'·'조정세'·'조정 국면'도 내림 말('목표가 상향 조정'처럼 방향이 붙은 조정은 아님) · '밀렸다'도(170차 — '안 밀렸다'는 아님, scripts/sources.mjs와 같음)
 const DOWN_RE = /하락|(?<!(?:원화|달러|엔화|유로)\s?)약세|급락|↓|내림|내려|내린|내렸|떨어|폭락|하한가|신저가|주춤|추락|증발|반토막|휘청|무너|붕괴|곤두박질|주저앉|미끄러|뒷걸음|고꾸라|털썩|빠졌|밀려(?!들)|밀린|(?<!안\s?)밀렸|[\d.]+%\s*조정|조정\s*(?:국면|장세|세|받)/;
 // 'ㆍ'·'・'도 가운뎃점으로 세고, 꼭지 뒤에 이름만 늘어놓은 모음('[유통가 오늘] 코웨이ㆍ이랜드이츠ㆍLG생활건강')도 나열(127차 — 11/30 LG생활건강 -5.94%의 이유가 이 제목이었다)
@@ -777,21 +777,35 @@ const condOff = (t) => String(t).replace(COND_MOVE_RE, (m) => ' '.repeat(m.lengt
 const titleDir = (t) => dirRaw(condOff(t));
 // 이름 뒤 10자 — 그 안에서 시작한 뒤집는 말은 끝까지 본다(155차, 봇과 같음)
 const segAfter = (t, at) => { const w = t.slice(at, at + 40); let end = 10; for (const re of [FLIP_DOWN_RE, FLIP_UP_RE]) for (const m of w.matchAll(re)) if (m.index < 10) end = Math.max(end, m.index + m[0].length); return w.slice(0, end); };
+// 양보 마디(176차, 봇과 같음 — 태그가 지우는 175차 양보 꼴 중 '…에도(불구하고)'의 자리('…했지만'은 방향에선 그대로) · 아래 TARGET_RE부터 nameAt까지는 scripts/sources.mjs와 글자까지 같음)
+const TARGET_RE = /목표\s?(?:주)?가[^,…"”']{0,15}?(하향|↓|낮춰|낮춘|낮췄|내려|내린|내렸|상향|↑|높여|높인|높였|올려|올린|올렸)/;
+const PAST_SS = Array.from({ length: 399 }, (_, i) => String.fromCharCode(0xac00 + i * 28 + 20)).join('');
+const CONCEDE_RE = new RegExp(`(^|[…,|?!\\]]|\\.{2,}|[·ㆍ‧∙•]{2,})(?:(?!\\.{2}|[·ㆍ‧∙•]{2})[^…,|?!\\]]){1,30}?(?:에도(?:\\s?불구하고)?|[${PAST_SS}]지만)(?=[\\s,.…'"‘’“”!?·]|$)`, 'g');
+const CONCEDE_TIME_RE = /(?:올해|내년|이번|지난해|작년|금년|내후년|상반기|하반기|분기|연말|연초|주말|오늘|내일|지금|현재|장중|오후|오전|당분간|향후|이날|이후|최근|그동안|이달|다음\s?(?:주|달)|당일|연중|연내|\d\s?(?:월|일|년))에도(?:\s?불구하고)?$/;
+const concedeOff = (m, a, at, s) => (CONCEDE_TIME_RE.test(m) || (TARGET_RE.test(m) && !titleDir(s.slice(at + m.length).split(/[…,|?!]|\.{2}|[·ㆍ‧∙•]{2}/)[0]))
+  || (/지만$/.test(m) && /[은는]\s/.test(m) && /^[\s'"‘’“”]*[^\s…,|?!]{1,10}[은는]\s/.test(s.slice(at + m.length))) ? m : a + ' ');
+const concedeSpans = (t) => { const out = []; String(t).replace(CONCEDE_RE, (m, a, at, s) => { if (!/지만$/.test(m) && concedeOff(m, a, at, s) !== m) out.push([at + a.length, at + m.length]); return m; }); return out; };
+const concedeBlank = (t, at = -1) => concedeSpans(t).reduce((s, [a, b]) => (at >= a && at < b ? s : s.slice(0, a) + ' '.repeat(b - a) + s.slice(b)), String(t));
+const nameAt = (t, names) => { for (const n of names || []) { const i = n ? String(t).indexOf(n) : -1; if (i >= 0) return i; } return -1; };
 // 그 종목의 방향 — 한 제목에 여러 종목이면('[특징주] 삼성전자 '상승' SK하이닉스 1%대 '하락'') 종목 이름 바로 뒤 10자 안의
-// 오름·내림 말로, 없으면 제목 전체로 판단
+// 오름·내림 말로, 없으면 제목 전체로 판단 · 그 이름이 들지 않은 '…에도' 양보 마디를 빈칸으로 한 제목에서 먼저 보고, 방향이 없으면 이름 뒤에 온 양보 마디가 있을 때만 예전대로(176차, 봇과 같음)
 function nameDir(t, names) {
   const u = condOff(t); // 조건 말을 지운 제목(173차, 봇과 같음)
-  for (const n of names || []) {
-    const i = n ? t.indexOf(n) : -1;
-    if (i < 0) continue;
-    const seg = segAfter(u, i + n.length); // 그 안에서 시작한 뒤집는 말은 끝까지(155차)
-    const d = dirRaw(seg);
-    if (d) return d;
-    // 10자 안에 없으면 그 이름이 든 절(…·...·쉼표·쌍반점까지)에서 — 'A·B·C 휘청...D·E는 상승'의 A는 내림(36차)
-    const rest = u.slice(i + n.length), cut = rest.search(/\.\.\.|…|,|;/);
-    if (cut > 0) { const c = dirRaw(rest.slice(0, cut)); if (c) return c; }
-  }
-  return dirRaw(u);
+  const dirIn = (s) => {
+    for (const n of names || []) {
+      const i = n ? t.indexOf(n) : -1;
+      if (i < 0) continue;
+      const seg = segAfter(s, i + n.length); // 그 안에서 시작한 뒤집는 말은 끝까지(155차)
+      const d = dirRaw(seg);
+      if (d) return d;
+      // 10자 안에 없으면 그 이름이 든 절(…·...·쉼표·쌍반점까지)에서 — 'A·B·C 휘청...D·E는 상승'의 A는 내림(36차)
+      const rest = s.slice(i + n.length), cut = rest.search(/\.\.\.|…|,|;/);
+      if (cut > 0) { const c = dirRaw(rest.slice(0, cut)); if (c) return c; }
+    }
+    return dirRaw(s);
+  };
+  const at = nameAt(t, names);
+  return dirIn(concedeBlank(u, at)) || (concedeSpans(u).some(([a]) => at < a) ? dirIn(u) : 0); // 이름을 모르면(at<0) 양보 마디가 있기만 하면 예전대로
 }
 // 증권사 리포트 요약('[리포트 브리핑]심텍, … 목표가 180,000원 - 교보증권') — 목표가와 함께 나와 대개 좋은 쪽이라 나쁜 말이 없으면 오름으로 본다
 const REPORT_RE = /^\[리포트\s?브리핑\]|목표가\s*[\d,]+\s*원/;
@@ -817,7 +831,7 @@ const SPEC_RE = /지지선|저항선|과매도|과매수|\bRSI\b|기술적\s*분
 // 물음표 없이 '…이유는·까닭은·배경은·비결은'으로 끝나는 제목도 같은 등급(136차, 봇과 같음)
 // 개별 주식선물 시황 꼭지('[코스피 지수선물 옵션] …')도 같은 등급(132차, 봇과 같음) // 끝 '…노려라·…눈여겨 봐라·…주목을' 종목 추천 꼭지(127차 — 11/30 대덕전자 +9.74%의 이유가 11/29 '…삼성전기·대덕전자 눈여겨 봐라')
 // 오르내림 말 없는 '반등 기대·가능성·열쇠…' 전망 글도 같은 등급 · 내린 날엔 이유 아님(172차, 봇과 같음 — 12/4 심텍 -9.64%의 이유가 '다시 주목받는 부품주…삼성전기·대덕전자·심텍 '반등 기대'')
-const OUTLOOK_RE = /반등\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오)/;
+const OUTLOOK_RE = /반등['’"”]?\s?(?:의\s)?(?:열쇠|조건|해법|관건|과제|가능성|기대|모색|시도|신호|여부|변수|카드|발판|계기|돌파구|전략|시점|불씨|채비|위해|하려면|위한|할까|하나|올까|될까|나설까|전망|여지|여력|시나리오)/;
 const outlookNews = (t) => (OUTLOOK_RE.test(t) || String(t).search(COND_MOVE_RE) >= 0) && titleDir(t) === 0; // 오르내림 말이 조건 말뿐인 제목도(173차, 봇과 같음)
 const weakTitle = (t) => { const c = coreTitle(t); return roundupTitle(c) || REPORT_RE.test(c) || SPEC_RE.test(c) || flowWordsOnly(c) || outlookNews(c); };
 // '소식에도'·'불구'처럼 거스르는 말이 있으면 호재·악재 낱말로 방향을 짐작하지 않는다
@@ -826,7 +840,7 @@ const CONTRA_RE = /에도[\s,.…'"‘’“”]|에도$|불구|무색/;
 function newsDir(it, names) {
   const d = nameDir(it.title, names);
   if (d) return d;
-  if (CONTRA_RE.test(it.title)) return 0;
+  if (CONTRA_RE.test(concedeBlank(it.title, nameAt(it.title, names)))) return 0; // 그 이름이 들지 않은 양보 마디는 지운 뒤(176차, 봇과 같음)
   const tone = it.sentiment && it.sentiment.tone;
   return tone === 'pos' ? 1 : tone === 'neg' ? -1 : REPORT_RE.test(it.title) ? 1 : 0;
 }

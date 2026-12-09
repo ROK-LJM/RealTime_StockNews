@@ -2064,9 +2064,12 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   const ai = it('현대차그룹, AI 인프라 확충…2029년 새만금서 GPU 1만장 운영 추진', 14);
   const fall = it('78만원 갔던 현대차, 28만원까지 추락…피지컬 AI ETF도 최대 59%↓', 9);
   assert.equal(pick([ai, fall], -3.55, ['현대차']), fall.title, '같은 방향 기사 먼저');
-  // '~에도'가 있으면 호재 태그로 방향을 짐작하지 않는다
-  const despite = it('SK하이닉스, 사상 최대 실적에도 차익실현 매물', 13, 'pos');
-  assert.equal(pick([despite], -3.2, ['SK하이닉스']), despite.title, "'실적에도' — 호재 태그여도 내린 날 이유로 남김");
+  // '~에도'가 있으면 호재 태그로 방향을 짐작하지 않는다 — 175차부터 태그는 양보 쪽('…실적에도') 낱말을 안 세어 이 제목의 실제 태그는 중립, 176차부터 그 이름이 들지 않은
+  // 양보 마디는 지운 뒤 거스르는 말을 본다 · 태그가 지우지 않는 양보(목표가 바꿈 — 175차)는 '에도'로 방향 모름 그대로
+  const despite = it('SK하이닉스, 사상 최대 실적에도 차익실현 매물', 13, src.tagSentiment('SK하이닉스, 사상 최대 실적에도 차익실현 매물').tone);
+  assert.equal(pick([despite], -3.2, ['SK하이닉스']), despite.title, "'실적에도' — 내린 날 이유로 남김");
+  const tgt = it('SK하이닉스 목표가 하향에도 매수 유지', 13, 'neg');
+  assert.equal(pick([tgt], 3.2, ['SK하이닉스']), tgt.title, "목표가 하향에도 — 태그가 지우지 않는 양보라 '에도'로 방향 모름, 오른 날에도 남김");
   // 리포트 요약 — 심텍 -5.32%
   const rep = it("[리포트 브리핑]심텍, '순항 중인 성과 속 제한적인 외부 영향' 목표가 180,000원 - 교보증권", 14);
   const pcb = it('반도체 기판 투자 다시 살아나나… 태성·심텍·티엘비도 러브콜 봇물', 10); // 예전 표본 '…대덕전자·심텍·이수페타시스 노려라'는 127차부터 추천 꼭지라 맨 뒤
@@ -8437,8 +8440,8 @@ await test("전망 반등 글(172차, 봇·화면 — 12/4 심텍 -9.64%·대덕
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
   const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
   // 전망 반등 말 목록은 UP_RE가 오름 말로 세지 않는 목록(135차)과 같다 · 화면 = 봇
-  const list135 = srcJs.match(/const UP_RE = \/.*?반등\(\?!\\s\?\(\?:의\\s\)\?\(\?:([^)]+)\)\)/)[1], listOut = srcJs.match(/const OUTLOOK_RE = \/반등\\s\?\(\?:의\\s\)\?\(\?:([^)]+)\)\//)[1];
-  assert.equal(listOut, list135, '전망 반등 목록 = UP_RE 135차 목록');
+  const m135 = srcJs.match(/const UP_RE = \/.*?반등\(\?!(\[[^\]]*\]\?)?\\s\?\(\?:의\\s\)\?\(\?:([^)]+)\)\)/), mOut = srcJs.match(/const OUTLOOK_RE = \/반등(\[[^\]]*\]\?)?\\s\?\(\?:의\\s\)\?\(\?:([^)]+)\)\//);
+  assert.deepEqual([mOut[1], mOut[2]], [m135[1], m135[2]], '전망 반등 목록 = UP_RE 135차 목록(반등 뒤 닫는 따옴표 꼴도 — 176차)');
   assert.equal(appJs.match(/const OUTLOOK_RE = (\/.+\/);/)[1], srcJs.match(/const OUTLOOK_RE = (\/.+\/);/)[1], '화면 = 봇 OUTLOOK_RE');
   const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
   const f = vm.runInNewContext(`${block}; ({ pickReasonNews, weakTitle, outlookNews })`, {});
@@ -8698,6 +8701,55 @@ await test("양보 꼴은 그 뒤가 그날 일(175차, 봇 — '삼성전자 '1
   const drop = 'Apple Stock Drops Despite Fiscal Q4 Earnings Beat', rise = 'Nvidia (NVDA) Shares Rise Despite Baird Downgrade and Morgan Stanley Removing as Top Pick';
   assert.deepEqual([pick(drop, 3, ['애플']), pick(drop, -3, ['애플'])], [null, drop], 'Drops Despite Beat — 오른 날 이유 아님, 내린 날 이유');
   assert.deepEqual([pick(rise, -3, ['엔비디아']), pick(rise, 3, ['엔비디아'])], [null, rise], 'Rise Despite Downgrade — 내린 날 이유 아님, 오른 날 이유');
+});
+await test("양보 마디는 방향에서도 빼고 봄(176차, 봇·화면 같음 — '[특징주] 엔비디아가 공식 파트너로 낙점…삼성전기, 코스피 약세에도 3% ↑'의 삼성전기가 이름 뒤 10자 '코스피 약세'로 내림, '수주 풍년에도…HD한국조선해양, 목표주가 '뚝''은 악재 태그인데 '에도'라 방향 모름이었다): 그 이름이 들지 않은 '…에도' 마디를 지운 제목에서 먼저 · 방향이 없으면 이름 뒤에 온 양보 마디가 있을 때만 예전대로 · '…했지만'은 방향에선 그대로 · 따옴표 닫힌 ''W자 반등' 기대'도 전망 · '무배당'은 악재", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const botJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ nameDir, pickReasonNews, outlookNews })`, {});
+  const dir = (t, names) => { const a = src.nameDir(t, names), b = f.nameDir(t, names); assert.equal(b, a, '봇·화면 같음: ' + t); return a; };
+  // ① 그 이름이 들지 않은 '…에도' 마디는 지우고 봄(175차까지 반대·모름)
+  for (const [t, nm, want] of [
+    ['[특징주] 엔비디아가 공식 파트너로 낙점…삼성전기, 코스피 약세에도 3% ↑', '삼성전기', 1], ['삼성SDI 주가, 양대지수 동반 강세에도 하락', '삼성SDI', -1],
+    ["삼성E&A 주가, 양대지수 강세에도 6%대 털썩…국내증시 흐름과 '엇박자'", '삼성E&A', -1], ['한화솔루션·한화솔루션우, 코스피·코스닥 동반 하락에도 나란히 강세', '한화솔루션', 1],
+    ["[속보] 안랩 장초반 VI 두 차례 발동…주가 증시 급락에도 11% '껑충'", '안랩', 1], ['엔비디아 4% 하락에도…SK하이닉스 프리마켓서 2% 상승 [줍줍리포트]', 'SK하이닉스', 1],
+    ['美반도체 2.5% 반등에도 SK하이닉스 외국인 매도 지속…40조 자사주가 주가 방어', 'SK하이닉스', 0], ['[뉴욕증시 마감시황] 필라델피아 반도체지수 3.4% 급락에도…SK하이닉스는 버텨냈다', 'SK하이닉스', 0],
+    ["[증시키워드] 반도체 급락에도 'W자 반등' 기대…HLB FDA 심사·한화오션 美 군함 수주 주목", '한화오션', 0],
+    ["美반도체 4% 반등에도 SOXL 주간 40% 폭락…외국인 2.8조 매도한 '삼전닉스', 월요일 분수령", '삼성전자', -1]])
+    assert.equal(dir(t, [nm]), want, `양보 마디 지움 [${nm}] ${t}`);
+  // ② 그대로 두는 것 — 이름 뒤에 온 양보 마디에만 오르내림 말(그 종목 일) · 제 이름이 든 마디 · '…했지만'
+  assert.equal(dir("삼성전자, 주가 급락에도…이익 전망 '상향'", ['삼성전자']), -1, '이름 뒤 양보 마디에만 방향 — 그대로');
+  assert.deepEqual([dir('삼성전자·SK하이닉스 하락에도 SFA반도체 12% 급등', ['삼성전자']), dir('삼성전자·SK하이닉스 하락에도 SFA반도체 12% 급등', ['SFA반도체'])], [-1, 1], '제 이름이 든 마디는 그대로');
+  assert.equal(dir('삼성전자, 역사적 급락했지만...KB證 “반등 전환점”', ['삼성전자']), -1, "'…했지만'은 방향에선 그대로");
+  assert.equal(dir('가나 상승에도…다라 하락, 마바 상승', ['다라']), -1, '빈칸은 같은 길이 — 이름 뒤 10자 자리 그대로');
+  assert.equal(dir('삼성전자·SK하이닉스 하락에도 SFA반도체 12% 급등', ['SEC', '삼성전자']), -1, '이름이 여럿이면 제목에 든 이름의 자리로');
+  // ③ 따옴표 닫힌 반등 전망(''W자 반등' 전망'·'반등” 전망'·'‘V자 반등’의 열쇠')은 오름 말이 아님 · 전망 글
+  for (const t of ["삼성전자·SK하이닉스 역대급 저평가···11월부터 'W자 반등' 전망", '삼전닉스, 여기가 바닥인가···증권가 “코스피 W자 바닥 확인, 삼전닉스 11월 반등” 전망', '가나 연말 ‘V자 반등’의 열쇠', '가나 "연말 반등" 기대']) {
+    assert.equal(dir(t, ['삼성전자']), 0, '따옴표 반등 전망: ' + t);
+    assert.deepEqual([src.outlookNews(t), f.outlookNews(t)], [true, true], '전망 글: ' + t);
+  }
+  assert.equal(dir('SK하이닉스, 솔리다임 상장 철회에 4.42%↑…반등 기대', ['SK하이닉스']), 1, '그날 오름 말이 함께면 그대로');
+  assert.equal(dir("가나 'V자 반등' 성공", ['가나']), 1, '따옴표 반등 뒤가 전망 말이 아니면 오름');
+  // ④ 이유 고르기 — 지운 제목에 '에도'가 없으면 태그로 방향(봇·화면 같음)
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title) => ({ title, pubMs: Date.parse('2026-12-08T11:00:00+09:00'), sentiment: src.tagSentiment(title) });
+  const both = (t, pct, names) => { const a = src.pickReasonNews([it(t)], pct, '20261208', kst, names), b = f.pickReasonNews([it(t)], pct, '20261208', kst, names); assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음'); return a?.title ?? null; };
+  const hd = "수주 풍년에도…HD한국조선해양, 목표주가 '뚝'";
+  assert.deepEqual([both(hd, 3, ['HD한국조선해양']), both(hd, -3, ['HD한국조선해양'])], [null, hd], '악재 태그 — 오른 날 이유 아님, 내린 날 이유');
+  const sem = '[특징주] 엔비디아가 공식 파트너로 낙점…삼성전기, 코스피 약세에도 3% ↑';
+  assert.deepEqual([both(sem, -3, ['삼성전기']), both(sem, 3, ['삼성전기'])], [null, sem], '삼성전기 3% ↑ — 내린 날 이유 아님, 오른 날 이유');
+  // ⑤ '무배당'은 배당이 아니라 악재
+  const tk = (t) => [src.tagSentiment(t).tone, src.tagSentiment(t).keywords.join(',')];
+  assert.deepEqual(tk('1.4조 자사주 소각에도 주주들 손에는 "한푼도 없다"…삼성SDI, 2027년까지 "무배당"'), ['neg', '무배당'], '무배당');
+  assert.deepEqual(tk('“영업이익률 3%·4년 연속 무배당…삼성SDI, 흑자전환 뒤 가려진 민낯”'), ['neutral', '흑자,무배당'], '무배당 — 흑자와 1:1');
+  assert.deepEqual(tk('가나 배당 확대'), ['pos', '배당,확대'], '배당은 그대로');
+  // ⑥ 화면의 양보 꼴·방향 말 줄은 봇과 글자까지 같음
+  const stmt = (s, n) => { const m = s.match(new RegExp(`\\n(?:export )?(const ${n} = [^\\n]*(?:\\n[ \\t][^\\n]*)*)`)); assert.ok(m, n); return m[1].replace(/\r/g, ''); };
+  for (const n of ['TARGET_RE', 'PAST_SS', 'CONCEDE_RE', 'CONCEDE_TIME_RE', 'concedeOff', 'concedeSpans', 'concedeBlank', 'nameAt', 'UP_RE', 'DOWN_RE', 'OUTLOOK_RE', 'FLIP_UP_RE', 'FLIP_DOWN_RE', 'COND_MOVE_RE', 'CONTRA_RE', 'dirRaw', 'condOff', 'titleDir', 'segAfter'])
+    assert.equal(stmt(appJs, n), stmt(botJs, n), '화면·봇 글자까지 같음: ' + n);
+  const ret = 'return dirIn(concedeBlank(u, at)) || (concedeSpans(u).some(([a]) => at < a) ? dirIn(u) : 0);';
+  assert.ok(appJs.includes(ret) && botJs.includes(ret), 'nameDir 끝 줄 같음');
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
