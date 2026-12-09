@@ -8796,6 +8796,51 @@ await test("뒤집는 말·자사주 매입 끝·전망 반등 더함(177차, �
   const stmt = (s, n) => { const m = s.match(new RegExp(`\\n(?:export )?(const ${n} = [^\\n]*(?:\\n[ \\t][^\\n]*)*)`)); assert.ok(m, n); return m[1].replace(/\r/g, ''); };
   for (const n of ['OUTLOOK_G', 'segAfter', 'UP_RE', 'OUTLOOK_RE']) assert.equal(stmt(appJs, n), stmt(botJs, n), '화면·봇 글자까지 같음: ' + n);
 });
+await test("시장 국면 말은 그 종목 오르내림·호재·악재 아님(178차, 봇·화면 방향과 봇 태그 — 12/9 삼성E&A -4.22%의 급등락 기록 이유가 12/8 '삼성E&A: 수주도 크게 늘었고 이익 체력으로 하락장을 버텨내는 중'이었고, '급락장 뚫고 … 에이피알 나홀로 웃었다'가 내림·악재, '[특징주]하락장 속 로봇주 강세…휴림로봇 27%…'가 방향 모름이던 것)", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const botJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ nameDir, pickReasonNews })`, {});
+  const dir = (t, nm = '가나') => { const a = src.nameDir(t, [nm]), b = f.nameDir(t, [nm]); assert.equal(b, a, '봇·화면 같음: ' + t); return a; };
+  const tk = (t) => { const s = src.tagSentiment(t); return [s.tone, s.keywords.join(',')]; };
+  // ① 시장 국면 말(붙여 쓴 '…장'과 '…장세')은 방향·태그에서 안 셈 — 낱말마다
+  for (const w of ['하락장', '상승장', '약세장', '강세장', '급락장', '급등장', '폭락장', '폭등장', '하락 장세', '강세 장세', '급락 장세', '상승장세']) {
+    const t = `가나, ${w} 속 버텨`;
+    assert.equal(dir(t), 0, '국면 말 방향 아님: ' + t);
+    assert.deepEqual(tk(t), ['neutral', ''], '국면 말 태그 아님: ' + t);
+  }
+  // ② 실제 제목 — 국면 말을 빼면 그날 말만 남는다
+  for (const [t, nm, want, tag] of [
+    ['급락장 뚫고 … 에이피알 나홀로 웃었다', '에이피알', 0, ['neutral', '']],
+    ["해킹에 공장 15곳 멈췄다더니…LG엔솔 하락장서 '반전'", 'LG엔솔', 0, ['neutral', '']],
+    ["[특징주]하락장 속 로봇주 강세…휴림로봇 27%·빅웨이브로보틱스 13% '상승'", '휴림로봇', 1, ['pos', '상승,강세']],
+    ['삼성E&A: 수주도 크게 늘었고 이익 체력으로 하락장을 버텨내는 중', '삼성E&A', 0, ['pos', '수주']],
+    ['[마켓 인사이트] 급락장 뚫은 로봇주…삼성·현대차 휴머노이드 양산 경쟁에 시장 주목', '현대차', 0, ['neutral', '']],
+    ['가나, 하락장에서 홀로 상승', '가나', 1, ['pos', '상승']], ['가나, 하락장 속 3% 급락', '가나', -1, ['neg', '급락']]]) {
+    assert.equal(dir(t, nm), want, '방향: ' + t);
+    assert.deepEqual(tk(t), tag, '태그: ' + t);
+  }
+  assert.equal(dir('급락장 속 가나 3%대 상승 다 급락'), 1, '국면 말 빈칸은 같은 길이 — 이름 뒤 10자 창 자리 그대로');
+  // ③ 그대로 — 띄어 쓴 '급락 장 마감'·'하락장 마감'(그날 장을 마친 말)·'약세장 진입·강세장 돌입'(그날 들어선 것)·'하락장기화'·'조정 장세'(예전대로 내림 말)
+  for (const [t, want, tag] of [
+    ['11월 1주차 가나 주가 급락 장 마감', -1, ['neg', '급락']], ['가나 하락장 마감', -1, ['neg', '하락']], ['가나 하락장마감', -1, ['neg', '하락']],
+    ['가나 약세장 진입', -1, ['neg', '약세']], ['가나 강세장 돌입', 1, ['pos', '강세']], ['가나 하락장기화 우려', -1, ['neg', '하락,우려']], ['가나 조정 장세', -1, ['neutral', '']]]) {
+    assert.equal(dir(t), want, '그대로 방향: ' + t);
+    assert.deepEqual(tk(t), tag, '그대로 태그: ' + t);
+  }
+  // ④ 이유 고르기(봇·화면 같음) — 12/9 삼성E&A -4.22%에 12/8 '…하락장을 버텨내는 중'은 이유 아님 · '…코스피 급락장 이겨낸 삼성E&A'는 내린 날이 아니라 오른 날 이유
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title, at = '2026-12-08T11:00:00+09:00') => ({ title, pubMs: Date.parse(at), sentiment: src.tagSentiment(title) });
+  const both = (x, pct, day, nm) => { const a = src.pickReasonNews([x], pct, day, kst, [nm]), b = f.pickReasonNews([x], pct, day, kst, [nm]); assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음: ' + x.title); return a?.title ?? null; };
+  const se = it('삼성E&A: 수주도 크게 늘었고 이익 체력으로 하락장을 버텨내는 중', '2026-12-08T13:27:00+09:00');
+  assert.equal(both(se, -4.22, '20261209', '삼성E&A'), null, '12/9 삼성E&A — 지난 날의 국면 말 기사는 내린 날 이유 아님');
+  const ho = it('호실적에 자사주매입까지 쐈더니…코스피 급락장 이겨낸 삼성E&A [이주의 Bull기둥]');
+  assert.deepEqual([both(ho, 3, '20261208', '삼성E&A'), both(ho, -3, '20261208', '삼성E&A')], [ho.title, null], '급락장 이겨낸 — 오른 날 이유, 내린 날 이유 아님');
+  // ⑤ 시장 국면 말 줄과 조건 말 지우개 줄은 봇과 글자까지 같음
+  const stmt = (s, n) => { const m = s.match(new RegExp(`\\n(?:export )?(const ${n} = [^\\n]*(?:\\n[ \\t][^\\n]*)*)`)); assert.ok(m, n); return m[1].replace(/\r/g, ''); };
+  for (const n of ['MKT_PHASE_RE', 'condOff']) assert.equal(stmt(appJs, n), stmt(botJs, n), '화면·봇 글자까지 같음: ' + n);
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);
