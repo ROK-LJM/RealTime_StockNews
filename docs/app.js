@@ -2387,6 +2387,97 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => seenCommit());
 
+// ---------- 매도가 계산기(197차) ----------
+// 12/10 사용자 '화면 최상단에 계산기 기능 하나 넣을 수 있어? 내가 매수할 때 금액에서 3%+나무증권 수수료 값까지 포함해서 매도 가격이 얼마인지
+// 직접 계산하고 싶어서' → 시안 A(맨 위 바 '계산기' 버튼 → 바로 아래 칸). 매도 주문가 = 매수가 × (1 + 목표 + 수수료) ÷ (1 − 수수료 − 거래세)를
+// 주식 호가 단위로 올림 — 그 값에 팔면 수수료(살 때·팔 때)·거래세(팔 때)를 다 내고도 목표 수익 이상.
+// 기본값: 수수료 0.01%(나무증권 공식 '표준수수료율 (나무 0.01%)' — 소수점 셋째 자리 반올림 표기) · 거래세 0.20%(2026년 코스피 거래세 0.05%+농특세 0.15%,
+// 코스닥 0.20% — 같은 페이지 안내) · 목표 3%. 목표·수수료·거래세만 이 브라우저(localStorage)에 기억 — 매수가·수량은 기억하지 않고 어디로도 보내지 않는다.
+const CALC_KEY = 'stockdash.calc', CALC_DEF = { r: 3, c: 0.01, t: 0.2 }; // % 단위
+const CALC_LIM = { B: [0, 1e9], q: [0, 1e9], r: [-50, 100], c: [0, 1], t: [0, 1] }; // 매수가·수량은 0 초과, 나머지는 경계 포함
+// 주식 호가 단위(유가증권·코스닥 같음 — 2,000원 미만 1원 · 5,000원 미만 5원 · 2만 원 미만 10원 · 5만 원 미만 50원 · 20만 원 미만 100원 · 50만 원 미만 500원 · 그 위 1,000원)
+const calcTick = (p) => (p < 2000 ? 1 : p < 5000 ? 5 : p < 20000 ? 10 : p < 50000 ? 50 : p < 200000 ? 100 : p < 500000 ? 500 : 1000);
+// 값 이상인 가장 가까운 호가 — 나눗셈 끝자리 오차(54,000이 53,999.99999…나 54,000.0000001로 계산됨)는 백만분의 일 단위로 정리
+function calcUp(x) { const t = calcTick(x); return Math.ceil(Math.round((x / t) * 1e6) / 1e6) * t; }
+// B 매수가(원) · r 목표 · c 수수료 · t 거래세(모두 비율 — 3%면 0.03) · q 수량(없으면 null) → 매도 주문가·1주 순이익·본전 등
+function calcSell(B, r, c, t, q = null) {
+  const keep = 1 - c - t; // 팔 때 손에 남는 비율
+  if (!(B > 0) || !(keep > 0) || !(r > -1) || !(c >= 0) || !(t >= 0)) return null;
+  const exact = (B * (1 + r + c)) / keep;
+  const sell = calcUp(exact);
+  const per = sell * keep - B * (1 + c); // 1주 순이익(수수료·세금 뺀 뒤)
+  return { exact, sell, tick: calcTick(exact), per, pct: (per / B) * 100, be: calcUp((B * (1 + c)) / keep), total: q > 0 ? per * q : null };
+}
+// 넣은 글 → 수 — 쉼표·'원'·'주'·'%'·띄어쓰기 무시, 비면 null, 숫자 아님·범위 밖이면 NaN(lo는 pos면 초과, 아니면 이상)
+function calcNum(v, [lo, hi], pos = false) {
+  const s = String(v ?? '').replace(/[\s,원주%]/g, '');
+  if (s === '') return null;
+  if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return NaN;
+  const n = Number(s);
+  return (pos ? n > lo : n >= lo) && n <= hi ? n : NaN;
+}
+// 저장된 글 → { r, c, t }(%) — 깨졌거나 범위 밖이면 그 값만 기본값
+function calcParse(raw) {
+  let o = null;
+  try { o = JSON.parse(raw || 'null'); } catch { o = null; }
+  const ok = (k) => o && typeof o[k] === 'number' && Number.isFinite(o[k]) && o[k] >= CALC_LIM[k][0] && o[k] <= CALC_LIM[k][1];
+  return { r: ok('r') ? o.r : CALC_DEF.r, c: ok('c') ? o.c : CALC_DEF.c, t: ok('t') ? o.t : CALC_DEF.t };
+}
+const calcPct = (v) => `${v > 0 ? '+' : v < 0 ? '-' : ''}${Math.abs(v).toFixed(2)}%`;
+// 칸에 다시 채울 글 — 수수료·거래세는 소수 둘째 자리까지는 늘 보이게(0.2 → 0.20 · 0.0140527은 그대로), 목표는 그대로
+const calcShow = (k, n) => (k === 'r' ? String(n) : n.toFixed(Math.min(10, Math.max(2, (String(n).split('.')[1] || '').length))));
+const calcWon = (v, signed = false) => { const r = Math.round(v) || 0; return `${r > 0 && signed ? '+' : r < 0 ? '-' : ''}${Math.abs(r).toLocaleString('ko-KR')}원`; };
+// 계산 결과 → 칸 안 글(HTML) — 매수가가 비면 안내, 숫자가 틀리면 고칠 곳
+function calcView(raw) {
+  const B = calcNum(raw.B, CALC_LIM.B, true), q = calcNum(raw.q, CALC_LIM.q, true);
+  const r = calcNum(raw.r, CALC_LIM.r), c = calcNum(raw.c, CALC_LIM.c), t = calcNum(raw.t, CALC_LIM.t);
+  const bad = Object.entries({ B, q, r, c, t }).filter(([k, v]) => Number.isNaN(v) || (v === null && k !== 'q' && k !== 'B')).map(([k]) => k);
+  if (bad.length) return { bad, html: '<div class="calc-why">빨간 칸의 숫자를 확인해 주세요 — 매수가·수량은 0보다 크게, 목표는 -50~100%, 수수료·거래세는 0~1%</div>' };
+  if (B === null) return { bad, html: '<div class="calc-why">매수가를 넣으면 목표 수익에 수수료·세금까지 넣은 매도 주문가를 계산해요</div>' };
+  const k = calcSell(B, r / 100, c / 100, t / 100, q);
+  if (!k) return { bad: ['c', 't'], html: '<div class="calc-why">수수료·거래세 값을 확인해 주세요</div>' };
+  const cls = k.per > 0 ? 'up-c' : k.per < 0 ? 'down-c' : 'muted';
+  const gain = k.total !== null ? `${calcWon(k.total, true)} (${calcPct(k.pct)})` : `1주 ${calcWon(k.per, true)} (${calcPct(k.pct)})`;
+  return {
+    bad,
+    html: `<div class="calc-big"><span class="l">매도 주문가</span><b>${calcWon(k.sell)}</b></div>`
+      + `<div>순이익 <b class="${cls}">${gain}</b> · 본전 ${calcWon(k.be)}</div>`
+      + `<div class="calc-why">정확히는 ${calcWon(k.exact)} → 호가 ${k.tick.toLocaleString('ko-KR')}원 단위로 올림 · 수수료 끝전 처리로 몇 원 다를 수 있어요 · ETF는 호가 단위가 달라요</div>`,
+  };
+}
+const _calcPop = $('#calcPop'), _calcBtn = $('#calcBtn');
+const _calcIn = { B: $('#calcB'), q: $('#calcQ'), r: $('#calcR'), c: $('#calcC'), t: $('#calcT') };
+function calcRender() {
+  if (!_calcPop) return;
+  const raw = Object.fromEntries(Object.entries(_calcIn).map(([k, el]) => [k, el ? el.value : '']));
+  const v = calcView(raw);
+  for (const [k, el] of Object.entries(_calcIn)) if (el) el.classList.toggle('bad', v.bad.includes(k));
+  const out = $('#calcOut');
+  if (out) out.innerHTML = v.html;
+  // 목표·수수료·거래세는 맞는 값일 때만 기억(매수가·수량은 기억하지 않음)
+  const r = calcNum(raw.r, CALC_LIM.r), c = calcNum(raw.c, CALC_LIM.c), t = calcNum(raw.t, CALC_LIM.t);
+  if ([r, c, t].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    try { localStorage.setItem(CALC_KEY, JSON.stringify({ r, c, t })); } catch { /* 저장 못 해도 계산은 됨 */ }
+  }
+}
+function calcOpen(open) {
+  if (!_calcPop || !_calcBtn) return;
+  _calcPop.hidden = !open;
+  _calcBtn.setAttribute('aria-expanded', String(open));
+  if (open) { calcRender(); _calcIn.B?.focus(); } else _calcBtn.focus();
+}
+if (_calcPop) {
+  let saved = { ...CALC_DEF };
+  try { saved = calcParse(localStorage.getItem(CALC_KEY)); } catch { /* 기본값 */ }
+  for (const k of ['r', 'c', 't']) if (_calcIn[k]) _calcIn[k].value = calcShow(k, saved[k]);
+  _calcBtn?.addEventListener('click', () => calcOpen(_calcPop.hidden));
+  $('#calcClose')?.addEventListener('click', () => calcOpen(false));
+  for (const el of Object.values(_calcIn)) el?.addEventListener('input', calcRender);
+  // 매수가는 칸을 떠날 때 쉼표를 넣어 보기 좋게(52300 → 52,300)
+  _calcIn.B?.addEventListener('blur', () => { const n = calcNum(_calcIn.B.value, CALC_LIM.B, true); if (typeof n === 'number' && Number.isFinite(n)) _calcIn.B.value = n.toLocaleString('ko-KR', { maximumFractionDigits: 2 }); });
+  _calcPop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); calcOpen(false); } });
+}
+
 // ---------- 화면 테마(밝게 · 어둡게) ----------
 // theme.js가 <head>에서 먼저 정한 테마를 버튼으로 바꾼다. 차트는 캔버스라 테마가 바뀌면 새 색으로 다시 그린다.
 const _themeBtn = $('#themeBtn');

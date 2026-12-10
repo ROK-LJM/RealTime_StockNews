@@ -2119,6 +2119,86 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   const feat = it("[특징주] 삼성전기, 엔비디아와 파트너십 구축 소식에도 '하락'", 11, 'pos');
   assert.equal(pick([plain, feat], -2.83, ['삼성전기']), feat.title);
 });
+await test('매도가 계산기(197차, app.js·index.html·help.html — 12/10 사용자 \'매수할 때 금액에서 3%+나무증권 수수료 값까지 포함해서 매도 가격이 얼마인지\'): 매도 주문가 = 매수가 × (1 + 목표 + 수수료) ÷ (1 − 수수료 − 거래세)를 주식 호가 단위로 올림 · 그 값은 목표 이상이고 한 호가 아래는 목표 미만 · 목표·수수료·거래세만 이 브라우저에 기억', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const H = '// ---------- 매도가 계산기(197차) ----------', E = "const _calcPop = $('#calcPop')";
+  assert.ok(appJs.includes(H) && appJs.includes(E), '계산기 구역');
+  const block = appJs.slice(appJs.indexOf(H), appJs.indexOf(E));
+  const f = vm.runInNewContext(`${block}; ({ calcTick, calcUp, calcSell, calcNum, calcParse, calcView, calcShow, calcWon, calcPct, CALC_KEY, CALC_DEF, CALC_LIM })`, {});
+  // 호가 단위 — 경계마다(유가증권·코스닥 같음)
+  const T = [[1, 1], [1999, 1], [2000, 5], [4999, 5], [5000, 10], [19999, 10], [20000, 50], [49999, 50], [50000, 100], [199999, 100], [200000, 500], [499999, 500], [500000, 1000], [2000000, 1000]];
+  for (const [p, t] of T) assert.equal(f.calcTick(p), t, `${p}원 호가 ${t}원`);
+  // 올림 — 끝자리 오차는 정리, 경계를 넘으면 다음 묶음 값(그 값도 그 묶음의 호가 배수)
+  assert.equal(f.calcUp(54000), 54000); assert.equal(f.calcUp(53999.9999999999), 54000); assert.equal(f.calcUp(54000.0000000001), 54000, '오차로 한 호가 더 올리지 않음');
+  assert.equal(f.calcUp(53988), 54000); assert.equal(f.calcUp(54000.5), 54100); assert.equal(f.calcUp(1999.2), 2000); assert.equal(f.calcUp(4997), 5000); assert.equal(f.calcUp(19995), 20000); assert.equal(f.calcUp(1234.01), 1235);
+  // 사용자 예 — 매수가 52,300원·목표 3%·수수료 0.01%(살 때·팔 때)·거래세 0.20%·100주
+  const k = f.calcSell(52300, 0.03, 0.0001, 0.002, 100);
+  assert.equal(k.sell, 54000, '매도 주문가 54,000원'); assert.equal(Math.round(k.exact), 53988, '정확히는 53,988원'); assert.equal(k.tick, 100);
+  assert.equal(k.be, 52500, '본전 52,500원'); assert.equal(Math.round(k.total), 158137, '순이익 158,137원'); assert.equal(k.pct.toFixed(2), '3.02');
+  assert.equal(Math.round(k.per), 1581, '1주 순이익 = 매도가 × (1 − 수수료 − 거래세) − 매수가 × (1 + 수수료)');
+  const k0 = f.calcSell(52300, 0.03, 0, 0.002, null);
+  assert.equal(k0.sell, 54000); assert.equal(Math.round(k0.exact), 53977, '수수료 0이면 정확히는 53,977원'); assert.equal(k0.total, null, '수량 없으면 합계 없음'); assert.equal(Math.round(k0.per), 1592);
+  assert.equal(f.calcSell(10000, 0.03, 0.0001, 0.002).sell, 10330, '1만 원 → 10,330원(정확히는 10,323원 · 10원 단위)');
+  assert.equal(f.calcSell(1500, 0.03, 0.0001, 0.002).sell, 1549, '2천 원 미만은 1원 단위');
+  assert.equal(f.calcSell(52300, 0, 0.0001, 0.002).sell, f.calcSell(52300, 0, 0.0001, 0.002).be, '목표 0%면 본전과 같음');
+  assert.equal(f.calcSell(10000, 0.03, 0.001, 0.002).be, 10050, '본전 = 매수가 × (1 + 수수료) ÷ (1 − 수수료 − 거래세)를 올림(살 때 수수료 빼면 10,040원)');
+  // 여러 값에서 — 그 값에 팔면 목표 이상, 한 호가 아래면 목표 미만(올림이 최소)
+  for (const c of [0, 0.0001, 0.00015, 0.0036396 / 100]) for (const t of [0.002, 0.0023, 0]) for (const r of [0.03, 0.02, 0.005, 0, -0.02]) for (let B = 700; B < 2.5e6; B = Math.round(B * 1.37 + 3)) {
+    const x = f.calcSell(B, r, c, t);
+    const net = (p) => p * (1 - c - t) - B * (1 + c);
+    assert.ok(net(x.sell) >= r * B - 1e-3, `${B}원 r=${r} c=${c} t=${t}: ${x.sell}원에 팔면 목표 이상`);
+    const prev = x.sell - f.calcTick(x.sell - 1);
+    assert.ok(net(prev) < r * B, `${B}원 r=${r}: 한 호가 아래(${prev}원)는 목표 미만`);
+    assert.equal(x.sell % f.calcTick(x.sell - 1) === 0 || x.sell % f.calcTick(x.sell) === 0, true, `${x.sell}원은 호가 배수`);
+    assert.equal(x.be, f.calcSell(B, 0, c, t).sell, `${B}원: 본전은 목표 0%의 주문가`);
+  }
+  // 못 하는 값
+  assert.equal(f.calcSell(0, 0.03, 0.0001, 0.002), null); assert.equal(f.calcSell(52300, 0.03, 0.6, 0.5), null, '수수료+거래세 100% 이상'); assert.equal(f.calcSell(52300, -1, 0, 0), null);
+  // 넣은 글
+  const L = f.CALC_LIM;
+  assert.equal(f.calcNum('52,300원', L.B, true), 52300); assert.equal(f.calcNum(' 52300 ', L.B, true), 52300); assert.equal(f.calcNum('', L.B, true), null);
+  assert.ok(Number.isNaN(f.calcNum('abc', L.B, true))); assert.ok(Number.isNaN(f.calcNum('0', L.B, true)), '매수가 0은 안 됨'); assert.ok(Number.isNaN(f.calcNum('-5', L.B, true)));
+  assert.equal(f.calcNum('0', L.c), 0, '수수료 0은 됨(무료 이벤트)'); assert.equal(f.calcNum('3%', L.r), 3); assert.equal(f.calcNum('-2', L.r), -2, '목표는 마이너스도'); assert.ok(Number.isNaN(f.calcNum('1.5', L.c)), '수수료 1% 넘으면 안 됨'); assert.ok(Number.isNaN(f.calcNum('101', L.r)));
+  // 기억 — 깨졌거나 범위 밖이면 그 값만 기본값
+  assert.equal(f.CALC_KEY, 'stockdash.calc'); assert.deepEqual({ ...f.CALC_DEF }, { r: 3, c: 0.01, t: 0.2 });
+  assert.deepEqual({ ...f.calcParse('{"r":2.5,"c":0,"t":0.23}') }, { r: 2.5, c: 0, t: 0.23 });
+  assert.deepEqual({ ...f.calcParse('깨짐') }, { r: 3, c: 0.01, t: 0.2 }); assert.deepEqual({ ...f.calcParse(null) }, { r: 3, c: 0.01, t: 0.2 });
+  assert.deepEqual({ ...f.calcParse('{"r":3,"c":5,"t":"0.2"}') }, { r: 3, c: 0.01, t: 0.2 }, '범위 밖·글자는 기본값');
+  assert.equal(f.calcShow('t', 0.2), '0.20'); assert.equal(f.calcShow('c', 0.01), '0.01'); assert.equal(f.calcShow('c', 0.0140527), '0.0140527'); assert.equal(f.calcShow('c', 0), '0.00'); assert.equal(f.calcShow('r', 3), '3');
+  // 칸 글
+  const v0 = f.calcView({ B: '', q: '', r: '3', c: '0.01', t: '0.20' });
+  assert.deepEqual([...v0.bad], []); assert.match(v0.html, /매수가를 넣으면/);
+  const v1 = f.calcView({ B: '52,300', q: '', r: '3', c: '0.01', t: '0.20' });
+  assert.match(v1.html, /매도 주문가<\/span><b>54,000원<\/b>/); assert.match(v1.html, /1주 \+1,581원 \(\+3\.02%\)/); assert.match(v1.html, /본전 52,500원/); assert.match(v1.html, /정확히는 53,988원 → 호가 100원 단위로 올림/); assert.match(v1.html, /class="up-c"/);
+  const v2 = f.calcView({ B: '52300', q: '100', r: '3', c: '0.01', t: '0.20' });
+  assert.match(v2.html, /\+158,137원 \(\+3\.02%\)/);
+  const v3 = f.calcView({ B: '52300', q: '', r: '-2', c: '0.01', t: '0.20' });
+  assert.match(v3.html, /class="down-c"/, '손실 목표는 파랑'); assert.match(v3.html, /1주 -1,0\d\d원 \(-1\.\d\d%\)/);
+  assert.deepEqual([...f.calcView({ B: '52300', q: '', r: '3', c: 'abc', t: '0.20' }).bad], ['c']); assert.deepEqual([...f.calcView({ B: '52300', q: 'x', r: '', c: '0.01', t: '0.20' }).bad], ['q', 'r']);
+  assert.equal(f.calcWon(-1234.4), '-1,234원'); assert.equal(f.calcWon(1234.6, true), '+1,235원'); assert.equal(f.calcWon(0.2, true), '0원'); assert.equal(f.calcPct(-0.004), '-0.00%');
+  // 개인 값은 밖으로 안 나감 — 계산기 구역에 네트워크 호출 없음 · 기억은 목표·수수료·거래세만
+  const all = appJs.slice(appJs.indexOf(H), appJs.indexOf('// ---------- 화면 테마'));
+  assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket/.test(all), '계산기에 네트워크 호출 없음');
+  assert.ok(all.includes('localStorage.setItem(CALC_KEY, JSON.stringify({ r, c, t }))'), '목표·수수료·거래세만 저장');
+  assert.ok(!/setItem\([^)]*calcB|setItem\([^)]*\bB\b/.test(all), '매수가는 저장 안 함');
+  assert.ok(all.includes("if (e.key === 'Escape')") && all.includes("_calcBtn.setAttribute('aria-expanded', String(open))"), 'Esc로 닫기 · 버튼 상태');
+  // 화면 — 맨 위 바 '계산기' 버튼(일정 앞) · 처음엔 닫힌 칸 · 아이콘 · 설명서
+  const html = fs.readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
+  const ctl = html.slice(html.indexOf('<div class="controls">'), html.indexOf('</header>'));
+  assert.ok(ctl.indexOf('id="calcBtn"') > 0 && ctl.indexOf('id="calcBtn"') < ctl.indexOf('href="./calendar.html"'), '계산기 버튼은 맨 위 바 일정 앞');
+  assert.match(html, /<div id="calcPop" class="calc-pop" role="dialog" aria-label="매도가 계산기" hidden>/); assert.match(html, /<symbol id="i-calc" /);
+  for (const id of ['calcB', 'calcR', 'calcQ', 'calcC', 'calcT', 'calcOut', 'calcClose']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.ok(html.indexOf('id="calcPop"') < html.indexOf('</header>'), '칸은 상단바 안(화면을 내려도 보임)');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.calc-pop[hidden] { display: none; }') && css.includes('.topbar-in { position: relative; }'), '닫힘·위치');
+  assert.ok(css.includes('.calc-pop { left: 8px; right: 8px; width: auto; }'), '휴대폰에선 좌우 8px 안에');
+  assert.ok(css.includes('.controls .icon-btn { min-width: 28px; }'), '버튼이 하나 늘어도 390px 폭에서 제목이 안 잘리게');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('<a href="#s12">매도가 계산기</a>') && help.includes('{id:"s12", title:"⑫ 매도가 계산기'), '설명서 목차·장');
+  assert.ok(help.includes('정확히는 53,988원 → 54,000원') && help.includes('2026년 코스피 거래세 0.05%+농어촌특별세 0.15%, 코스닥 0.20%'), '설명서 예·세율');
+});
+
 await test('개장 전 시장 대비·지수(196차, app.js): 국내 종목이 개장 전(어제 종가 0%)이면 카드 시장 대비 줄 없음 · 그 시장 머리 지수는 예상 지수만(8시 직후 몇 분의 어제 마감 지수 -1.27%·8시 55분 전 0%는 안 보임) · 장중 종목이 섞이면·종목도 마감이면·미국 종목은 그대로', async () => {
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
