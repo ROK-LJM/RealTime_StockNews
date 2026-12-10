@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import {
   getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, overnightCo, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
+  usCloseOf, usCloseWindow, usCloseDue, getUsCloseNews, usCloseHeads, aiUsClose, US_CLOSE_AHEAD, US_CLOSE_ROWS,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
   aiNoCauseOf, noCauseLine, PROMO_RE, seedFullTitles,
 } from './sources.mjs';
@@ -43,6 +44,8 @@ const FAST_KINDS = new Set(['news', 'disclosures']);
 const MOVE_KEEP_DAYS = 120, MOVE_KEEP_N = 20, MOVE_REASON_MAX = 140;
 const MARKET_TZ = { KR: 'Asia/Seoul', US: 'America/New_York' };
 const ymdIn = (ms, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms).replace(/-/g, '');
+// 시세의 뉴욕 날짜(194차 — 미국 장 마감 정리가 그 장의 시세인지) · 시각을 모르면 ''
+const usDay = (q) => { const t = Date.parse(q && q.asOf); return Number.isFinite(t) ? ymdIn(t, MARKET_TZ.US) : ''; };
 
 // 화면이 받는 파일의 내용 지문(manifest.json)은 util.mjs의 manifestOf — 개장 직후 집중 갱신(burst.mjs)도 같은 것을 쓴다
 
@@ -87,7 +90,8 @@ async function marketMeasures(prev, quotes, indices, now) {
 // calendar: 공시 일정 달력 단계(3시간마다) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다
 // macro: 시장 일정 소식 단계(180차) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다(다른 테스트의 뉴스 요청 수가 흔들리지 않게)
 // fast: 뉴스·공시를 그 시장이 움직이는 시간대엔 회차마다(182차) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다(넣어 둔 뉴스로 보는 테스트가 흔들리지 않게)
-export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data'), now = Date.now(), refreshAll = false, calendar = true, themes = true, extWhy = true, macro = true, fast = true } = {}) {
+// usClose: 미국 장 마감 정리(194차, 6-0) — 자체 테스트는 그 단계를 보는 테스트에서만 켠다 · extWhy: 애프터마켓 이유(85차) — 194차부터 봇도 기본으로 끔(미국은 장 마감 정리 한 번만)
+export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data'), now = Date.now(), refreshAll = false, calendar = true, themes = true, extWhy = false, macro = true, fast = true, usClose = true } = {}) {
   resetState(); // 회차마다 캐시·AI 상태를 새로 시작
   fs.mkdirSync(dataDir, { recursive: true });
   const written = [];
@@ -421,6 +425,35 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     if (calendarDue(prevCal, items, now)) write('calendar.json', await buildCalendar({ items, corpMap, prev: prevCal, now }));
   } catch (e) { console.error('  ✗ 공시 일정 실패 — calendar.json 유지:', e.message); }
 
+  // 6-0) 미국 장 마감 정리(usclose.json, 194차 — 12/10 사용자 '미장은 안 하니까 AI는 국내 개장 쪽으로 돌려줘. 대신 미장은 장 마감시 왜 올랐는지 내려갔는지,
+  //      중요한 소식이 뭐였는지만 딱 한번 ai로 전체 내용 돌리면 될 것 같네'): 미국 종목은 종목마다 AI를 부르지 않고(아래 6)은 국내 종목만 · 6-1 애프터마켓 이유도 끔),
+  //      정규장 마감 20분 뒤 ~ 4시간 안에 그 장의 '뉴욕증시 마감' 기사가 나오면 한 번만 — S&P 500·나스닥 마감 등락과 그 기사, 내 미국 종목 중 ±2% 넘게 움직인 종목의
+  //      그날 기사를 AI 한 번에(sources.mjs aiUsClose). 시간 배분보다 2번까지 앞당겨 부른다(US_CLOSE_AHEAD — 국내 개장 전엔 그날 몫이 아직 없다 · 다시 부를 몫 포함 · 개장 몫에서 갚음).
+  //      요약을 버리면(입력에 없는 숫자·사건 · 지수와 반대 방향) 그 장에 2번까지 다시 · 응답이 없으면 다음 회차에 다시 · 종목 진단은 아래 6)에서 그 종목의 'AI 간단'으로.
+  //      자체 테스트는 기본으로 끔(usClose: false)
+  let usc = readJson('usclose.json');
+  if (usClose) try {
+    const sess = usCloseOf(marketNow && marketNow.indices);
+    if (usCloseWindow(usc, sess, now)) {
+      const heads = await getUsCloseNews(sess).catch((e) => { console.error('    뉴욕증시 마감 기사 실패:', e.message); return []; });
+      if (usCloseDue(usc, sess, heads, now) && aiRoom(US_CLOSE_AHEAD) >= 1) {
+        const idx = ['^GSPC', '^IXIC'].map((s) => marketNow.indices.find((i) => i && i.symbol === s)).filter((i) => i && Number.isFinite(i.changePct))
+          .map((i) => ({ name: i.name, pct: Math.round(i.changePct * 100) / 100 }));
+        const rows = items.filter((it) => it.market === 'US' && it.ai !== false).map((it) => ({ it, q: quotesByCode[it.code] }))
+          .filter(({ q }) => q && q.ok && usDay(q) === sess.day && Math.abs(q.changePct ?? 0) >= STOCK_ANALYSIS_THRESHOLD)
+          .sort((a, b) => Math.abs(b.q.changePct) - Math.abs(a.q.changePct)).slice(0, US_CLOSE_ROWS)
+          .map(({ it, q }) => ({ code: it.code, name: q.name || it.name, pct: Math.round(q.changePct * 100) / 100, heads: usCloseHeads(news[it.code], sess) }));
+        const got = await aiUsClose({ day: sess.day, idx, heads, rows, now });
+        if (got) {
+          const tries = (usc && usc.day === sess.day ? usc.tries || 0 : 0) + (got.summary ? 0 : 1);
+          usc = { day: sess.day, close: sess.close, at: now, model: got.model, idx, summary: got.summary, items: got.items, stocks: got.stocks, ...(tries ? { tries } : {}) };
+          write('usclose.json', usc);
+          console.log(`  · 미국 장 마감 정리${got.summary ? '' : '(요약 버림)'} — 마감 기사 ${heads.length}건 · 종목 진단 ${Object.keys(got.stocks).length}/${rows.length}`);
+        }
+      }
+    }
+  } catch (e) { console.error('  ✗ 미국 장 마감 정리 실패 — usclose.json 유지:', e.message); }
+
   // 6) 급등락 종목 AI 종합분석 (뉴스+수급+추세+시세 종합) — Gemini 키 있을 때만, ±임계치 이상만.
   //    ① 입력 시그니처가 직전과 같으면 재호출 없이 이전 분석 재사용(과호출·장마감 무한커밋 방지).
   //       그 종목 시장이 닫혀 있으면(마감 후·주말) 등락 구간이 그대로인 한 뉴스·수급이 바뀌어도 재사용 —
@@ -433,6 +466,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   //    ⑤ 공시 일정 달력의 가까운 일정(그 시장 날짜로 그제~7일 뒤 — 실적 발표 예정·IR·배당락 등)을 원인 후보로 함께 넘긴다.
   //       시그니처에는 넣지 않는다(일정만 바뀌었다고 다시 분석하지 않음 — 새 공시는 공시 쪽 시그니처로 이미 다시 분석된다).
   //    ⑦ 그날 진단이 없는 종목이 이번 회차 몫보다 많으면 일부를 AI 한 번에 묶어 한 줄 진단('AI 간단')만 먼저 받는다(60차 — 아래 '한 줄 진단 묶음').
+  //    ⑧ 국내 종목만(194차 — 12/10 사용자 '미장은 안 하니까 AI는 국내 개장 쪽으로') — 미국 종목은 장 마감 정리(6-0)의 그 종목 진단을 'AI 간단'으로.
   if (!Object.values(quotesByCode).some((q) => q && q.ok)) console.warn('  ! 시세 없음 — analysis.json 유지');
   else try {
     const prev = readJson('analysis.json') || {};
@@ -461,7 +495,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     const freshOf = (it, q) => { const p = prev[it.code], tz = MARKET_TZ[it.market] || MARKET_TZ.US, at = +new Date(q.asOf); return !!(p && Number.isFinite(p.at) && Number.isFinite(at) && ymdIn(p.at, tz) >= ymdIn(at, tz) && Math.sign(Number(sigMove(p.sig)) || 0) === Math.sign(q.changePct || 0)); };
     const movers = items
       .map((it) => ({ it, q: quotesByCode[it.code] }))
-      .filter(({ it, q }) => it.ai !== false && q && q.ok && Math.abs(q.changePct ?? 0) >= STOCK_ANALYSIS_THRESHOLD)
+      .filter(({ it, q }) => it.ai !== false && it.market === 'KR' && q && q.ok && Math.abs(q.changePct ?? 0) >= STOCK_ANALYSIS_THRESHOLD)
       .map((m) => ({ ...m, sig: analysisSig(m.q, news[m.it.code], investors[m.it.code], disclosures[m.it.code]), f: follows(m.q) ? 1 : 0, d: freshOf(m.it, m.q) ? (prev[m.it.code].lite ? 0.5 : 1) : 0 }))
       .sort((a, b) => (a.d - b.d) || (a.f - b.f) || Math.abs(b.q.changePct ?? 0) - Math.abs(a.q.changePct ?? 0));
     // 직전 분석을 그대로 쓸지 — 입력이 같거나, 장 밖(장 시간이어도 시세가 '마감'이면 휴장일)인데 등락 구간이 그대로면 재사용.
@@ -506,6 +540,12 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
         else if (prev[it.code]) analysis[it.code] = prev[it.code]; // 일시적 실패 시 기존 분석 유지
       } catch (e) { console.error(`    종합분석 실패(${it.code}):`, e.message); if (prev[it.code]) analysis[it.code] = prev[it.code]; }
     }
+    // 미국 종목(194차) — 종목마다 AI를 부르지 않고 장 마감 정리(6-0, usclose.json)의 그 종목 진단을 'AI 간단'으로 — 그 장(뉴욕 날짜)의 시세일 때만(새 정규장이 열리면 뺌)
+    for (const it of items) {
+      const q = quotesByCode[it.code], s = it.market === 'US' && it.ai !== false && usc && usc.stocks ? usc.stocks[it.code] : null;
+      if (s && s.h && q && q.ok && Number.isFinite(usc.at) && usDay(q) === usc.day)
+        analysis[it.code] = { headline: toneTail(s.h, q.changePct), lite: true, model: usc.model, sig: analysisSig(q, news[it.code], investors[it.code], disclosures[it.code]), at: usc.at, pv: ANALYSIS_PV };
+    }
     // 그날 진단은 등락이 잠깐 ±2% 아래로 내려가도 남긴다(55차) — 예전엔 지웠다가 다시 올라오면 처음부터 다시 분석해 호출을 썼다(11/11 첫 분석 23번 중 3번).
     // 그날(그 시장 날짜)·같은 방향일 때만(freshOf) — 날이 바뀌거나 방향이 바뀌면 버린다. AI를 꺼 둔 종목은 그대로 버림. 카드엔 오늘 진단으로 보임
     let kept = 0;
@@ -527,6 +567,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   //      정규장 마감 뒤 기사로 AI가 한 번에 묶어 진단(sources.mjs extDue — 걸린 기사가 있을 때만·한 애프터마켓에 3번까지). 종목 분석 다음, 큰 소식 전 —
   //      시간 배분보다 2번까지 앞당겨 부른다(EXT_AHEAD — 미국 장 몫을 새벽에 다 써도 한국 오전에 진단).
   //      같은 애프터마켓(정규장 날짜) 것은 이어 쓰고 새로 받은 종목만 바꾼다. 실패하면 직전 것 그대로 · 자체 테스트는 기본으로 끔(extWhy: false)
+  //      194차부터 봇도 기본으로 끔(run의 extWhy: false — 12/10 사용자 '미장은 … 장 마감시 … 딱 한번 ai로') — 미국은 장 마감 정리(6-0) 한 번만, 시간외 줄 이유는 마감 뒤 같은 방향 기사
   if (extWhy) try {
     const xm = extMovers(items, quotesByCode, now);
     const closeMs = Math.max(...xm.map((m) => Date.parse(m.q.asOf)).filter(Number.isFinite));

@@ -474,9 +474,9 @@ const isNarrow = () => window.matchMedia('(max-width: 720px)').matches;
 
 // ---------- 보유 종목 ----------
 async function loadQuotes() {
-  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac;
+  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac, usc;
   try {
-    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac] = await Promise.all([
+    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac, usc] = await Promise.all([
       loadData('quotes.json'),
       loadData('news.json').catch(() => ({})),
       loadData('history.json').catch(() => ({})),
@@ -489,6 +489,7 @@ async function loadQuotes() {
       loadData('extwhy.json', true).catch(() => null), // 애프터마켓 이유(85차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
       loadData('overnight.json', true).catch(() => null), // 간밤 미국(141차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
       loadData('macro.json', true).catch(() => null), // 시장 일정 소식(187차 — 큰 소식 맨 앞 일정 칸) — 못 받으면 직전 값(아직 없으면 요청 안 함)
+      loadData('usclose.json', true).catch(() => null), // 미국 장 마감 정리(194차 — 간밤 미국 칸 맨 위 'AI 핵심') — 못 받으면 직전 값(아직 없으면 요청 안 함)
     ]);
   } catch (e) {
     // 자동 새로고침 중 일시적 실패(5xx·오프라인 등)로 이미 그려진 화면을 지우지 않는다.
@@ -509,6 +510,7 @@ async function loadQuotes() {
   if (extwhy && extwhy.items && typeof extwhy.items === 'object') state.extwhy = extwhy;
   if (nx && Array.isArray(nx.sectors)) state.overnight = nx;
   if (mac && Array.isArray(mac.items)) state.macro = mac;
+  if (usc && typeof usc.day === 'string') state.usclose = usc;
   state.data = data;
   state.checkedAt = Date.now();
   renderClock(); // 상단 시계 — 확인 시각(새로고침 버튼의 결과는 버튼 아래 알림창, 92차)
@@ -1220,6 +1222,15 @@ function toneTail(h, pct) {
   const t = Math.abs(pct) >= 1 ? s.replace(/(?<!(?:코스피|코스닥|나스닥|지수|장중|한때)\s?)(?<![\d.])\d{1,2}%대(\s*(?:급등|급락|상승|하락|강세|약세)세?)$/, (m, tail) => `${Math.floor(Math.abs(pct))}%대${tail}`) : s;
   return Math.abs(pct) < 5 ? t.replace(/급(등|락)(세)?$/, (m, a, b) => (a === '등' ? '상승' : '하락') + (b || '')) : t;
 }
+// 미국 종목의 AI(194차 — 12/10 사용자 '미장은 … 장 마감시 … 딱 한번 ai로'): 종목마다 부르지 않고 봇이 장 마감 정리(usclose.json) 때 한 줄 진단만 받는다.
+// 아직 그 정리를 기다리는 중인가 — 그 시세의 장(뉴욕 날짜)이 열려 있거나 마감 뒤 정리 시간(봇 sources.mjs US_CLOSE_UNTIL_MS와 같은 4시간 — 자체 테스트가 비교) 안인데
+// 그 장 정리가 끝나지 않았을 때만(요약이 있거나 2번 버림 — 봇 usCloseDone과 같은 기준). 정리가 끝났거나 정리 시간이 지났으면 진단이 없어도 더 오지 않는다(틀린 '대기'보다 말하지 않기)
+const US_CLOSE_UNTIL_MS = 4 * 3600e3;
+function usAiWait(q, ms = Date.now()) {
+  const u = state.usclose, t = Date.parse(q && q.asOf);
+  if (!Number.isFinite(t) || (u && u.day === marketYmd(t, 'US') && (u.summary || (u.tries || 0) >= 2))) return false;
+  return q.marketStatus === 'OPEN' || ms - t < US_CLOSE_UNTIL_MS;
+}
 // '왜 움직였나' 한 줄의 이유 칸 — '시장 따라' 표시 + 이유(출처 · 그 종목 거래일 기사가 아니면 날짜). 이유가 없거나 시장 흐름이 더 나은 설명이면
 // 시장 흐름(시장 따라 · 시장보다 덜 움직임 — 31차 · 지수와 같은 방향으로 더 움직임 — '코스피 -5.37%보다 7.84%p 더 하락', 99차) 또는 '아직 이유 정보가 없어요'.
 // 종목 편집에서 AI를 꺼 둔 종목은 AI 진단이 오지 않으니 'AI 대기' 대신 'AI 꺼 둠'(99차 — 11/20 심텍·대덕전자에 'AI 대기'가 떠 있었다)
@@ -1229,19 +1240,21 @@ function whyCell(q, vs) {
   if (w) return `${tag}<span class="src" title="${esc(w.label)}${w.day ? ` — ${esc(w.day)} 기사` : ''}">${w.src}</span>${w.day ? `<span class="muted">${esc(w.day)}</span> ` : ''}${esc(w.text)}`;
   if (vs && (vs.follows || vs.within)) return `${tag}<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)} 흐름 — 종목만의 이유 기사 없음</span>`;
   const off = q.ai === false;
+  // 미국 종목(194차)은 종목마다 AI를 부르지 않는다 — 그 장을 정리하기 전이면 'AI는 장 마감 뒤', 정리했으면(진단이 없으면) AI 말 없이
+  const wait = off ? 'AI 꺼 둠' : marketOf(q) !== 'US' ? 'AI 대기' : usAiWait(q) ? 'AI는 장 마감 뒤' : '';
   const us = usSectorOf(q); // 간밤 미국 업종(143차) — 시장 흐름 안이 아니고 이유 기사가 없거나 약하면 그 업종의 간밤 등락(시장보다 더 움직인 줄보다 먼저)
   if (us) return `<span class="muted">간밤 미국 ${esc(us.name)}(${esc(us.etf)}) ${fmtPct(us.pct)} — 종목만의 이유 기사 없음(${aiNoCause(q, w0, vs) ? 'AI도 뚜렷한 재료 못 찾음' : off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
-  if (vs && vs.same) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}보다 ${Math.abs(vs.diff).toFixed(2)}%p 더 ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(${aiNoCause(q, w0, vs) ? 'AI도 뚜렷한 재료 못 찾음' : off ? 'AI 꺼 둠' : 'AI 대기'})</span>`;
+  if (vs && vs.same) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}보다 ${Math.abs(vs.diff).toFixed(2)}%p 더 ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음${aiNoCause(q, w0, vs) ? '(AI도 뚜렷한 재료 못 찾음)' : wait ? `(${wait})` : ''}</span>`;
   // 지수가 1% 넘게 같은 방향이 아닌 날 AI가 '재료 없이 시장 따라'라고 했는데 맞지 않으면(157차) — 지수와 같은 방향(보합 포함)이면 더 움직인 폭, 반대면 '…와 달리'
   if (aiNoCause(q, w0, vs)) return `<span class="muted">${esc(vs.name)} ${fmtPct(vs.pct)}${Math.sign(vs.pct) === Math.sign(q.changePct) ? `보다 ${Math.abs(vs.diff).toFixed(2)}%p 더` : '와 달리'} ${q.changePct > 0 ? '상승' : '하락'} — 종목만의 이유 기사 없음(AI도 뚜렷한 재료 못 찾음)</span>`;
-  return `<span class="muted">아직 이유 정보가 없어요(${off ? '뉴스·공시 대기 · AI 꺼 둠' : '뉴스·공시·AI 대기'})</span>`;
+  return `<span class="muted">아직 이유 정보가 없어요(${off ? '뉴스·공시 대기 · AI 꺼 둠' : marketOf(q) === 'US' ? `뉴스 대기${wait ? ` · ${wait}` : ''}` : '뉴스·공시·AI 대기'})</span>`;
 }
 // 애프터·프리마켓 줄의 이유 칸(85차) — '애프터'·'프리' 표시 + 이유(AI 애프터마켓 진단 → 마감 뒤 같은 방향 기사, extReason) · 없으면 '아직 이유 정보가 없어요'(AI를 꺼 둔 종목은 'AI 꺼 둠' — 99차)
 function extWhyCell(q, x) {
   const w = extReason(q);
   const tag = `<span class="src mkt" title="${esc(x.label)} — 정규장 종가 대비 ${fmtPct(x.changePct)}">${x.short}</span>`;
   if (w) return `${tag}<span class="src" title="${esc(w.label)}">${w.src}</span>${esc(w.text)}`;
-  return tag + `<span class="muted">아직 이유 정보가 없어요(${q.ai === false ? '마감 뒤 기사 대기 · AI 꺼 둠' : '마감 뒤 기사·AI 대기'})</span>`;
+  return tag + '<span class="muted">아직 이유 정보가 없어요(마감 뒤 기사 대기)</span>'; // 194차 — 시간외 움직임은 AI에게 묻지 않는다(미국은 장 마감 정리 한 번만)
 }
 // '왜 움직였나' 줄 — 시장 순서(국내 → 해외)대로, 그 안에서 많이 움직인 종목부터. 미국 종목은 애프터·프리마켓에서 ±2% 넘게 움직였으면 시간외 줄도(85차 —
 // 정규장 줄 바로 뒤 · 정규장이 ±2% 안쪽이면 시간외 줄만). 순서는 정규장·시간외 중 더 크게 움직인 쪽 → [{ q }](정규장 줄) · [{ q, x }](시간외 줄)
@@ -1518,6 +1531,8 @@ function amHtml(groups, ms = Date.now(), narrow = isNarrow()) {
 // 12/4 사용자 요청 — 간밤 미국에서 어느 업종이 왜 크게 움직였는지 아침에 한눈에(12/3 미국 보안주 급등·비트코인 급락을 대시보드에서 못 봤다 — 시안 A '표', 아침 10시까지).
 // 봇이 국내 평일 06:10~10:00에 받은 업종 대표 ETF의 지난 미국 정규장 등락(overnight.json)을 크게 움직인 순으로 — ±3% 넘으면 굵게, 내 종목은 그 업종에 드는 지금 보유 종목
 // (누르면 그 카드로), 아래에 '뉴욕증시 마감' 정리 기사. 오늘 받은 것만, 평일 06:00~10:00(늦게 여는 날은 그만큼 늦게까지)에만 '한눈에' 위에 · 오르내림 예측 아님
+// 194차 — 봇의 미국 장 마감 정리(usclose.json — 장 마감 20분 뒤쯤 AI 한 번)가 이 칸의 장(nx.session, 뉴욕 날짜)과 같으면 머리 아래 'AI 핵심' 한 줄(미국 증시가 왜
+// 올랐·내렸는지), 기사 자리엔 AI가 고른 '중요한 소식'(기사와 왜 중요한지) — 정리 전·다른 장 것이면 예전대로 '간밤 기사'
 const NX_SHOW = 5, NX_SHOW_NARROW = 4, NX_BIG = 3;
 const NX_WD = ['일', '월', '화', '수', '목', '금', '토'];
 const nxWindow = (ms) => { const c = marketClock('Asia/Seoul', ms), late = krHours(ms)[0] - 9 * 60; return !c.weekend && c.min >= 6 * 60 && c.min < 10 * 60 + late; };
@@ -1577,8 +1592,13 @@ function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
   const day = sd ? `${+sd.slice(4, 6)}/${+sd.slice(6, 8)}(${NX_WD[new Date(Date.UTC(+sd.slice(0, 4), +sd.slice(4, 6) - 1, +sd.slice(6, 8))).getUTCDay()]}) 마감 · ` : '';
   const news = (Array.isArray(nx.news) ? nx.news : []).filter((n) => n && n.t).slice(0, 3)
     .map((n) => `<li>${extLink(n.link, n.t)} <span class="muted">${esc(srcName(n.src))}${Number.isFinite(n.ms) ? `${n.src ? ' · ' : ''}${esc(newsTime({ pubMs: n.ms }))}` : ''}</span></li>`).join('');
-  return `<div class="nx"><div class="nx-head">간밤 미국 <span class="muted">${day}업종 대표 ETF 등락 · 아침 ${Math.floor(krHours(ms)[0] / 60) + 1}시까지</span></div>
-    <table class="nx-t"><thead><tr><th>업종</th><th class="pc">간밤</th><th>내 종목 · 오늘</th></tr></thead><tbody>${body}</tbody></table>${more}${news ? `
+  const u = state.usclose && state.usclose.summary && sd && state.usclose.day === sd ? state.usclose : null;
+  const aiTop = u ? `<div class="nx-ai"><span class="ai-badge">AI 핵심</span>${esc(plainEnd(u.summary))}${fmtAiTime(u.at) ? ` <span class="ai-at">${esc(fmtAiTime(u.at))} 분석</span>` : ''}</div>` : '';
+  const picks = u && Array.isArray(u.items) ? u.items.filter((n) => n && n.t).slice(0, 3)
+    .map((n) => `<li>${extLink(n.link, n.t)}${n.why ? ` <span class="ai-why">— ${esc(n.why)}</span>` : ''} <span class="muted">${esc(srcName(n.src))}${Number.isFinite(n.ms) ? `${n.src ? ' · ' : ''}${esc(newsTime({ pubMs: n.ms }))}` : ''}</span></li>`).join('') : '';
+  return `<div class="nx"><div class="nx-head">간밤 미국 <span class="muted">${day}업종 대표 ETF 등락 · 아침 ${Math.floor(krHours(ms)[0] / 60) + 1}시까지</span></div>${aiTop}
+    <table class="nx-t"><thead><tr><th>업종</th><th class="pc">간밤</th><th>내 종목 · 오늘</th></tr></thead><tbody>${body}</tbody></table>${more}${picks ? `
+    <div class="nx-news"><span class="nx-lab">중요한 소식</span><ul>${picks}</ul></div>` : news ? `
     <div class="nx-news"><span class="nx-lab">간밤 기사</span><ul>${news}</ul></div>` : ''}
     <p class="am-note">±${NX_BIG}% 넘게 움직인 업종은 굵게 · 내 종목은 그 업종에 드는 보유 종목, 옆 숫자는 오늘 국내 등락(${Math.floor(krHours(ms)[0] / 60)}시 전엔 넥스트레이드 프리마켓에서 체결된 종목만)${krRows.length ? ' · 한국 증시(EWY)는 미국에 상장된 한국 주식 ETF라 원/달러 움직임도 섞여 있고, 옆은 오늘 코스피' : ''}${hasCo ? ' · 작은 글은 최근 6개월 일봉으로 센 지난 기록' : ''} · 간밤 미국 등락${hasCo ? '도 지난 기록도' : '은'} 오늘 국내 종목의 오르내림 예측이 아니에요</p></div>`;
 }
@@ -1749,6 +1769,11 @@ function renderAnalysis(q, data) {
   const el = document.getElementById('analysis-' + cssId(q.code));
   if (!el) return;
   if (q.ai === false) { el.innerHTML = ''; return; } // 종목 편집에서 AI를 꺼 둔 종목 — 분석도 대기 안내도 없음
+  // 미국 종목(194차) — 종목마다 AI를 부르지 않고 장 마감 정리 때 한 줄 진단('AI 간단')만: 그것이 없으면 그 장을 정리하기 전일 때만 '장 마감 뒤 한 번 정리' 안내(정리했으면 비움)
+  if ((!data || !data.headline) && marketOf(q) === 'US') {
+    el.innerHTML = q.ok && Math.abs(q.changePct ?? 0) >= WHY_MIN && usAiWait(q) ? '<div class="an-wait"><span class="an-badge">AI 간단</span><span class="aw"><span>장 마감 뒤 한 번 정리</span> <span>(미국 종목은 종목마다 AI를 부르지 않아요)</span></span></div>' : '';
+    return;
+  }
   if (!data || !data.headline) { // 분석은 변동 큰 종목(±2%)에만 생성됨 — 그런 종목인데 아직 없으면 왜 없는지 한 줄
     const ai = state.status?.ai, nx = ai && ai.state === 'wait' ? fmtNextAt(ai.next) : '';
     const w = q.ok && Math.abs(q.changePct ?? 0) >= WHY_MIN ? aiWaitText(ai, nx === '곧' ? '곧' : nx ? `${nx}부터` : '') : null;

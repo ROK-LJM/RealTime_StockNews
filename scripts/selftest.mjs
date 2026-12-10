@@ -259,9 +259,9 @@ async function quiet(fn) {
   try { return { value: await fn(), lines }; } finally { Object.assign(console, orig); }
 }
 // 기본은 과거 시세·수급·뉴스를 매번 새로 받는다(refreshAll) — 간격 재사용 자체는 전용 테스트에서 검증
-async function pipeline(root, routeOpts, now = NOW_KR, { refreshAll = true, calendar = false, themes = false, extWhy = false, macro = false, fast = false } = {}) {
+async function pipeline(root, routeOpts, now = NOW_KR, { refreshAll = true, calendar = false, themes = false, extWhy = false, macro = false, fast = false, usClose = false } = {}) {
   NET.routes = routes(routeOpts); NET.calls = []; NET.bodies = []; NET.blocked = [];
-  return quiet(() => run({ root, now, refreshAll, calendar, themes, extWhy, macro, fast }));
+  return quiet(() => run({ root, now, refreshAll, calendar, themes, extWhy, macro, fast, usClose }));
 }
 
 // ---------- 테스트 러너 ----------
@@ -375,14 +375,20 @@ await test('장 시간대·시그니처 등락 구간: 시장별 개장 판정 �
   assert.equal(util.sigMove('4|x|뉴스A'), '4');
   assert.equal(util.sigMove(null), '');
 });
-await test('장 시간 가중치: 국내장 3 · 미국장 1 · 장외·주말 0 (경계 포함)', () => {
-  assert.equal(bud.marketWeight(T('2026-10-15T00:00:00Z')), 3);  // 목 09:00 KST 개장
+await test('장 시간 가중치: 국내장 3 · 개장 첫 1분엔 개장 몫 390을 더함(194차) · 미국장·장외·주말 0 (경계 포함)', () => {
+  assert.equal(bud.marketWeight(T('2026-10-15T00:00:00Z')), 393); // 목 09:00 KST 개장 — 3 + 개장 몫 390(194차)
+  assert.equal(bud.marketWeight(T('2026-10-15T00:00:59Z')), 393);
+  assert.equal(bud.marketWeight(T('2026-10-15T00:01:00Z')), 3);   // 09:01
   assert.equal(bud.marketWeight(T('2026-10-14T23:59:00Z')), 0);  // 08:59 KST
   assert.equal(bud.marketWeight(T('2026-10-15T06:59:00Z')), 3);  // 15:59 KST
   assert.equal(bud.marketWeight(T('2026-10-15T07:00:00Z')), 0);  // 16:00 KST
-  assert.equal(bud.marketWeight(T('2026-10-14T13:30:00Z')), 1);  // 수 09:30 EDT 개장
-  assert.equal(bud.marketWeight(T('2026-10-14T13:29:00Z')), 0);
+  assert.equal(bud.marketWeight(T('2026-10-14T13:30:00Z')), 0);  // 수 09:30 EDT 미국 개장 — 194차부터 0(예전 1)
+  assert.equal(bud.marketWeight(T('2026-10-14T19:59:00Z')), 0);  // 15:59 EDT
   assert.equal(bud.marketWeight(T('2026-10-17T03:00:00Z')), 0);  // 토 12:00 KST
+  assert.equal(bud.marketWeight(T('2026-10-17T00:00:00Z')), 0);  // 토 09:00 — 주말엔 개장 몫 없음
+  assert.equal(bud.marketWeight(T('2026-11-19T00:00:00Z')), 0);  // 수능일 09:00 — 아직 장 전
+  assert.equal(bud.marketWeight(T('2026-11-19T01:00:00Z')), 393); // 수능일 10:00 개장
+  assert.equal(bud.marketWeight(T('2026-11-19T01:01:00Z')), 3);
 });
 await test('예산 배분: 장 시간 비례로 풀림 · 덜 쓴 만큼 이월 · 리셋 1시간 전·주말', () => {
   const models = ['a', 'b'];
@@ -622,7 +628,7 @@ await test('지수 브리핑(137차): 보합(±1%) 안에서 판단 때와 방�
   await pipeline(r2, { newsTag: 'b', idxPct: -0.19 }, NOW_KR + 40 * MIN);
   assert.equal(briefCalls(), 2, '예전 판단도 1% 구간으로 어림해 다시');
 });
-await test('장 밖 재사용: 마감한 시장의 지수·종목은 뉴스만 바뀌면 다시 분석 안 함 · 한도는 장중인 시장에', async () => {
+await test('장 밖 재사용: 마감한 시장의 지수·종목은 뉴스만 바뀌면 다시 분석 안 함 · 미국 종목은 장중에도 종목마다 부르지 않음(194차)', async () => {
   const root = workspace();
   const US_OPEN = T('2026-10-15T15:00:00Z');   // 금 00:00 KST · 목 11:00 EDT — 국내 마감 후, 미국 장중(새 한도일)
   const KR_NEXT = T('2026-10-16T01:00:00Z');   // 금 10:00 KST — 국내 장중, 미국 마감 후
@@ -631,32 +637,37 @@ await test('장 밖 재사용: 마감한 시장의 지수·종목은 뉴스만 �
   const kospi = read(root, 'market.json').briefs[0].reason;
   await pipeline(root, { newsTag: 'b', usPct: { AAPL: 3 } }, US_OPEN);
   assert.equal(briefCalls(), 0, '국내 마감 후: 지수 브리핑 재사용');
-  assert.equal(geminiCalls(), 1, '한도는 미국 장중 종목(AAPL)에만');
+  assert.equal(geminiCalls(), 0, '미국 장중 종목(AAPL +3%)도 부르지 않음(194차 — 미국은 장 마감 정리 한 번)');
   let a = read(root, 'analysis.json');
   assert.deepEqual(a['005930'], kr, '국내 종목 분석 그대로');
-  assert.equal(a.AAPL.at, US_OPEN);
+  assert.equal(a.AAPL, undefined);
   assert.deepEqual(read(root, 'market.json').briefs[0].reason.ai, kospi.ai);
   await pipeline(root, { newsTag: 'c', usPct: { AAPL: 3 } }, KR_NEXT);
   a = read(root, 'analysis.json');
-  assert.equal(a.AAPL.at, US_OPEN, '미국 마감 후: AAPL 분석 그대로');
   assert.equal(a['005930'].at, KR_NEXT, '국내 장중: 새 뉴스로 다시 분석');
+  assert.equal(a.AAPL, undefined);
   assert.equal(briefCalls(), 2);
-  await pipeline(root, { newsTag: 'd', usPct: { AAPL: -3 } }, KR_NEXT + 5 * MIN);
-  assert.ok(read(root, 'analysis.json').AAPL.at > US_OPEN, '장 밖이어도 등락 구간이 바뀌면 다시 분석');
+  // 장 밖(시세 '마감')이어도 등락 구간이 바뀌면 다시(뉴스만 바뀐 건 그대로 — '휴장일' 테스트)
+  await pipeline(root, { newsTag: 'd', krStatus: 'CLOSE', idxStatus: 'CLOSE', krPct: { '005930': 6.4, '000660': 0.3 } }, KR_NEXT + 5 * MIN);
+  assert.equal(read(root, 'analysis.json')['005930'].at, KR_NEXT + 5 * MIN, '장 밖이어도 등락 구간이 바뀌면 다시 분석');
 });
-await test('장 밖 재사용: 지수도 판단 당시와 등락 구간이 달라졌으면(마감 직전 급변) 마감 후 갱신', async () => {
+await test('장 밖 재사용: 지수도 판단 당시와 등락 구간이 달라졌으면(마감 직전 급변) 마감 후 갱신 — 저녁·밤엔 풀리는 몫이 없어 마감 직후(리셋 전 1시간)에(194차)', async () => {
   const root = workspace();
   await pipeline(root, { idxPct: -1.2 });                                        // 장중 -1.2%에 판단
-  await pipeline(root, { idxPct: -2.6 }, T('2026-10-15T15:00:00Z'));             // 마감 후 확인해 보니 -2.6%
+  await pipeline(root, { idxPct: -2.6, idxStatus: 'CLOSE' }, T('2026-10-15T06:40:00Z')); // 15:40 마감 뒤 확인해 보니 -2.6%
   assert.equal(briefCalls(), 2);
   assert.equal(read(root, 'market.json').briefs[0].reason.aiSig.split('|')[0], '-3');
+  const late = workspace();
+  await pipeline(late, { idxPct: -1.2 });
+  await pipeline(late, { idxPct: -2.6, idxStatus: 'CLOSE' }, T('2026-10-15T15:00:00Z')); // 자정(새 한도일 · 국내 개장 전)
+  assert.equal(briefCalls(), 0, '자정엔 몫이 없어 기다림(194차 — 예전엔 미국 장 몫)');
 });
 await test('시간 배분: 리셋 직후(장 시간 전)엔 순서 대기 → 국내 장중에 분석', async () => {
   const root = workspace();
   const { lines } = await pipeline(root, {}, NOW_EVE);
   assert.equal(geminiCalls(), 0);
   assert.equal(read(root, 'status.json').ai.state, 'wait');
-  assert.equal(read(root, 'status.json').ai.next, T('2026-10-14T14:12:00Z'), '다음 분석 가능 시각 기록(23:12 KST)');
+  assert.equal(read(root, 'status.json').ai.next, T('2026-10-15T00:01:00Z'), '다음 분석 가능 시각 기록(다음 날 09:01 KST — 국내 개장 몫, 194차)');
   assert.ok(lines.some((l) => l.includes('한도 배분 대기 1')), '종목 분석도 배분 대기로 미룸');
   assert.equal(read(root, 'analysis.json')['005930'], undefined);
   assert.equal(read(root, 'market.json').briefs[0].reason.ai, null);
@@ -768,23 +779,29 @@ await test('휴장일: 장 시간이어도 시세가 마감이면 뉴스만 바�
 await test('AI를 꺼 둔 종목(ai: false): 급등락이어도 종합분석 안 함(한도 안 씀) · 직전 분석 버림 · 시세에 ai: false · 급등락 기록은 뉴스·공시 이유', async () => {
   const root = workspace([{ code: '005930', market: 'KR', name: '삼성전자', ai: false }, { code: '000660', market: 'KR', name: 'SK하이닉스' }, { code: 'AAPL', market: 'US', name: '애플' }]);
   writeData(root, 'analysis.json', { '005930': { headline: '예전 분석', summary: '', factors: [], outlook: '', sig: 'x', at: NOW_KR - 3600e3 } });
-  await pipeline(root, { usPct: { AAPL: 3 } }); // 삼성전자 +4.2% · 애플 +3% 급등
+  await pipeline(root, { krPct: { '005930': 4.2, '000660': 3.5 }, usPct: { AAPL: 3 } }); // 삼성전자 +4.2% · SK하이닉스 +3.5% · 애플 +3% 급등
   const bodies = NET.bodies.filter((b, i) => isGemini(NET.calls[i]));
   assert.ok(!bodies.some((b) => b.includes("'삼성전자'")), 'AI를 꺼 둔 종목은 요청하지 않음');
-  assert.ok(bodies.some((b) => b.includes("'애플'")), '켜 둔 종목은 그대로');
+  assert.ok(bodies.some((b) => b.includes("'SK하이닉스'")), '켜 둔 종목은 그대로');
+  assert.ok(!bodies.some((b) => b.includes("'애플'")), '미국 종목은 종목마다 부르지 않음(194차)');
   const an = read(root, 'analysis.json');
-  assert.ok(!an['005930'] && an.AAPL, '직전 분석도 버림');
+  assert.ok(!an['005930'] && an['000660'], '직전 분석도 버림');
   const qs = read(root, 'quotes.json').quotes;
   assert.equal(qs.find((q) => q.code === '005930').ai, false);
   assert.ok(!('ai' in qs.find((q) => q.code === 'AAPL')), '켜 둔 종목엔 표시 없음');
   assert.notEqual(read(root, 'moves.json')['005930'][0].s, 'ai', '급등락 기록 이유는 뉴스·공시');
 });
-await test('해외 종목 AI 분석: 미국 증시 관점 · 달러 소수 둘째 자리 · 수급 줄 없음(국내는 그대로)', async () => {
+await test('해외 종목 AI 분석: 미국 증시 관점 · 달러 소수 둘째 자리 · 수급 줄 없음(국내는 그대로) · 파이프라인은 국내 종목만(194차 — 함수는 그대로)', async () => {
   const root = workspace();
   await pipeline(root, { usPct: { AAPL: 3 } });
   const bodyOf = (name) => NET.bodies.find((b, i) => isGemini(NET.calls[i]) && b.includes(`'${name}'`));
-  const us = bodyOf('애플'), kr = bodyOf('삼성전자');
-  assert.ok(us && kr, '두 종목 모두 분석 요청');
+  const kr = bodyOf('삼성전자');
+  assert.ok(kr && !bodyOf('애플'), '국내 종목만 분석 요청(194차 — 미국 종목은 장 마감 정리 한 번)');
+  src.resetState(); src.setAiBudget(null);
+  NET.routes = routes(); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await src.aiStockAnalysis({ quote: { ok: true, code: 'AAPL', market: 'US', name: '애플', price: 231.4, changePct: 3, high: 233, low: 225, asOf: '2026-10-14T19:00:00Z' }, news: { ok: true, items: [] }, flow: null, history: null, disclosures: null, schedule: [], now: NOW_KR });
+  const us = bodyOf('애플');
+  assert.ok(us, '함수로 부르면 미국 종목 지시문');
   assert.ok(us.includes('미국 증시 애널리스트') && !us.includes('수급(순매수)') && /현재가 \$\d+\.\d{2}/.test(us), us.slice(0, 200));
   assert.ok(kr.includes('한국 증시 애널리스트') && kr.includes('수급(순매수)') && /현재가 [\d,]+원/.test(kr));
 });
@@ -800,7 +817,12 @@ await test('일정 → AI 분석: 가까운 일정(그 시장 날짜로 그제~7
   const root = workspace();
   writeData(root, 'calendar.json', { v: 1, pv: 4, at: NOW_KR, codes: [], kr: 'ok', us: 'ok', events, docs: {}, diag: [] });
   await pipeline(root, { usPct: { AAPL: 3 } });
-  const kr = bodyOf('삼성전자'), us = bodyOf('애플');
+  const kr = bodyOf('삼성전자');
+  assert.equal(bodyOf('애플'), '', '미국 종목은 종목마다 부르지 않음(194차) — 일정 줄은 아래 함수로');
+  src.resetState(); src.setAiBudget(null);
+  NET.routes = routes(); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await src.aiStockAnalysis({ quote: { ok: true, code: 'AAPL', market: 'US', name: '애플', price: 231.4, changePct: 3, high: 233, low: 225, asOf: '2026-10-14T19:00:00Z' }, news: { ok: true, items: [] }, flow: null, history: null, disclosures: null, schedule: events.filter((e) => e.c === 'AAPL'), now: NOW_KR });
+  const us = bodyOf('애플');
   assert.ok(kr.includes('가까운 일정(전자공시 기준 — 오늘 움직임과 이어질 때만 원인으로)'), kr.slice(0, 900));
   for (const line of ['- 10/13 10:00 기업설명회(IR)', '- 내일 3분기 실적 발표 예정 — 결산실적 공시 예정일', '- 10/22 09:00 임시주주총회']) assert.ok(kr.includes(line), line);
   for (const line of ['배당 기준일', '- 오늘 실적 공시', '단일판매', '자사주 매입 끝', '- 내일 기업설명회(IR)']) assert.ok(!kr.includes(line), `뺄 일정: ${line}`);
@@ -1897,14 +1919,14 @@ await test('AI 입력(30차): 종목 분석에 시장 흐름(같은 시장 지�
   // 그날 09:05 서킷브레이커(직전 회차 기록)
   writeData(root, 'quotes.json', { quotes: [], measures: { day: '2026-10-15', v: src.MEASURES_V, items: [{ kind: 'cb', mk: 'KOSPI', at: '2026-10-15T00:05:00.000Z' }] } });
   await pipeline(root, { krAt: NOW_KR, usPct: { AAPL: 3 } });
-  const kr = bodyOf('삼성전자'), us = bodyOf('애플');
+  const kr = bodyOf('삼성전자');
   assert.ok(kr.includes('오늘 등락(10/15 거래일 · 장중): 4.20%'), kr.slice(0, 700)); // 장 상태(66차)
   assert.ok(kr.includes('\n시장: 코스피 -1.20% (오늘 서킷브레이커 09:05) — 이 종목은 시장 대비 +5.40%p\n'), kr.slice(0, 700));
   assert.ok(kr.includes('시장 전체가 크게 움직인 날이다') && kr.includes('시장·뉴스·수급·추세를 서로 연결'), kr.slice(0, 1600));
   assert.ok(kr.includes('\n1. [' + kstMd(Date.now() - 3600e3) + '] '), '기사 앞에 한국 날짜 — ' + kr.slice(0, 900));
-  assert.ok(/\n시장: 나스닥 [+-]\d+\.\d{2}% — 이 종목은 시장 대비 [+-]\d+\.\d{2}%p\n/.test(us) && !us.includes('서킷브레이커'), us.slice(0, 700));
+  assert.equal(bodyOf('애플'), '', '미국 종목은 종목마다 부르지 않음(194차 — 장 마감 정리 한 번)');
   assert.equal(read(root, 'analysis.json')['005930'].mkt, '코스피');
-  assert.equal(read(root, 'analysis.json').AAPL.mkt, '나스닥');
+  assert.equal(read(root, 'analysis.json').AAPL, undefined);
   const brief = briefOf();
   assert.ok(brief.includes('오늘(10/15 장중) 코스피이(가) 지금 -1.20%로 급락 중이다') && brief.includes("아직 장중이다 — '마감'") && brief.includes('\n1. [' + kstMd(Date.now() - 3600e3) + '] ') && brief.includes('제목 앞 [월/일]은 기사 날짜다'), brief.slice(0, 500)); // 장중(67차)
   // 상장 시장을 모르면(검색 목록 없음) 시장 줄·mkt 없음
@@ -4131,7 +4153,8 @@ await test('큰 소식(147차, 12/4 사용자 요청 — 단타라 08~10시 큰 
   NET.calls = []; NET.bodies = [];
   await src.aiThemes(heads, now);
   assert.ok(!JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text.includes('지난 국내 장 마감('), '기간을 안 주면 그 말 없음');
-  // ⑥ 봇 — 07:41: 07:00에 묶은 것 뒤로 새 기사(07:20) → 다시 묶음(기간도 적음) · 직전 것이 07:20이면(21분 전) 안 묶음
+  // ⑥ 봇 — 07:41: 07:00에 묶은 것 뒤로 새 기사(07:20)가 있어도 아침 7시대엔 다시 묶지 않음(194차 — 밤사이엔 풀리는 몫이 없어 국내 개장 몫을 남김) →
+  //    08:36 개장 전 묶음(앞당긴 몫)에 그 기사까지(기간도 적음 · 08:30~08:34는 뉴스를 새로 받는 차례라 시드한 기사가 바뀐다) · 직전 것이 08:00 뒤(08:05)면 새 기사가 있어도 안 묶음
   const themeCalls = () => NET.bodies.filter((b, i) => isGemini(NET.calls[i]) && b.includes("'큰 소식'")).length;
   const route = () => json(NET.bodies.at(-1).includes("'큰 소식'") ? { candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [{ title: '삼성전자 HBM 공급 계약', summary: '', refs: [1] }] }) }] } }] } : geminiOk);
   const seed = (root, prevAt) => {
@@ -4143,22 +4166,28 @@ await test('큰 소식(147차, 12/4 사용자 요청 — 단타라 08~10시 큰 
   seed(r, am('07:00'));
   NET.calls = []; NET.bodies = [];
   await pipeline(r, { gemini: route }, am('07:41'), { refreshAll: false, themes: true });
-  assert.equal(themeCalls(), 1, '07:41 — 새 기사가 있어 다시 묶음');
+  assert.equal(themeCalls(), 0, '07:41 — 새 기사가 있어도 아침 몫이 없음(194차)');
+  seed(r, am('07:00'));
+  await pipeline(r, { gemini: route }, am('08:36'), { refreshAll: false, themes: true });
+  assert.equal(themeCalls(), 1, '08:36 — 개장 전 묶음(앞당긴 몫)');
   const th = read(r, 'themes.json');
-  assert.deepEqual([th.at, th.since, th.items[0].title], [am('07:41'), kst('2026-12-03T15:30:00'), '삼성전자 HBM 공급 계약'], JSON.stringify(th));
+  assert.deepEqual([th.at, th.since, th.items[0].title], [am('08:36'), kst('2026-12-03T15:30:00'), '삼성전자 HBM 공급 계약'], JSON.stringify(th));
   const inPrompt = NET.bodies.find((b, i) => isGemini(NET.calls[i]) && b.includes("'큰 소식'"));
   assert.ok(inPrompt.includes('김주선 SK하이닉스 사장') && !inPrompt.includes('삼전닉스, 2~3%대 상승') && !inPrompt.includes('어제 장중 HBM 신제품'), '마감 뒤 되짚기·기간 앞 기사는 AI 입력에서도 뺌');
   assert.ok(inPrompt.includes('모두 지난 국내 장 마감(12/3 15:30) 뒤에 나온 기사다'), 'AI에 기간');
   const r2 = workspace();
-  seed(r2, am('07:20'));
+  seed(r2, am('08:05'));
+  const nw2 = read(r2, 'news.json');
+  nw2['005930'].items.push(n('삼성전자, 美 텍사스 공장 추가 투자 검토', '2026-12-04T08:20:00'));
+  writeData(r2, 'news.json', nw2);
   NET.calls = []; NET.bodies = [];
-  await pipeline(r2, { gemini: route }, am('07:41'), { refreshAll: false, themes: true });
-  assert.equal(themeCalls(), 0, '21분 전에 묶었으면 안 묶음');
+  await pipeline(r2, { gemini: route }, am('08:50'), { refreshAll: false, themes: true });
+  assert.equal(themeCalls(), 0, '08:00 뒤(08:05)에 묶었으면 새 기사(08:20)가 있어도 개장 전 묶음 안 함');
   // 봇이 확인한 국내 휴장일(quotes.json closed.KR)은 건너뜀 — 12/3이 휴장이면 12/2 마감부터
   const r3 = workspace();
   seed(r3, am('07:00'));
   writeData(r3, 'quotes.json', { quotes: [], closed: { KR: '2026-12-03' } });
-  await pipeline(r3, { gemini: route }, am('07:41'), { refreshAll: false, themes: true });
+  await pipeline(r3, { gemini: route }, am('08:36'), { refreshAll: false, themes: true });
   assert.equal(read(r3, 'themes.json').since, kst('2026-12-02T15:30:00'), '휴장 다음 날');
   // 기간이 시작되기 전에 묶은 것 — 15:50엔(아침도 리셋 전 1시간도 아님 · 뉴스를 새로 받지 않는 회차) 14:00에 묶은 것이라도 오늘 15:30 마감 뒤 기사로 다시
   const r4 = workspace();
@@ -5120,6 +5149,11 @@ await test('조건 알림(123차, 텔레그램): 평일 08:00~10:00(늦게 여�
   const repoCfg = JSON.parse(fs.readFileSync(new URL('../config/alerts.json', import.meta.url), 'utf8'));
   assert.deepEqual(al.alertRules(repoCfg), { pct: repoCfg.pct, fromOpen: repoCfg.fromOpen, pre: repoCfg.pre, idx: repoCfg.idx }, '저장소 기준 파일 값이 모두 쓰임');
   assert.equal(repoCfg.idx, 1.5, '지수 급변 1.5%p(153차 — 사용자가 고름)');
+  // 아침 조건 기준 — 등락 5%(126차 사용자) · 시가 대비·프리마켓 2%(194차 — 12/10 사용자 '3% 올랐을 때 … 말고 2% 정도 올랐을 때 알려줘야 내가 단타를 칠 수 있을 것 같아' ·
+  // 126차엔 3%로 올렸었다) · 도움말 숫자도 같게
+  assert.deepEqual([repoCfg.pct, repoCfg.fromOpen, repoCfg.pre], [5, 2, 2], '아침 조건 기준(194차)');
+  const helpCfg = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(helpCfg.includes(`<b>등락</b>(전날 종가 대비) +${repoCfg.pct}%, <b>시가 대비</b> +${repoCfg.fromOpen}%(장 시작 뒤 더 오름), <b>넥스트레이드 프리마켓</b> +${repoCfg.pre}%(8시~8시 50분`), '도움말 숫자 = 저장소 기준(194차)');
   const yml = fs.readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8');
   assert.equal((yml.match(/node scripts\/alerts\.mjs/g) || []).length, 2, '정규 회차 뒤·아침 눈금마다');
   assert.equal((yml.match(/git add docs\/data state/g) || []).length, 2, '보낸 기록도 커밋');
@@ -5253,8 +5287,8 @@ await test('애프터마켓 이유(85차, 화면): "왜 움직였나"에 미국 
   const cell = (q) => f.extWhyCell(q, f.extOf(q));
   assert.ok(cell(NV).startsWith('<span class="src mkt" title="애프터마켓 — 정규장 종가 대비 +4.57%">애프터</span><span class="src" title="AI 애프터마켓 진단(정규장 마감 뒤 기사로)">AI</span>3분기 실적이 예상을 웃돌고 전망을 올려 상승'), cell(NV));
   assert.equal(f.extWhyOf(SM), null, '방향이 다른 진단은 안 씀');
-  assert.ok(cell(SM).includes('아직 이유 정보가 없어요(마감 뒤 기사·AI 대기)'), '이유 없음: ' + cell(SM));
-  assert.ok(cell({ ...SM, ai: false }).includes('아직 이유 정보가 없어요(마감 뒤 기사 대기 · AI 꺼 둠)'), 'AI 꺼 둔 종목(99차): ' + cell({ ...SM, ai: false }));
+  assert.ok(cell(SM).includes('아직 이유 정보가 없어요(마감 뒤 기사 대기)'), '이유 없음(194차 — 시간외 움직임은 AI에게 묻지 않음): ' + cell(SM));
+  assert.ok(cell({ ...SM, ai: false }).includes('아직 이유 정보가 없어요(마감 뒤 기사 대기)'), 'AI 꺼 둔 종목도 같은 말(194차): ' + cell({ ...SM, ai: false }));
   assert.equal(f.extWhyOf({ ...NV, asOf: '2026-11-18T21:00:00Z' }), null, '다른 날(다음 정규장) 것은 안 씀');
   assert.equal(f.extWhyOf({ ...NV, ext: { ...NV.ext, session: 'pre' } }), null, '프리마켓엔 안 씀');
   assert.equal(f.extWhyOf({ ...NV, marketStatus: 'OPEN' }), null, '장중엔 없음');
@@ -6104,9 +6138,10 @@ await test('공시 → AI 분석: 국내 급등락 종목 요청에 최근 공�
 });
 await test('다음 분석 가능 시각: 리셋 직후·모델 수·몫 소진·지금 가능·주말·쓸 모델 없음', () => {
   const mk = (ms, used = {}) => ({ ...bud.startBudget(null, ms), used });
-  assert.equal(bud.nextAllowanceAt(mk(NOW_EVE), ['a', 'b'], NOW_EVE), T('2026-10-14T14:12:00Z'), '미국장 시작 42분 뒤(23:12 KST)');
-  assert.equal(bud.nextAllowanceAt(mk(NOW_EVE), ['a', 'b', 'c'], NOW_EVE), T('2026-10-14T13:58:00Z'), '모델 3개면 더 빨리(22:58 KST)');
+  assert.equal(bud.nextAllowanceAt(mk(NOW_EVE), ['a', 'b'], NOW_EVE), T('2026-10-15T00:01:00Z'), '다음 날 국내 개장 몫(194차) — 09:01 KST');
+  assert.equal(bud.nextAllowanceAt(mk(NOW_EVE), ['a', 'b', 'c'], NOW_EVE), T('2026-10-15T00:01:00Z'), '모델 수와 상관없이 개장 몫(194차 — 예전엔 모델 3개면 더 빨리)');
   assert.equal(bud.nextAllowanceAt(mk(NOW_KR, { a: 12, b: 10 }), ['a', 'b'], NOW_KR), T('2026-10-15T03:07:00Z'), '몫을 다 썼으면 7분 뒤');
+  assert.equal(bud.nextAllowanceAt(mk(NOW_KR, { a: 12, b: 10, c: 11 }), ['a', 'b', 'c'], NOW_KR), T('2026-10-15T03:02:00Z'), '모델 3개면 더 빨리(2분 뒤)');
   assert.equal(bud.nextAllowanceAt(mk(NOW_KR), ['a', 'b'], NOW_KR), NOW_KR, '지금 쓸 수 있으면 지금');
   assert.equal(bud.nextAllowanceAt(mk(NOW_KR, { a: 20, b: 19 }), ['a', 'b'], NOW_KR), T('2026-10-15T06:00:00Z'), '거의 다 썼으면 리셋 1시간 전(15:00 KST)');
   assert.equal(bud.nextAllowanceAt(mk(T('2026-10-18T03:00:00Z')), ['a', 'b'], T('2026-10-18T03:00:00Z')), T('2026-10-18T06:00:00Z'), '일요일 — 리셋 1시간 전(15:00 KST)');
@@ -7515,7 +7550,7 @@ await test('지수 첫 판단 앞당김(154차, 봇 — 12/7 아침 점검): 장
   assert.equal(src.krOpenAt(at('10:05', '2026-11-19')), at('10:00', '2026-11-19'), '수능일 10시 개장');
   const NOW = at('09:15');
   const models = src.aiModels(), b0 = bud.startBudget(null, NOW), cap = Math.floor(bud.capacity(b0, models) * b0.fraction);
-  assert.equal(cap, Math.floor(bud.capacity(b0, models) * 45 / 1260), '월요일 09:15 몫 = 하루 몫 × 45/1260(한도일이 미국 일요일 — 국내 장 몫뿐)');
+  assert.equal(cap, Math.floor(bud.capacity(b0, models) * 435 / 1650), '월요일 09:15 몫 = 하루 몫 × 435/1650(194차 — 개장 몫 393 + 14분 × 3)');
   const H = [{ title: '코스피, 美 반도체 훈풍에 1%대 상승 출발', pubMs: at('09:05'), source: 's', link: 'https://news.example.com/1' }];
   const FRI = { dir: 'down', query: '코스피 급락 이유', ai: { summary: '매도 사이드카 발동 속 급락세', items: [{ title: 'x', why: 'w' }], model: 'm' }, aiAt: at('15:25', '2026-12-04'), aiSig: '-5|x', aiQuery: '코스피 급락 이유', aiPct: -5.01 };
   const go = async (o = {}) => {
@@ -10196,6 +10231,280 @@ await test('갱신 워크플로 푸시 조건(191차): 문서·개발 도구만 
   assert.ok(!ign.some((p) => /^(config|\.github|docs|state)\b/.test(p)), '설정·워크플로·사이트·봇 기록은 무시 안 함');
 });
 
+// ===== 194차 — 미국 종목 AI는 장 마감 때 한 번만 정리 · 그 몫을 국내 개장 때(12/10 사용자 '미장은 안 하니까 AI는 국내 개장 쪽으로 돌려줘. 대신 미장은 장 마감시 …
+// 딱 한번 ai로 전체 내용 돌리면 될 것 같네') =====
+await test('AI 시간 배분(194차): 밤·아침엔 풀리는 몫이 없고(앞당긴 몫만) · 09:00 개장 때 하루 몫의 393/1650을 한꺼번에 · 그 뒤 분마다 3 · 주말 0 · 수능일은 10시', () => {
+  const models = ['a', 'b', 'c']; // 하루 60회
+  const mk = (ms, used = {}) => ({ ...bud.startBudget(null, ms), used });
+  const al = (iso, used = {}, ahead = 0) => bud.allowance(mk(T(iso), used), models, ahead);
+  assert.equal(al('2026-10-14T15:00:00Z'), 0, '00:00 KST — 몫 없음(예전엔 미국 장 몫)');
+  assert.equal(al('2026-10-14T21:20:00Z', {}, 2), 2, '06:20 미국 장 마감 정리 — 앞당긴 2번만');
+  assert.equal(al('2026-10-14T23:30:00Z', { a: 1 }, 4), 3, '08:30 개장 전 큰 소식 — 앞당긴 4번에서 쓴 1번을 빼고');
+  assert.equal(al('2026-10-14T23:59:59Z'), 0, '08:59:59 — 아직');
+  assert.equal(al('2026-10-15T00:00:10Z'), 14, '09:00:10 — 개장 몫 floor(60 × 393/1650) = 14');
+  assert.equal(al('2026-10-15T00:00:10Z', { a: 2, b: 1, c: 1 }), 10, '아침에 앞당겨 쓴 4번은 개장 몫에서 갚음');
+  assert.equal(al('2026-10-15T00:10:00Z'), 15, '09:10 — (393 + 9 × 3)/1650');
+  assert.equal(mk(NOW_KR).dw.total, 1650, '국내 장이 있는 날의 가중치 합(420분 × 3 + 390)');
+  assert.equal(mk(T('2026-10-16T21:00:00Z')).dw.total, 0, '토요일 아침이 든 한도일 — 국내 장 없음');
+  assert.equal(al('2026-10-16T21:20:00Z', {}, 2), 2, '토 06:20 금요일 장 마감 정리 — 앞당긴 몫으로');
+  assert.equal(al('2026-11-19T00:30:00Z'), 0, '수능일 09:30 — 10시 개장 전');
+  assert.equal(al('2026-11-19T01:00:10Z'), 14, '수능일 10:00:10 — 개장 몫');
+  assert.equal(bud.nextAllowanceAt(mk(T('2026-10-14T21:20:00Z')), models, T('2026-10-14T21:20:00Z')), T('2026-10-15T00:01:00Z'), '06:20의 다음 몫 — 09:01');
+});
+await test('미국 장 마감 정리 시점(194차): S&P 500이 장중이 아니면 마지막 체결 시각이 그 장(뉴욕 날짜) · 마감 20분 뒤~4시간 안 · 요약이 있거나 2번 버리면 끝 · 기사 2건(마감 1시간 뒤엔 1건)', () => {
+  const CL = T('2026-12-09T21:00:00Z'); // 12/9(수) 16:00 EST
+  const sp = (x) => [{ symbol: '^KS11', marketStatus: 'CLOSE', asOf: '2026-12-10T06:30:00Z' }, { symbol: '^GSPC', marketStatus: 'CLOSE', asOf: new Date(CL).toISOString(), ...x }];
+  assert.deepEqual(src.usCloseOf(sp()), { day: '20261209', close: CL });
+  assert.equal(src.usCloseOf(sp({ marketStatus: 'OPEN' })), null, '장중');
+  assert.equal(src.usCloseOf(sp({ asOf: undefined })), null, '체결 시각 모름');
+  assert.equal(src.usCloseOf([{ symbol: '^IXIC', marketStatus: 'CLOSE', asOf: new Date(CL).toISOString() }]), null, 'S&P 500 없음');
+  assert.equal(src.usCloseOf(null), null);
+  assert.equal(src.usCloseOf(sp({ asOf: '2026-12-10T01:00:00Z' })).day, '20261209', '뉴욕 날짜(한국은 12/10)');
+  const S = { day: '20261209', close: CL };
+  const win = (prev, m) => src.usCloseWindow(prev, S, CL + m * MIN);
+  assert.deepEqual([win(null, 19), win(null, 20), win(null, 239), win(null, 240)], [false, true, true, false], '20분 뒤 ~ 4시간 안');
+  assert.equal(src.usCloseWindow(null, null, CL + 30 * MIN), false, '장 모름');
+  assert.equal(win({ day: '20261209', summary: '요약' }, 30), false, '요약이 있으면 끝');
+  assert.equal(win({ day: '20261209', summary: '', tries: 1 }, 30), true, '1번 버림 — 한 번 더');
+  assert.equal(win({ day: '20261209', summary: '', tries: 2 }, 30), false, '2번 버리면 끝');
+  assert.equal(win({ day: '20261208', summary: '지난 장 요약' }, 30), true, '지난 장 것은 상관없음');
+  assert.equal(src.usCloseDone({ day: '20261209', summary: '', tries: 2 }, S), true);
+  const due = (n, m, prev = null) => src.usCloseDue(prev, S, Array.from({ length: n }, (_, i) => ({ title: `기사${i}` })), CL + m * MIN);
+  assert.deepEqual([due(2, 20), due(1, 59), due(1, 60), due(0, 100), due(2, 240), due(3, 30, { day: '20261209', summary: '요약' })], [true, false, true, false, false, false]);
+  assert.equal(src.usCloseDue(null, S, null, CL + 90 * MIN), false, '기사 목록 없음');
+});
+await test('미국 장 마감 정리 입력(194차): 결과 속 숫자(%)는 입력 자료에 있는 것만(반올림·N%대 허용 · 지시문 숫자는 안 봄) · 종목 기사는 마감 하루 전 뒤·시세 안내·사회공헌 빼고 최신 3건(뉴욕 날짜)', () => {
+  const F = 'S&P 500 +0.62% · 나스닥 +1.05%\n1. [12/10] 뉴욕증시, 엔비디아 실적 기대에 상승\n[1] 애플(AAPL) +3.10%';
+  assert.equal(src.strangePct('S&P 500 0.62%·나스닥 1.05% 상승', F), null);
+  assert.equal(src.strangePct('나스닥 0.6% 상승', 'S&P 500 +0.62%'), null, '반올림(소수 첫째 자리)');
+  assert.equal(src.strangePct('나스닥 1% 상승', F), null, '반올림(정수)');
+  assert.equal(src.strangePct('애플 3%대 상승', F), null, 'N%대 — 정수 자리');
+  assert.equal(src.strangePct('애플 4%대 상승', F), '4%대');
+  assert.equal(src.strangePct('애플 3%대 상승', '[1] 애플(AAPL) +3.60%'), null, 'N%대는 버림(3.60% → 3%대 — 반올림하면 4)');
+  assert.equal(src.strangePct('다우 0.4% 상승에', F), '0.4%', '기사·지수에 없는 숫자');
+  assert.equal(src.strangePct('기술주가 5% 넘게 올라', F), '5%', "지시문 속 '±5%'는 입력 자료가 아님");
+  assert.equal(src.strangePct('숫자 없는 글', F), null);
+  assert.equal(src.strangePct(null, F), null);
+  const S = { day: '20261209', close: T('2026-12-09T21:00:00Z') };
+  const PO = 'LG전자 주가, 11월 5일 142,800원 2.39% 하락 마감';
+  assert.equal(src.priceOnly(PO), true, '전제: 시세 안내 기사');
+  const nw = { ok: true, items: [
+    { title: '애플 중국 판매 호조', pubMs: T('2026-12-09T18:00:00Z') },
+    { title: PO, pubMs: T('2026-12-09T23:00:00Z') },
+    { title: '애플 임직원 연말 봉사활동', pubMs: T('2026-12-09T23:30:00Z') },
+    { title: '애플 지난주 소식', pubMs: T('2026-12-08T20:00:00Z') },
+    { title: '애플 신제품 공개', pubMs: T('2026-12-10T02:00:00Z') },
+    { title: '시각 모르는 기사' },
+  ] };
+  assert.deepEqual(src.usCloseHeads(nw, S), ['[12/9] 애플 신제품 공개', '[12/9] 애플 중국 판매 호조'], '최신순 · 뉴욕 날짜(한국은 12/10)');
+  const many = { items: [1, 2, 3, 4, 5].map((i) => ({ title: `애플 소식 ${i}번`, pubMs: S.close + i * MIN })) };
+  assert.deepEqual(src.usCloseHeads(many, S), ['[12/9] 애플 소식 5번', '[12/9] 애플 소식 4번', '[12/9] 애플 소식 3번']);
+  assert.deepEqual(src.usCloseHeads(null, S), []);
+});
+await test('미국 장 마감 정리 AI(194차): 지시문(뉴욕 날짜·두 지수·기사 번호·내 종목) · 고른 기사(번호 틀림·겹침 뺌) · 요약·소식에 입력에 없는 숫자·큰 사건이 있거나 두 지수와 반대로 끝맺으면 요약·소식 비움(종목 진단은 따로) · 응답 없으면 null', async () => {
+  const gem = (rep) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(rep) }] } }] });
+  const promptOf = (b) => JSON.parse(b).contents[0].parts[0].text;
+  const HEADS = [
+    { title: '뉴욕증시, 엔비디아 실적 기대에 상승', link: 'https://news.example.com/u1', source: '연합뉴스', pubMs: T('2026-12-09T21:30:00Z') },
+    { title: '미 국채금리 하락에 기술주 강세 이어져', link: 'https://news.example.com/u2', source: '한국경제', pubMs: T('2026-12-09T21:50:00Z') },
+    { title: '뉴욕증시 마감 시황 — 애플 신제품', link: 'https://news.example.com/u3', source: '머니투데이', pubMs: T('2026-12-09T22:10:00Z') },
+  ];
+  const IDX = [{ name: 'S&P 500', pct: 0.62 }, { name: '나스닥', pct: 1.05 }];
+  const ROWS = [{ code: 'AAPL', name: '애플', pct: 3.1, heads: ['[12/9] 애플 신제품 공개'] }, { code: 'NVDA', name: '엔비디아', pct: -2.4, heads: [] }];
+  const OK = { summary: '엔비디아 실적 기대와 국채금리 하락에 상승.', items: [{ index: 1, why: '기술주 상승을 이끈 재료' }, { index: 1, why: '겹침' }, { index: 9, why: '없는 번호' }, { index: 2, why: '금리 부담 완화' }],
+    stocks: [{ no: 1, headline: '신제품 공개 기대에 상승' }, { no: 2, headline: '뚜렷한 재료 없이 차익 매물에 하락' }, { no: 5, headline: '없는 종목' }, { no: 1, headline: '겹친 진단' }] };
+  const call = async (rep, x = {}) => {
+    src.resetState(); src.setAiBudget(null);
+    NET.routes = routes({ gemini: typeof rep === 'function' ? rep : gem(rep) }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+    const { value } = await quiet(() => src.aiUsClose({ day: '20261209', idx: IDX, heads: HEADS, rows: ROWS, now: T('2026-12-09T21:30:00Z'), ...x }));
+    return value;
+  };
+  const r = await call(OK);
+  const p = promptOf(NET.bodies[NET.calls.findIndex(isGemini)]);
+  assert.ok(p.includes('미국 증시 12/9(뉴욕 날짜) 정규장이 끝났다 — S&P 500 +0.62% · 나스닥 +1.05%.'), p.slice(0, 300));
+  assert.ok(p.includes('1. [12/10] 뉴욕증시, 엔비디아 실적 기대에 상승 (연합뉴스)\n2. [12/10] 미 국채금리'), '기사 번호·한국 날짜·매체');
+  assert.ok(p.includes('[1] 애플(AAPL) +3.10%\n  뉴스: [12/9] 애플 신제품 공개\n[2] 엔비디아(NVDA) -2.40%\n  뉴스: (수집된 뉴스 없음)'), '내 종목');
+  assert.ok(p.includes('"stocks":[{"no":종목번호') && p.includes('재료가 없다고 써라') && p.includes('±5%'), '종목 진단 형식 · 재료 없음 · 등락 폭 말');
+  assert.deepEqual(r, { summary: '엔비디아 실적 기대와 국채금리 하락에 상승', items: [
+    { t: HEADS[0].title, link: HEADS[0].link, src: '연합뉴스', ms: HEADS[0].pubMs, why: '기술주 상승을 이끈 재료' },
+    { t: HEADS[1].title, link: HEADS[1].link, src: '한국경제', ms: HEADS[1].pubMs, why: '금리 부담 완화' }],
+    stocks: { AAPL: { h: '신제품 공개 기대에 상승' }, NVDA: { h: '뚜렷한 재료 없이 차익 매물에 하락' } }, model: 'model-primary' });
+  // 입력에 없는 숫자·큰 사건 — 요약·소식은 비우고 종목 진단은 그대로
+  for (const bad of [{ summary: '다우 0.4% 상승에 동반 상승' }, { items: [{ index: 1, why: '다우 0.8% 상승' }] }, { summary: '기술주가 5% 넘게 올라 상승' }, { summary: '중동 전쟁 우려 완화에 상승' }]) {
+    const x = await call({ ...OK, ...bad });
+    assert.deepEqual([x.summary, x.items, Object.keys(x.stocks)], ['', [], ['AAPL', 'NVDA']], JSON.stringify(bad));
+  }
+  assert.equal((await call({ ...OK, summary: 'S&P 500 0.6%·나스닥 1% 상승 — 엔비디아 실적 기대' })).summary, 'S&P 500 0.6%·나스닥 1% 상승 — 엔비디아 실적 기대', '반올림한 지수 숫자는 그대로');
+  const s7 = await call({ ...OK, stocks: [{ no: 1, headline: '신제품 기대에 7% 급등' }, { no: 2, headline: '차익 매물에 2.4% 하락' }] });
+  assert.deepEqual([s7.summary !== '', s7.stocks], [true, { NVDA: { h: '차익 매물에 2.4% 하락' } }], '종목 진단은 그 종목만 버림');
+  // 두 지수가 같은 쪽으로 0.5% 넘게 움직였는데 반대로 끝맺으면 버림 · 엇갈렸거나 작으면 그대로
+  const flip = await call({ ...OK, summary: '금리 부담에 하락' }, { idx: [{ name: 'S&P 500', pct: 1.2 }, { name: '나스닥', pct: 1.8 }] });
+  assert.deepEqual([flip.summary, flip.items], ['', []], '지수와 반대 방향');
+  assert.equal((await call({ ...OK, summary: '금리 부담에 하락' }, { idx: [{ name: 'S&P 500', pct: 1.2 }, { name: '나스닥', pct: -0.3 }] })).summary, '금리 부담에 하락', '지수가 엇갈리면 그대로');
+  assert.equal((await call({ ...OK, summary: '금리 부담에 하락' }, { idx: [{ name: 'S&P 500', pct: 0.3 }, { name: '나스닥', pct: 0.8 }] })).summary, '금리 부담에 하락', '0.5% 안쪽 지수가 있으면 그대로');
+  assert.deepEqual(Object.values(await call({ ...OK, summary: '' })).slice(0, 2), ['', []], '요약 없음');
+  assert.equal((await call({ ...OK, items: [{ index: 7 }] })).summary, '', '고른 기사가 없으면 요약도 버림');
+  await call(OK, { rows: [] });
+  const p0 = promptOf(NET.bodies[NET.calls.findIndex(isGemini)]);
+  assert.ok(!p0.includes('내 종목') && !p0.includes('"stocks"'), '내 종목이 없으면 그 줄·형식 없음');
+  assert.equal(await call(() => json({ error: { code: 500 } }, 500)), null, '응답 없음');
+  assert.equal(await call(OK, { heads: [] }), null, '기사 없음 → 부르지 않음');
+  assert.equal(NET.calls.filter(isGemini).length, 0);
+});
+await test("미국 장 마감 정리(194차, 봇): 마감 20분 뒤 그 장 기사가 나오면 AI 한 번 — usclose.json · 내 미국 종목(±2%·그 장 시세·AI 켠 것) 진단은 카드 'AI 간단' · 다시 안 부름 · 요약 버리면 그 장에 2번까지 · 기사·몫 없으면 안 부름 · 새 장이 열리면 진단 뺌 · 봇 기본 켜짐", async () => {
+  const CLOSE = T('2026-10-14T20:00:00Z'), AT = CLOSE + 25 * MIN; // 10/14(수) 16:00 EDT 마감 → 10/15 05:25 KST
+  const PCT = { '^GSPC': 0.62, '^IXIC': 1.05, AAPL: 3.1, MSFT: 0.8, TSLA: 5, NVDA: 4 };
+  const nowS = () => Math.floor(Date.now() / 1000);
+  const closed = (sym, endMs) => {
+    const c = yahooChart(sym, PCT[sym]);
+    Object.assign(c.chart.result[0].meta, { regularMarketTime: endMs / 1000, currentTradingPeriod: { regular: { start: nowS() - 20 * 3600, end: nowS() - 10 * 3600 } } });
+    return c;
+  };
+  const yahooUs = (m, u) => {
+    const sym = decodeURIComponent(m[1]);
+    if (/interval=5m/.test(u)) return json({ chart: { result: [{ meta: {}, timestamp: [], indicators: { quote: [{ close: [] }] } }] } });
+    if (['^GSPC', '^IXIC', 'AAPL', 'MSFT', 'NVDA'].includes(sym)) return json(closed(sym, CLOSE));
+    if (sym === 'TSLA') return json(closed(sym, CLOSE - 1440 * MIN)); // 지난 장 시세(이번 장 거래 없음)
+    return json(yahooChart(sym, PCT[sym]));
+  };
+  const item = (t, ms, s) => `<item><title>${t} - ${s}</title><link>https://news.example.com/${ms}</link><pubDate>${new Date(ms).toUTCString()}</pubDate><source url="https://news.example.com">${s}</source></item>`;
+  const HEADS = [['뉴욕증시, 엔비디아 실적 기대에 상승', CLOSE + 15 * MIN, '연합뉴스'], ['미 국채금리 하락에 기술주 강세 이어져', CLOSE + 5 * MIN, '한국경제'], ['뉴욕증시 장중 혼조세', CLOSE - 30 * MIN, '머니투데이']];
+  const newsUs = (heads) => (m, u) => text(queryName(u) === '뉴욕증시 마감' ? `<?xml version="1.0"?><rss><channel>${heads.map((h) => item(...h)).join('')}</channel></rss>` : rss('', queryName(u)));
+  const gem = (rep) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(rep) }] } }] });
+  const REP = { summary: '엔비디아 실적 기대와 국채금리 하락에 상승', items: [{ index: 1, why: '기술주 상승을 이끈 재료' }, { index: 2, why: '금리 부담 완화' }], stocks: [{ no: 1, headline: '신제품 기대에 상승' }] };
+  const isUc = (u, i) => isGemini(u) && NET.bodies[i].includes('정규장이 끝났다');
+  const ucCalls = () => NET.calls.filter(isUc).length;
+  const WL = [...ITEMS, { code: 'MSFT', market: 'US', name: '마이크로소프트' }, { code: 'TSLA', market: 'US', name: '테슬라' }, { code: 'NVDA', market: 'US', name: '엔비디아', ai: false }];
+  const R = (x = {}) => ({ krStatus: 'CLOSE', idxStatus: 'CLOSE', krPct: { '005930': 0.4, '000660': 0.3 }, yahoo: yahooUs, news: newsUs(HEADS), gemini: gem(REP), ...x });
+  const go = (root, x, now = AT) => pipeline(root, R(x), now, { usClose: true });
+  const root = workspace(WL);
+  await go(root);
+  assert.equal(ucCalls(), 1, '한 번');
+  const p = JSON.parse(NET.bodies[NET.calls.findIndex(isUc)]).contents[0].parts[0].text;
+  assert.ok(p.includes('미국 증시 10/14(뉴욕 날짜) 정규장이 끝났다 — S&P 500 +0.62% · 나스닥 +1.05%.'), p.slice(0, 300));
+  assert.ok(p.includes('[1] 애플(AAPL) +3.10%') && !p.includes('[2]') && !/MSFT|TSLA|NVDA/.test(p), '내 종목 — ±2%·그 장 시세·AI 켠 것만: ' + p);
+  assert.ok(p.includes('1. [10/15] 뉴욕증시, 엔비디아 실적 기대에 상승 (연합뉴스)\n2. [10/15] 미 국채금리 하락에') && !p.includes('장중 혼조세'), '그 장 마감 10분 전 뒤 기사만(최신순): ' + p);
+  const uc = read(root, 'usclose.json');
+  assert.deepEqual([uc.day, uc.close, uc.at, uc.model, uc.idx, uc.summary, uc.items.map((x) => [x.t, x.src, x.why]), uc.stocks, 'tries' in uc],
+    ['20261014', CLOSE, AT, 'model-primary', [{ name: 'S&P 500', pct: 0.62 }, { name: '나스닥', pct: 1.05 }], REP.summary,
+      [['뉴욕증시, 엔비디아 실적 기대에 상승', '연합뉴스', '기술주 상승을 이끈 재료'], ['미 국채금리 하락에 기술주 강세 이어져', '한국경제', '금리 부담 완화']], { AAPL: { h: '신제품 기대에 상승' } }, false]);
+  const an = read(root, 'analysis.json');
+  assert.deepEqual([an.AAPL.headline, an.AAPL.lite, an.AAPL.at, an.AAPL.model], ['신제품 기대에 상승', true, AT, 'model-primary'], "카드 'AI 간단'");
+  assert.ok(!an.MSFT && !an.TSLA && !an.NVDA, '정리에 안 넣은 종목은 진단 없음');
+  assert.ok(read(root, 'manifest.json').files['usclose.json'], '화면이 받는 파일(지문)');
+  await go(root, {}, AT + 5 * MIN);
+  assert.equal(ucCalls(), 0, '그 장은 끝 — 다시 안 부름');
+  assert.equal(read(root, 'analysis.json').AAPL.at, AT, '진단 그대로');
+  // 새 정규장이 열리면(그 장 시세가 아니면) 진단을 뺀다
+  await pipeline(root, { krStatus: 'CLOSE', idxStatus: 'CLOSE', krPct: { '005930': 0.4, '000660': 0.3 }, usPct: { AAPL: 3.1 } }, T('2026-10-15T14:00:00Z'), { usClose: true });
+  assert.equal(read(root, 'analysis.json').AAPL, undefined, '새 장 시세 — 지난 장 진단 뺌');
+  // 요약을 버리면(입력에 없는 숫자) 그 장에 2번까지 — 종목 진단은 버린 회차 것도 씀
+  const BAD = { ...REP, summary: '다우 0.4% 상승에 동반 상승' };
+  const r2 = workspace(WL);
+  await go(r2, { gemini: gem(BAD) });
+  const u2 = read(r2, 'usclose.json');
+  assert.deepEqual([ucCalls(), u2.summary, u2.items, u2.tries, u2.stocks], [1, '', [], 1, { AAPL: { h: '신제품 기대에 상승' } }], '요약 버림 — 1번째');
+  assert.equal(read(r2, 'analysis.json').AAPL.headline, '신제품 기대에 상승', '종목 진단은 그대로 씀');
+  await go(r2, { gemini: gem(BAD) }, AT + 5 * MIN);
+  assert.deepEqual([ucCalls(), read(r2, 'usclose.json').tries], [1, 2], '그 장에 한 번 더');
+  await go(r2, { gemini: gem(BAD) }, AT + 10 * MIN);
+  assert.equal(ucCalls(), 0, '2번 버리면 그 장은 끝');
+  const r3 = workspace(WL);
+  writeData(r3, 'usclose.json', { day: '20261013', close: CLOSE - 1440 * MIN, at: AT - 1440 * MIN, model: 'model-primary', idx: [], summary: '', items: [], stocks: {}, tries: 1 });
+  await go(r3, { gemini: gem(BAD) });
+  assert.deepEqual([ucCalls(), read(r3, 'usclose.json').day, read(r3, 'usclose.json').tries], [1, '20261014', 1], '지난 장의 버린 횟수는 세지 않음');
+  // 기사 1건은 마감 1시간 뒤부터 · 그 장 기사가 없으면 안 부름
+  const r4 = workspace(WL);
+  await go(r4, { news: newsUs(HEADS.slice(0, 1)) }, CLOSE + 40 * MIN);
+  assert.equal(ucCalls(), 0, '기사 1건 — 마감 1시간 전엔 더 기다림');
+  await go(r4, { news: newsUs(HEADS.slice(0, 1)) }, CLOSE + 61 * MIN);
+  assert.deepEqual([ucCalls(), read(r4, 'usclose.json').items.length], [1, 1], '마감 1시간 뒤엔 1건으로');
+  const r5 = workspace(WL);
+  await go(r5, { news: newsUs(HEADS.slice(2)) }, CLOSE + 90 * MIN);
+  assert.equal(ucCalls(), 0, '그 장 마감 기사가 없으면 안 부름(장중 기사뿐)');
+  assert.throws(() => read(r5, 'usclose.json'), '파일 없음');
+  // 앞당긴 몫(2번)을 다 썼으면 — 국내 개장 몫을 남김
+  const r6 = workspace(WL);
+  writeData(r6, 'status.json', statusSeed({ 'model-primary': 2 }));
+  await go(r6);
+  assert.equal(ucCalls(), 0, '몫 없음');
+  // AI를 꺼 둔 종목은 장 마감 진단도 안 붙임
+  const r7 = workspace([...ITEMS.slice(0, 2), { code: 'AAPL', market: 'US', name: '애플', ai: false }]);
+  writeData(r7, 'usclose.json', uc);
+  await go(r7, {}, AT + 5 * MIN);
+  assert.deepEqual([ucCalls(), read(r7, 'analysis.json').AAPL], [0, undefined]);
+  // 봇 기본 — 장 마감 정리 켬(usClose를 안 줘도) · 애프터마켓 이유(6-1)는 끔
+  const r8 = workspace(WL);
+  NET.routes = routes(R()); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await quiet(() => run({ root: r8, now: AT, refreshAll: true, calendar: false, themes: false, macro: false, fast: false }));
+  assert.equal(ucCalls(), 1, '봇 기본 켜짐');
+  const fetchSrc = fs.readFileSync(new URL('./fetch.mjs', import.meta.url), 'utf8');
+  assert.ok(/ extWhy = false,[^}]* usClose = true \} = \{\}\) \{/.test(fetchSrc), '봇 기본 — 애프터마켓 이유 끔 · 장 마감 정리 켬');
+});
+await test("미국 장 마감 정리(194차, 화면): 간밤 미국 칸 맨 위 'AI 핵심' · 기사 자리 '중요한 소식'(AI가 고른 기사와 왜) — 같은 장 정리만, 그 전엔 '간밤 기사' · 미국 종목 'AI는 장 마감 뒤'는 장중·마감 4시간 안·정리 전에만 · 카드 대기 안내", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const lk = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const a = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const b = appJs.slice(appJs.indexOf('// ---------- 데이터 지연 경고'), appJs.indexOf('// ---------- 내 종목 한눈에'));
+  const why = appJs.slice(appJs.indexOf('function keyDiscToday('), appJs.indexOf('function tileHtml('));
+  const npo = appJs.slice(appJs.indexOf('function nxtPreOf('), appJs.indexOf('function extRow('));
+  const nxs = appJs.slice(appJs.indexOf('// ---------- 간밤 미국(141차)'), appJs.indexOf('function renderBoard('));
+  const ra = appJs.slice(appJs.indexOf('function renderAnalysis('), appJs.indexOf('// 수급 날짜 표시'));
+  const el = { innerHTML: '', classList: { toggle() {} }, querySelector: () => ({ addEventListener() {} }) };
+  const ctx = { state: { nxAll: false, data: { quotes: [] }, analysis: {}, news: {}, disc: {}, overnight: null, status: null, openAnalysis: new Set(), usclose: null },
+    lastTimeOf: () => '', location: { href: 'https://rok-ljm.github.io/RealTime_StockNews/' }, URL, document: { getElementById: () => el },
+    kstYmd: (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ''), fmtNextAt: () => '', basisOf: () => '뉴스', WHY_MIN: 2 };
+  const f = vm.runInNewContext(`${top}${lk}${a}${b}${why}${npo}${nxs}${ra}; ({ overnightHtml, whyCell, renderAnalysis })`, ctx);
+  // 간밤 미국 칸
+  const at = (s) => T(s + '+09:00');
+  const NX = { at: at('2026-12-10T06:40:00'), session: '20261209', sectors: [{ name: '반도체', etf: 'SOXX', pct: 1.1, codes: [] }], news: [{ t: '간밤 기사 제목', link: 'https://news.example.com/x', src: '연합뉴스', ms: at('2026-12-10T06:30:00') }] };
+  const U = { day: '20261209', close: T('2026-12-09T21:00:00Z'), at: at('2026-12-10T06:25:00'), model: 'm', summary: '엔비디아 실적 기대와 국채금리 하락에 상승했다.',
+    items: [{ t: '뉴욕증시, 엔비디아 실적 기대에 상승', link: 'https://news.example.com/u1', src: '연합뉴스', ms: at('2026-12-10T06:15:00'), why: '기술주 상승을 이끈 재료' }], stocks: {} };
+  const nx = (u) => { ctx.state.usclose = u; return f.overnightHtml(NX, at('2026-12-10T07:30:00'), false); };
+  const h = nx(U);
+  assert.ok(h.includes('<div class="nx-ai"><span class="ai-badge">AI 핵심</span>엔비디아 실적 기대와 국채금리 하락에 상승') && !h.includes('상승했다'), 'AI 핵심 — 문장 끝 다듬음: ' + h);
+  assert.ok(h.includes('<span class="nx-lab">중요한 소식</span>') && h.includes('href="https://news.example.com/u1"') && h.includes('<span class="ai-why">— 기술주 상승을 이끈 재료</span>'), '중요한 소식');
+  assert.ok(!h.includes('간밤 기사'), '기사 목록 대신');
+  for (const [u, why2] of [[{ ...U, day: '20261208' }, '다른 장 정리'], [{ ...U, summary: '' }, '요약 버린 정리'], [null, '정리 전']]) {
+    const h2 = nx(u);
+    assert.ok(h2.includes('<span class="nx-lab">간밤 기사</span>') && !h2.includes('nx-ai') && !h2.includes('중요한 소식'), `${why2} — 예전대로`);
+  }
+  // '왜 움직였나' 이유 칸 — 미국 종목
+  const NOW = Date.now(), iso = (ms) => new Date(ms).toISOString();
+  const nyDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms).replace(/-/g, '');
+  const uq = (x) => ({ code: 'AAPL', name: '애플', market: 'US', ok: true, changePct: 3.1, marketStatus: 'CLOSE', asOf: iso(NOW - 3600e3), ...x });
+  const vsN = { name: '나스닥', pct: 0.5, diff: 2.6, same: false, follows: false, within: false };
+  const cell = (x, u, vs = vsN) => { ctx.state.usclose = u; return f.whyCell(uq(x), vs); };
+  const D1 = nyDay(NOW - 3600e3);
+  assert.ok(cell({ marketStatus: 'OPEN', asOf: iso(NOW - 60e3) }, null).includes('아직 이유 정보가 없어요(뉴스 대기 · AI는 장 마감 뒤)'), '장중');
+  assert.ok(cell({}, null).includes('(뉴스 대기 · AI는 장 마감 뒤)'), '마감 1시간 뒤 — 정리 전');
+  assert.ok(cell({ asOf: iso(NOW - 5 * 3600e3) }, null).includes('아직 이유 정보가 없어요(뉴스 대기)</span>'), '마감 4시간 넘음 — 기다린다고 하지 않음');
+  assert.ok(cell({ marketStatus: 'OPEN', asOf: iso(NOW - 5 * 3600e3) }, null).includes('AI는 장 마감 뒤'), '장중이면 체결 시각과 상관없이');
+  assert.ok(cell({}, { day: D1, summary: '요약' }).includes('(뉴스 대기)</span>'), '그 장 정리 끝');
+  assert.ok(cell({}, { day: D1, summary: '', tries: 2 }).includes('(뉴스 대기)</span>'), '2번 버림 — 끝');
+  assert.ok(cell({}, { day: D1, summary: '', tries: 1 }).includes('AI는 장 마감 뒤'), '1번 버림 — 한 번 더 기다림');
+  assert.ok(cell({}, { day: '20200101', summary: '지난 장' }).includes('AI는 장 마감 뒤'), '지난 장 정리는 상관없음');
+  assert.ok(cell({ ai: false }, null).includes('(뉴스·공시 대기 · AI 꺼 둠)'), 'AI 꺼 둔 종목');
+  assert.ok(cell({}, null, { ...vsN, same: true }).includes('보다 2.60%p 더 상승 — 종목만의 이유 기사 없음(AI는 장 마감 뒤)'), '시장보다 더 움직인 줄');
+  assert.ok(cell({}, { day: D1, summary: '요약' }, { ...vsN, same: true }).includes('종목만의 이유 기사 없음</span>'), '정리 끝 — 꼬리말 없음');
+  assert.ok(cell({ code: '005930', name: '삼성전자', market: 'KR' }, null, { ...vsN, name: '코스피' }).includes('(뉴스·공시·AI 대기)'), '국내는 그대로');
+  // 카드 — 진단이 없으면 정리 전일 때만 대기 안내
+  const box = (x, u, data = null) => { ctx.state.usclose = u; el.innerHTML = 'X'; f.renderAnalysis(uq(x), data); return el.innerHTML; };
+  assert.ok(box({}, null).includes('<span class="an-badge">AI 간단</span><span class="aw"><span>장 마감 뒤 한 번 정리</span>'), '정리 전 — 대기 안내');
+  assert.equal(box({}, { day: D1, summary: '요약' }), '', '정리 끝 — 진단이 없으면 비움');
+  assert.equal(box({ asOf: iso(NOW - 5 * 3600e3) }, null), '', '마감 4시간 넘음 — 비움');
+  assert.equal(box({ changePct: 1.2 }, null), '', '±2% 안쪽은 비움');
+  assert.ok(box({}, null, { headline: '신제품 기대에 상승', lite: true, at: NOW - 30 * 60e3 }).includes('<span class="an-head">신제품 기대에 상승</span>'), '장 마감 진단은 AI 간단으로');
+  // 화면 정리 시간 = 봇 · 받는 파일 · 지문 · 스타일 · 도움말
+  assert.equal(Number(/const US_CLOSE_UNTIL_MS = ([\d.]+) \* 3600e3;/.exec(appJs)[1]) * 3600e3, src.US_CLOSE_UNTIL_MS, '화면 정리 시간 = 봇');
+  assert.ok(appJs.includes("loadData('usclose.json', true)") && appJs.includes("if (usc && typeof usc.day === 'string') state.usclose = usc;"), '화면이 받는 파일');
+  assert.ok(util.MANIFEST_FILES.includes('usclose.json'), '지문 목록');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(css.includes('.nx-ai {') && css.includes('.nx-ai .ai-badge { margin-right: 6px; }'), '스타일');
+  assert.ok(help.includes(`칸 맨 위에 "+T('AI 핵심')+" 미국 증시가 왜 올랐(내렸)는지 한 문장을`) && help.includes('그 전엔 ‘AI는 장 마감 뒤’가 붙어요') && help.includes('시간외 움직임은 AI에게 묻지 않아요'), '도움말');
+});
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });
 for (const r of results) console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : `\n     → ${r.err?.message}`}`);

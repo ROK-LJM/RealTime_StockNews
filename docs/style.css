@@ -348,6 +348,9 @@ input::placeholder { color: var(--muted); }
 .nx-lab { display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; }
 .nx-news ul { margin: 0; padding: 0; list-style: none; }
 .nx-news li { margin: 2px 0; }
+/* 미국 장 마감 정리(194차) — 간밤 미국 칸 머리 아래 'AI 핵심' 한 줄 */
+.nx-ai { margin: 8px 0 6px; font-size: 14px; font-weight: 600; line-height: 1.5; }
+.nx-ai .ai-badge { margin-right: 6px; }
 @media (max-width: 720px) {
   .nx { padding: 10px 11px; }
   .nx-t { font-size: 12.5px; }

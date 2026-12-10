@@ -293,7 +293,8 @@ export async function getMarket(now = Date.now()) {
   const usDefs = [['^GSPC', 'S&P 500'], ['^IXIC', '나스닥'], ['^VIX', 'VIX']];
   const krIdx = await getKrIndices();
   const [usIdx, futures] = await Promise.all([Promise.all(usDefs.map(async ([sym, name]) => {
-    try { const n = normalize(sym, await yahoo(sym), name); return { name, symbol: sym, currency: 'USD', price: n.price, change: n.change, changePct: n.changePct, marketStatus: n.marketStatus }; }
+    // 마지막 체결 시각(asOf)도 — 미국 장 마감 정리(194차)가 그 장이 끝난 때를 안다
+    try { const n = normalize(sym, await yahoo(sym), name); return { name, symbol: sym, currency: 'USD', price: n.price, change: n.change, changePct: n.changePct, marketStatus: n.marketStatus, asOf: n.asOf }; }
     catch { return null; }
   })), getFutures(now)]);
   const indices = [...krIdx, ...usIdx].filter(Boolean);
@@ -2138,6 +2139,96 @@ export async function aiExtBriefs(movers, heads, now = Date.now()) {
     }
   }
   return out;
+}
+
+// ---------- 미국 장 마감 정리(194차) ----------
+// 12/10 사용자 '미장은 안 하니까 AI는 국내 개장 쪽으로 돌려줘. 대신 미장은 장 마감시 왜 올랐는지 내려갔는지, 중요한 소식이 뭐였는지만 딱 한번 ai로 전체 내용 돌리면 될 것 같네':
+// 미국 종목은 종목마다 AI(종합분석·한 줄 진단·애프터마켓 이유)를 부르지 않고, 정규장이 끝나면 한 번만 — S&P 500·나스닥 마감 등락, 국내 매체의 '뉴욕증시 마감'
+// 정리 기사, 내 미국 종목 중 ±2% 넘게 움직인 종목(많이 움직인 순 8개)의 그날 기사를 AI 한 번에 주고 ① 미국 증시가 왜 올랐·내렸는지 한 문장 ② 중요한 소식 1~3개
+// (기사와 왜 중요한지) ③ 그 종목들의 한 줄 진단을 받는다(fetch.mjs 6-0 → usclose.json · 종목 진단은 그 종목 카드의 'AI 간단' · 화면 '간밤 미국' 칸 맨 위)
+// 앞당김(US_CLOSE_AHEAD) — 국내 개장 전엔 그날 몫이 풀리지 않아(aibudget.mjs 194차) 시간 배분보다 2번까지 앞당겨 부른다(요약을 버려 한 번 더 부를 몫 포함 · 개장 몫에서 갚음)
+export const US_CLOSE_WAIT_MS = 20 * 60e3, US_CLOSE_LATE_MS = 60 * 60e3, US_CLOSE_UNTIL_MS = 4 * 3600e3, US_CLOSE_TRIES = 2, US_CLOSE_AHEAD = 2, US_CLOSE_HEADS = 8, US_CLOSE_ROWS = 8;
+// 마지막으로 끝난 미국 정규장 — S&P 500이 장중이 아니고 마지막 체결 시각(asOf — getMarket)이 있으면 { day: 그 장의 뉴욕 날짜, close: 마감 시각 }
+// (휴장일엔 앞 거래일 것 그대로라 4시간 창이 이미 지나 부르지 않는다 · 일찍 닫는 날은 그 시각부터)
+export function usCloseOf(indices) {
+  const sp = (Array.isArray(indices) ? indices : []).find((i) => i && i.symbol === '^GSPC');
+  const t = sp ? Date.parse(sp.asOf) : NaN;
+  return sp && sp.marketStatus !== 'OPEN' && Number.isFinite(t) ? { day: ymdIn(t, 'America/New_York'), close: t } : null;
+}
+// 그 장을 이미 정리했나 — 요약이 있거나, 요약을 버린 것(입력에 없는 숫자·사건 · 지수와 반대 방향)이 2번이면 그 장은 끝(화면 docs/app.js usAiWait와 같은 기준)
+export const usCloseDone = (prev, sess) => !!prev && !!sess && prev.day === sess.day && (!!prev.summary || (prev.tries || 0) >= US_CLOSE_TRIES);
+// 기사를 찾아볼 때인가 — 마감 20분 뒤부터 4시간 안(한국 시각 겨울 06:20~10:00 · 여름 05:20~09:00)이고 그 장을 아직 정리하기 전
+export const usCloseWindow = (prev, sess, now) => !!sess && now >= sess.close + US_CLOSE_WAIT_MS && now < sess.close + US_CLOSE_UNTIL_MS && !usCloseDone(prev, sess);
+// 부를 때인가 — 그 장의 '뉴욕증시 마감' 기사가 2건 이상 나왔거나, 마감 1시간 뒤엔 1건이라도(기사 없이는 부르지 않는다 — 이유를 지어낼 수밖에 없다)
+export const usCloseDue = (prev, sess, heads, now) => usCloseWindow(prev, sess, now) && Array.isArray(heads) && (heads.length >= 2 || (heads.length >= 1 && now >= sess.close + US_CLOSE_LATE_MS));
+// '뉴욕증시 마감' 기사 — 그 장 마감 10분 전 뒤에 나온 것만(지난 장 기사·장중 기사 빼고) 최신순 8건 · 검색은 최근 하루(when:1d)
+export async function getUsCloseNews(sess) {
+  const from = sess.close - 10 * 60e3;
+  return (await googleNews('뉴욕증시 마감 when:1d', true)).filter((h) => Number.isFinite(h.pubMs) && h.pubMs >= from).slice(0, US_CLOSE_HEADS);
+}
+// 그 종목의 그날 기사 — 마감 하루 전 뒤에 나온 것 중 시세 안내·원인 아닌 기사를 빼고 최신 3건(뉴욕 날짜를 붙임)
+export const usCloseHeads = (nw, sess) => (nw && Array.isArray(nw.items) ? nw.items : [])
+  .filter((h) => h && h.title && Number.isFinite(h.pubMs) && h.pubMs >= sess.close - 86400e3 && !priceOnly(h.title) && !CSR_RE.test(h.title))
+  .sort((a, b) => b.pubMs - a.pubMs).slice(0, 3).map((h) => datedTitle(h, 'America/New_York'));
+// 입력에 없는 숫자 — 결과 속 'N%'·'N.NN%'가 입력 자료(facts — 지수·종목 등락과 기사 제목)의 어느 '…%' 숫자와도 맞지 않으면 그 글(기사에 없는 다우 등락 같은
+// 지어낸 숫자). 입력 숫자를 결과의 자릿수로 반올림해 같으면 맞음('나스닥 +0.13%' → '0.1%') · 'N%대'는 정수 자리만 맞으면 됨 · 지시문 속 '±5%' 같은 숫자는 보지 않는다
+const PCT_NUM_RE = /(\d+(?:\.(\d+))?)\s?%(대)?/g;
+export function strangePct(text, facts) {
+  const known = [...String(facts ?? '').matchAll(PCT_NUM_RE)].map((m) => +m[1]);
+  for (const m of String(text ?? '').matchAll(PCT_NUM_RE)) {
+    const v = +m[1], d = m[2] ? m[2].length : 0;
+    if (!known.some((k) => (m[3] ? Math.floor(k) === v : Math.abs(Number(k.toFixed(d)) - v) < 1e-9))) return m[0];
+  }
+  return null;
+}
+// AI 정리 — day: 그 장의 뉴욕 날짜 · idx: [{ name, pct }](S&P 500·나스닥) · heads: '뉴욕증시 마감' 기사 · rows: [{ code, name, pct, heads }](내 미국 종목 중 ±2% 넘게 움직인 종목)
+// → { summary, items: [{ t, link, src, ms, why }], stocks: { 코드: { h } }, model } · 요약·소식에 입력에 없는 숫자(%)·큰 사건(154차)이 있거나 두 지수가 같은 쪽으로
+// 0.5% 넘게 움직였는데 요약이 반대 방향으로 끝맺으면 요약·소식은 비운다(종목 진단은 따로 봄 — 호출부가 그 장에 2번까지 다시) · 응답이 없으면 null
+export async function aiUsClose({ day, idx, heads, rows, now = Date.now() } = {}) {
+  if (!GEMINI_KEY || !Array.isArray(heads) || !heads.length) return null;
+  const sgn = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
+  const ix = (Array.isArray(idx) ? idx : []).filter((x) => x && x.name && Number.isFinite(x.pct));
+  const rs = (Array.isArray(rows) ? rows : []).filter((r) => r && r.code && Number.isFinite(r.pct));
+  const list = heads.map((h, k) => `${k + 1}. ${datedTitle(h, 'Asia/Seoul')}${h.source ? ` (${h.source})` : ''}`).join('\n');
+  const lines = rs.map((r, k) => `[${k + 1}] ${r.name || r.code}(${r.code}) ${sgn(r.pct)}%\n  뉴스: ${Array.isArray(r.heads) && r.heads.length ? r.heads.join(' / ') : '(수집된 뉴스 없음)'}`).join('\n');
+  const idxLine = ix.map((x) => `${x.name} ${sgn(x.pct)}%`).join(' · ');
+  const prompt =
+    `너는 미국 증시 애널리스트다(답은 한국어로). 미국 증시 ${mdOf(String(day))}(뉴욕 날짜) 정규장이 끝났다${idxLine ? ` — ${idxLine}` : ''}.\n` +
+    `아래 '뉴욕증시 마감' 기사로 ① 오늘 미국 증시가 왜 올랐는지(내렸는지) 핵심 이유를 한 문장으로 쓰고 ② 투자자에게 중요한 소식 1~3개를 골라라(기사 번호와 왜 중요한지 한 줄)` +
+    (rs.length ? `. ③ 아래 내 종목마다 오늘 왜 움직였는지 한 문장으로 진단하라.\n` : '.\n') +
+    `제목 앞 [월/일]은 기사 날짜(한국)다. 기사에 없는 이유는 쓰지 말고, 등락률 같은 숫자는 위에 적힌 것만 쓸 것 — 기사 속 다른 숫자(다우 등)는 옮기지 말 것.\n` +
+    (rs.length ? `종목끼리 소식을 섞지 말고, 그 종목만의 재료가 뉴스에 없으면 지어내지 말고 재료가 없다고 써라(예: '뚜렷한 재료 없이 시장 흐름 따라 상승'). 오늘 방향과 반대인 소식은 원인으로 쓰지 말 것.\n` : '') +
+    `${outsideRule(now)}\n${TONE_RULE}\n` +
+    `'…에 상승'·'…로 하락'처럼 끝맺어라(짧게 — '마감했다'·'보였다' 같은 문장 끝은 쓰지 말 것).\n\n` +
+    `마감 기사:\n${list}\n` + (rs.length ? `\n내 종목:\n${lines}\n` : '') +
+    `\n반드시 이 JSON만 출력: {"summary":"오늘 미국 증시가 왜 올랐는지(내렸는지) 한 문장(한국어, 50자 내외)","items":[{"index":기사번호,"why":"왜 중요한 소식인지 한 줄(한국어)"}]` +
+    (rs.length ? ',"stocks":[{"no":종목번호,"headline":"오늘 왜 움직였는지 한 문장 진단(한국어, 40자 내외)"}]' : '') + '}';
+  const r = await geminiJSON(prompt, { ahead: US_CLOSE_AHEAD });
+  const j = r && r.json;
+  if (!j || typeof j !== 'object') return null;
+  const tidy = (s) => String(s ?? '').trim().replace(/[.。]+$/, ''); // 끝 마침표 뗌(74차와 같음)
+  // 숫자 검사의 입력 자료 — 지수·종목 등락과 기사 제목(지시문 속 '±5%' 같은 숫자는 빼고)
+  const facts = [idxLine, list, lines].join('\n');
+  const odd = (s) => inventedEvent(s, prompt) || strangePct(s, facts);
+  let summary = tidy(j.summary).slice(0, 160);
+  let items = (Array.isArray(j.items) ? j.items : [])
+    .map((x) => { const h = heads[(parseInt(x && x.index, 10) || 0) - 1]; return h ? { t: h.title, link: h.link, src: h.source || '', ms: h.pubMs, why: tidy(x.why).slice(0, 120) } : null; })
+    .filter((x, i, a) => x && a.findIndex((y) => y && y.t === x.t) === i).slice(0, 3);
+  const bad = summary ? odd([summary, ...items.map((x) => x.why)].join(' ')) : null;
+  const flip = ix.length > 0 && ix.every((x) => Math.abs(x.pct) >= 0.5 && Math.sign(x.pct) === Math.sign(ix[0].pct)) && headDir(summary) === -Math.sign(ix[0].pct);
+  if (!summary || !items.length || bad || flip) {
+    console.log(`    미국 장 마감 정리 요약 버림 — ${!summary ? '요약 없음' : !items.length ? '고른 기사 없음' : bad ? `입력에 없는 '${bad}'` : '지수와 반대 방향'}: ${summary}`);
+    summary = ''; items = [];
+  }
+  const stocks = {};
+  for (const x of Array.isArray(j.stocks) ? j.stocks : []) {
+    const row = rs[(parseInt(x && x.no, 10) || 0) - 1], h = tidy(x && x.headline);
+    if (!row || !h || stocks[row.code]) continue;
+    const b = odd(h);
+    if (b) console.log(`    미국 종목 진단 버림(${row.code} — 입력에 없는 '${b}'): ${h}`);
+    else stocks[row.code] = { h: h.slice(0, 120) };
+  }
+  return { summary, items, stocks, model: r.model };
 }
 
 // ---------- 150차 — 지수가 크게 움직일 때 원인을 빨리(12/4 사용자 요청 — '갑자기 확 떨어질 때 이유조차 몰랐다, 왜 다 떨어지고 나서 분석이 돼') ----------
