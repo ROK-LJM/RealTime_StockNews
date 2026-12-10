@@ -446,6 +446,10 @@ const BUYBACK_END_RE = /자사주\s?(?:매입|매수|소각)?(?:\s?[가-힣]{1,4
 // 농성장(농성하는 곳 — '…하청노동자 농성장 방문')·붙여 쓴 동반성장(상생 — 지수 평가·주간 행사·펀드 · 띄어 쓴 '매출·영업이익 동반 성장'은 실적이라 그대로)·
 // 성장펀드(펀드 이름)·저성장(경기)·성장률(값 — 방향은 상향·둔화 같은 말로)은 지우고, 역성장·마이너스 성장은 악재 말로 센다. '성장주'('AI 성장주 교과서')는 그대로
 const GROWTH_OFF_RE = /농성장|동반성장|성장\s?펀드|저성장|성장률/g;
+// 다른 낱말 속 호재·악재 낱말(201차 — '[종목상담] 연기금 강한 매수세 유입 '심텍''·'연기금이 담는 삼성화재, … 특별배당 기대까지'가 '연기'(미룸)로 중립,
+// '삼성전자, M&A 조직 격상…AI·공조사업 성장엔진 재편'이 '조사'로 중립, '파수 AI, 기업 AI 활용 설문 조사 공개'가 '조사'로 악재였다 · 10/20~12/10 제목 18,650건):
+// 연기금(투자자)·공조사업(냉난방 사업 — 공조+사업)·설문 조사·여론조사(수사·당국 조사가 아님)·담보계약(대주주 주식 담보 — 사업 계약이 아님)은 지우고 센다
+const SUBWORD_OFF_RE = /연기금|공조사업|설문\s?조사|여론\s?조사|담보\s?계약/g;
 export function tagSentiment(text) {
   // 환율 강세·약세는 종목 호재·악재가 아니다('현대차, 원화 강세·원자재 부담…목표가 하향')
   // 규제·제재 완화·해제·유예는 호재(62차 — '…해상풍력 규제 완화 논의에 기대감'·'제재 유예 2개월 연장'을 '규제'·'제재'로 악재로 보던 것)
@@ -465,7 +469,7 @@ export function tagSentiment(text) {
     .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; }).replace(EN_DEAL_WEAK_RE, (m) => m.replace(/deal/gi, ' '))
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
     .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ')
-    .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ')
+    .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ').replace(SUBWORD_OFF_RE, ' ')
     .replace(FLIP_DOWN_RE, (m) => { flips.neg.push(flipWord(m)); return ' '; }).replace(FLIP_UP_RE, (m) => { flips.pos.push(flipWord(m)); return ' '; });
   const low = raw.toLowerCase();
   const hits = { pos: [], neg: [] };
@@ -1279,11 +1283,17 @@ export function newsFeed(news, prev, now = Date.now(), codes = null) {
   const boot = !prev || !Array.isArray(prev.items);
   const keep = (x) => x && typeof x.title === 'string' && x.title.trim() && Array.isArray(x.codes) && Number.isFinite(x.seen) && Number.isFinite(x.pubMs) && x.seen <= now
     && (now - x.seen < FEED_MS || now - x.pubMs < FEED_MS);
+  // 원인이 아닌 기사(사회공헌·시상·채용·행사·경품·스포츠·13F 보유 변동 — '왜 움직였나'와 같은 CSR_RE)는 호재·악재 칸에 넣지 않는다(200차 — 'LG생활건강, 2026 동반성장 주간 기념식 … 표창 수상')
+  const toneOf = (n) => (CSR_RE.test(n.title) ? { tone: 'neu', kw: '' } : feedTone(n.sentiment));
+  // 남은 기사 표시를 다시 매길 때의 태그 — 카드 뉴스와 같은 규칙(stockNews: 제목 태그 · 시세 안내 기사는 '시세' — '[특징주] SK하이닉스 주가, 8%대 급등... 120만원 돌파'가 '돌파'로 호재 칸에 가지 않게)
+  const retag = (title) => (priceOnly(title) ? { label: '시세', keywords: [] } : tagSentiment(title));
   const list = [];
   for (const x of boot ? [] : prev.items) {
     if (!keep(x)) continue;
     const cs = x.codes.filter((c) => typeof c === 'string' && (!allow || allow.has(c)));
-    if (cs.length) list.push({ ...x, codes: cs });
+    // 표시는 회차마다 제목으로 다시 매긴다(201차 — 200차 배포 뒤 '국민성장펀드 “삼성전자 쏠림은 과제”…'가 뉴스 목록에서 이미 빠져 다시 오지 않아 3시간 동안 옛 표시(호재·성장)로
+    // 남았다 · 카드 뉴스 태그도 제목만으로 매기므로 같은 규칙 · 들어온 시각은 그대로)
+    if (cs.length) list.push({ ...x, codes: cs, ...toneOf({ title: x.title, sentiment: retag(x.title) }) });
   }
   const byLink = new Map(), byNorm = new Map();
   const index = (x) => { if (x.link) byLink.set(x.link, x); byNorm.set(feedNorm(x.title), x); };
@@ -1294,8 +1304,6 @@ export function newsFeed(news, prev, now = Date.now(), codes = null) {
     const cut = cutTitle(n.title);
     return list.find((x) => (cut ? fullerTitle(cut, x.title) || cutTitle(x.title) === cut : !!cutTitle(x.title) && fullerTitle(cutTitle(x.title), n.title))) || null;
   };
-  // 원인이 아닌 기사(사회공헌·시상·채용·행사·경품·스포츠·13F 보유 변동 — '왜 움직였나'와 같은 CSR_RE)는 호재·악재 칸에 넣지 않는다(200차 — 'LG생활건강, 2026 동반성장 주간 기념식 … 표창 수상')
-  const toneOf = (n) => (CSR_RE.test(n.title) ? { tone: 'neu', kw: '' } : feedTone(n.sentiment));
   const fields = (n) => ({ title: n.title.trim(), source: String(n.source || ''), link: String(n.link || ''), pubMs: n.pubMs, ...toneOf(n) });
   for (const [code, v] of Object.entries(news && typeof news === 'object' ? news : {})) {
     if (allow && !allow.has(code)) continue;
@@ -1306,7 +1314,6 @@ export function newsFeed(news, prev, now = Date.now(), codes = null) {
         if (!had.codes.includes(code)) had.codes.push(code);
         const c = cutTitle(had.title);
         if (c && !cutTitle(n.title) && fullerTitle(c, n.title)) { Object.assign(had, fields(n)); index(had); } // 줄인 제목 → 전체 제목(들어온 시각은 그대로)
-        else if (feedNorm(n.title) === feedNorm(had.title)) Object.assign(had, toneOf(n)); // 같은 제목이면 표시는 이번 회차 태그로(200차 — 태그 규칙이 바뀐 배포 뒤 3시간 동안 카드와 달랐다)
         continue;
       }
       if (n.pubMs < now - FEED_MS || n.pubMs > now + 3600e3) continue; // 옛 기사(목록에 다시 들어옴)·시각이 한 시간 넘게 앞선 것

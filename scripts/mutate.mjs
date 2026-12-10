@@ -3358,9 +3358,7 @@ const MUTANTS = [
   ["[200 역성장] 새 소식 악재 낱말 아님", S, "'무배당', '역성장']);", "'무배당']);"],
   ["[200 새 소식] 사회공헌도 호재 칸", S, "const toneOf = (n) => (CSR_RE.test(n.title) ? { tone: 'neu', kw: '' } : feedTone(n.sentiment));", "const toneOf = (n) => feedTone(n.sentiment);"],
   ["[200 새 소식] 사회공헌은 시세 표시", S, "CSR_RE.test(n.title) ? { tone: 'neu', kw: '' }", "CSR_RE.test(n.title) ? { tone: 'px', kw: '' }"],
-  ["[200 새 소식] 다시 와도 옛 표시", S, "        else if (feedNorm(n.title) === feedNorm(had.title)) Object.assign(had, toneOf(n));", ""],
-  ["[200 새 소식] 제목 달라도 표시 바꿈", S, "else if (feedNorm(n.title) === feedNorm(had.title)) Object.assign(had, toneOf(n));", "else Object.assign(had, toneOf(n));"],
-  ["[200 새 소식] 다시 오면 기사 전체를 바꿈", S, "else if (feedNorm(n.title) === feedNorm(had.title)) Object.assign(had, toneOf(n));", "else if (feedNorm(n.title) === feedNorm(had.title)) Object.assign(had, fields(n), { seen: now });"],
+
   ["[200 기부] 뒤 글자 안 봄(봇)", S, "|기부(?![터양진품]|채납)|", "|기부|"],
   ["[200 기부] 뒤 글자 안 봄(화면)", A, "|기부(?![터양진품]|채납)|", "|기부|"],
   ["[200 기부] '기부터' 기부로(봇)", S, "기부(?![터양진품]", "기부(?![양진품]"],
@@ -3370,6 +3368,17 @@ const MUTANTS = [
   ["[200 기부] '기부채납' 기부로(봇)", S, "[터양진품]|채납)|", "[터양진품])|"],
   ["[200 기부] 기부도 원인으로(화면)", A, "|기부(?![터양진품]|채납)|", "|기부(?=없음)|"],
   ["[200 설명서] 원인 아닌 기사 설명 빠짐", 'docs/help.html', "사회공헌·시상·채용 소식(‘동반성장 행사’·‘수출의 탑 수상’ 같은)도 호재·악재 칸엔 넣지 않아요(전체엔 보여요). ", ""],
+  // 201차 — 다른 낱말 속 호재·악재 낱말(연기금·공조사업·설문 조사·여론조사·담보계약) · 새로 들어온 소식 표시는 회차마다 제목으로 다시 매김(200차 '다시 온 같은 제목만 갱신'을 바꿈)
+  ["[201 낱말] 연기금 그대로", S, "const SUBWORD_OFF_RE = /연기금|", "const SUBWORD_OFF_RE = /"],
+  ["[201 낱말] 공조사업 그대로", S, "|공조사업|", "|"],
+  ["[201 낱말] 설문 조사 그대로", S, R`|설문\s?조사|`, "|"],
+  ["[201 낱말] 여론조사 그대로", S, R`|여론\s?조사|`, "|"],
+  ["[201 낱말] 담보계약 그대로", S, R`|담보\s?계약/g;`, "/g;"],
+  ["[201 낱말] 지우지 않음", S, ".replace(SUBWORD_OFF_RE, ' ')", ""],
+  ["[201 새 소식] 남은 기사 표시 다시 안 매김", S, "if (cs.length) list.push({ ...x, codes: cs, ...toneOf({ title: x.title, sentiment: retag(x.title) }) });", "if (cs.length) list.push({ ...x, codes: cs });"],
+  ["[201 새 소식] 다시 매길 때 원인 아닌 기사 못 봄", S, "...toneOf({ title: x.title, sentiment: retag(x.title) })", "...feedTone(retag(x.title))"],
+  ["[201 새 소식] 다시 매길 때 들어온 시각도 새로", S, "sentiment: retag(x.title) }) });", "sentiment: retag(x.title) }), seen: now });"],
+  ["[201 새 소식] 다시 매길 때 시세 안내 못 봄", S, "const retag = (title) => (priceOnly(title) ? { label: '시세', keywords: [] } : tagSentiment(title));", "const retag = (title) => tagSentiment(title);"],
 ];
 
 const args = process.argv.slice(2);

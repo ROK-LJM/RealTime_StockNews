@@ -2119,6 +2119,36 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   const feat = it("[특징주] 삼성전기, 엔비디아와 파트너십 구축 소식에도 '하락'", 11, 'pos');
   assert.equal(pick([plain, feat], -2.83, ['삼성전기']), feat.title);
 });
+await test("다른 낱말 속 호재·악재 낱말(201차 — '연기금 강한 매수세 유입'이 '연기'(미룸)로 중립, '…AI·공조사업 성장엔진 재편'이 '조사'로 중립, '기업 AI 활용 설문 조사 공개'가 악재였다): 연기금·공조사업·설문 조사·여론조사·담보계약은 지우고 셈 · 미룬 '연기'·당국 '조사'·사업 '계약'은 그대로 · 새로 들어온 소식 표시는 회차마다 제목으로 다시 매김(목록에서 빠진 기사도 · 들어온 시각은 그대로)", async () => {
+  const tag = (t) => src.tagSentiment(t);
+  for (const [t, kw] of [["[종목상담 주식민원처리반] 연기금 강한 매수세 유입 '심텍'", '매수'], ['연기금이 담는 삼성화재, 삼성전자 지분 1.49%에 특별배당 기대까지', '배당'],
+    ["LG전자, '경쟁사 위기'를 기회로…공조사업 성장 가능성 무게", '성장']]) {
+    const s = tag(t);
+    assert.equal(s.label, '호재', t);
+    assert.deepEqual(Array.from(s.keywords), [kw], t);
+  }
+  for (const t of ['파수 AI, 기업 AI 활용 설문 조사 공개', '가나 여론조사 결과 발표', '가나 설문조사 진행', '파수AI 최대주주 조규곤, 주식 담보 계약 연장…보유 주식 19.47% 유지',
+    'LIG디펜스앤에어로스페이스, 담보계약 주식 1,190,000주로 변경… 보유비율은 38.21%']) {
+    const s = tag(t);
+    assert.equal(s.label, '중립', t);
+    assert.equal(s.keywords.length, 0, t);
+  }
+  assert.deepEqual(Array.from(tag('5300억 투자 연기한 LIG D&A').keywords), ['연기'], '미룬 연기는 그대로');
+  assert.deepEqual(Array.from(tag('공정위, 한화솔루션 등 현장조사…태양광 발전 패널 담합 의혹').keywords), ['조사'], '당국 조사는 그대로');
+  assert.deepEqual(Array.from(tag('LS일렉트릭, 美 데이터센터 전력망…빅테크와 줄줄이 장기계약').keywords), ['계약'], '사업 계약은 그대로');
+  const now = T('2026-12-10T17:40:00+09:00');
+  const P = (title, tone, kw, seen) => ({ codes: ['A'], title, source: 'S', link: 'https://n/' + encodeURIComponent(title), pubMs: seen - 120e3, seen, tone, kw });
+  const csr = 'LS일렉트릭, 제63회 무역의 날 ‘10억불 수출탑’ 수상...해외 매출 비중 절반 돌파', px = '[특징주] SK하이닉스 주가, 8%대 급등... 120만원 돌파';
+  assert.equal(src.feedTone(src.tagSentiment(csr)).tone, 'pos', '전제: 원인 아닌 기사도 제목 태그로는 호재 칸');
+  assert.equal(src.priceOnly(px), true, '전제: 시세 안내 기사');
+  assert.equal(src.feedTone(src.tagSentiment(px)).tone, 'pos', '전제: 시세 안내 기사도 제목 태그로는 호재 칸(돌파)');
+  const prev = { items: [P('국민성장펀드 “삼성전자 쏠림은 과제”…내년엔 AI보안·핵심광물 지...', 'pos', '성장', now - 3000e3), P(csr, 'pos', '수출', now - 2000e3),
+    P(px, 'px', '', now - 1500e3), P("[종목상담 주식민원처리반] 연기금 강한 매수세 유입 '심텍'", 'neu', '', now - 600e3)] };
+  const r = src.newsFeed({}, prev, now, ['A']).items;
+  assert.deepEqual(Array.from(r, (x) => [x.title.slice(0, 6), x.tone, x.kw, x.seen]), [
+    ['[종목상담 ', 'pos', '매수', now - 600e3], ['[특징주] ', 'px', '', now - 1500e3], ['LS일렉트릭', 'neu', '', now - 2000e3], ['국민성장펀드', 'neu', '', now - 3000e3]],
+    '목록에 없는 기사도 이번 규칙으로(원인 아닌 기사는 중립 · 시세 안내는 시세) · 들어온 시각 그대로');
+});
 await test("'성장'이 사업 성장이 아닌 꼴(200차 — 12/10 '새로 들어온 소식' 호재 칸에 '국민성장펀드 “삼성전자 쏠림은 과제”…'가 '성장' 하나로 올라왔다): 농성장·붙여 쓴 동반성장·성장펀드·저성장·성장률은 호재 낱말 아님 · 역성장·마이너스 성장은 악재 낱말 · 띄어 쓴 '동반 성장'(실적)·성장세·고성장·성장동력·성장주는 그대로", async () => {
   const tag = (t) => src.tagSentiment(t);
   for (const t of ['국민성장펀드 “삼성전자 쏠림은 과제”…내년엔 AI보안·핵심광물 지원', '김영훈 노동부 장관, 한화오션 하청노동자 농성장 방문', "두산에너빌리티, 동반성장지수 3년 연속 '최우수'",
@@ -2164,7 +2194,7 @@ await test("새로 들어온 소식 표시(200차 — 사회공헌·시상 기�
   assert.equal(r2[0].tone, 'neu', '부호만 다른 같은 제목도 이번 태그로');
   const r3 = feed([N('Tesla deal: SpaceX stock wins big, says Deutsche Bank', { link: 'https://n/1', pubMs: now - 3600e3 })], prev).items;
   assert.equal(r3.length, 1);
-  assert.deepEqual([r3[0].title, r3[0].tone, r3[0].kw], [t1, 'pos', 'deal'], '주소만 같고 제목이 바뀐 기사는 제목·표시 그대로');
+  assert.deepEqual([r3[0].title, r3[0].tone, r3[0].kw], [t1, 'neu', ''], '주소만 같고 제목이 바뀐 기사는 제목 그대로 · 표시는 그 제목으로(201차)');
   const full = '한화오션, 4724억 LNG-FSRU 수주…이틀 새 3.7조 일감';
   const prev2 = { items: [{ codes: ['A'], title: full, source: 'S', link: 'https://n/f', pubMs: now - 1200e3, seen: now - 1200e3, tone: 'pos', kw: '수주' }] };
   const r4 = feed([N('한화오션, 4724억 LNG-FSRU…', { link: 'https://n/c', pubMs: now - 1200e3 })], prev2).items;
