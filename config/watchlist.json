@@ -53,6 +53,7 @@
     { "code": "456010", "market": "KR", "name": "아이씨티케이" },
     { "code": "203650", "market": "KR", "name": "드림시큐리티", "ai": false },
     { "code": "018260", "market": "KR", "name": "삼성에스디에스" },
-    { "code": "263860", "market": "KR", "name": "지니언스" }
+    { "code": "263860", "market": "KR", "name": "지니언스" },
+    { "code": "010170", "market": "KR", "name": "대한광통신" }
   ]
 }
