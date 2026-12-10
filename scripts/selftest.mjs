@@ -2119,6 +2119,21 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   const feat = it("[특징주] 삼성전기, 엔비디아와 파트너십 구축 소식에도 '하락'", 11, 'pos');
   assert.equal(pick([plain, feat], -2.83, ['삼성전기']), feat.title);
 });
+await test("자회사 공시 띄어 쓴 꼴(199차 — 12/10 공시 파일에 '주식소각결정(자회사의 주요경영사항)'처럼 띄어 쓴 제목 4건이 정정·자회사 공시 규칙(봇 dart.mjs·화면 app.js MINOR_DISC_RE · AI 입력 SUB_DISC_RE)에 안 걸려 그 회사 공시처럼 이유·새 소식에 쓰일 수 있었다)", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const mline = appJs.split(/\r?\n/).find((l) => l.startsWith('const MINOR_DISC_RE = '));
+  const appRe = vm.runInNewContext(`${mline}\nMINOR_DISC_RE`, {});
+  for (const [who, re] of [['봇', dartm.MINOR_DISC_RE], ['화면', appRe]]) {
+    for (const t of ['주식소각결정(자회사의 주요경영사항)', '현금ㆍ현물배당을위한주주명부폐쇄(기준일)결정(자회사의 주요경영사항)', '영업정지(종속회사의 주요 경영사항)',
+      '유상증자결정(종속회사의주요경영사항)', '타법인주식및출자증권취득결정(자회사의주요경영사항)', '[기재정정]단일판매ㆍ공급계약체결', '자기주식취득결과보고서']) assert.ok(re.test(t), `${who} — ${t}`);
+    for (const t of ['단일판매ㆍ공급계약체결', '투자판단관련주요경영사항', '주요사항보고서(자기주식취득결정)', '현금ㆍ현물배당결정']) assert.ok(!re.test(t), `${who} 아님 — ${t}`);
+  }
+  assert.equal(appRe.source, dartm.MINOR_DISC_RE.source, '봇과 화면 같은 규칙');
+  assert.equal(src.discForAi({ tag: '배당', title: '현금ㆍ현물배당을위한주주명부폐쇄(기준일)결정(자회사의 주요경영사항)' }), '[자회사 공시] 현금ㆍ현물배당을위한주주명부폐쇄(기준일)결정 — 이 회사가 아니라 자회사(종속회사)의 일');
+  assert.equal(src.discForAi({ tag: '주요사항', title: '영업정지(종속회사의 주요 경영사항)' }), '[자회사 공시] 영업정지 — 이 회사가 아니라 자회사(종속회사)의 일');
+  assert.ok(src.discForAi({ tag: '실적', title: '영업(잠정)실적(공정공시)' }).startsWith('[실적] '), '그 회사 공시는 그대로');
+});
 await test("새로 들어온 소식(198차, 봇 — sources.mjs newsFeed·feedTone · fetch.mjs feed.json — 12/10 사용자 '각 기업들을 클릭해서 보지않는 이상 실시간으로 새로 들어온 소식 중에 호재인 부분들을 확인하기 쉽지 않아..'): 기사마다 처음 들어온 시각 · 3시간치 들어온 순 · 목록에서 빠져도 남김 · 같은 기사는 하나로 · 옛 기사는 다시 안 들어옴 · 시세 말뿐인 호재는 호재 아님", async () => {
   const S = (label, keywords = []) => ({ label, keywords });
   // 호재·악재는 시세 말이 아닌 그쪽 낱말이 걸린 것만(12/10 새 기사 호재 190건 중 61건이 시세 말뿐)

@@ -1736,7 +1736,7 @@ export const ANALYSIS_PV = 3;
 // 들어가 12/9 삼성전자(-2.41%) 한 줄 진단이 '모덱서스 인수 결정에도 불구하고 유상증자 등 공시 영향으로 하락'이었다(그날 삼성전자 공시 3건 중 자체 공시는
 // '타법인주식및출자증권취득결정' 1건 — 오늘 공시는 앞 2건만 넣어 자회사 공시 2건에 밀려 빠졌다). AI에겐 '[자회사 공시] 유상증자결정 — 이 회사가 아니라 자회사(종속회사)의 일'로 적고
 // 그 종목 자체 공시를 먼저 넣는다
-export const SUB_DISC_RE = /\((?:종속회사|자회사)의주요경영사항\)/;
+export const SUB_DISC_RE = /\((?:종속회사|자회사)의\s?주요\s?경영사항\)/; // 띄어 쓴 '(자회사의 주요경영사항)'도(199차 — 12/10 공시 파일 4건)
 export const discForAi = (d) => (SUB_DISC_RE.test(d.title) ? `[자회사 공시] ${d.title.replace(SUB_DISC_RE, '')} — 이 회사가 아니라 자회사(종속회사)의 일` : `[${d.tag || '기타'}] ${d.title}`);
 const ownDiscFirst = (l) => [...l.filter((d) => !SUB_DISC_RE.test(d.title)), ...l.filter((d) => SUB_DISC_RE.test(d.title))];
 // AI가 자회사 공시의 증자·감자를 그 종목 일로 쓴 것(181차) — 결과에 증자(유증)·감자가 있는데 '자회사·종속'이라는 말이 없고, 입력(자회사 공시 마디를 뺀)에
