@@ -425,10 +425,10 @@ await test('예산 기록: 한도일이 바뀌면 새로 시작 · 손상된 항
 });
 
 // ===== 파이프라인(가짜 네트워크) =====
-await test('정상: 10개 파일 생성(파일 지문·급등락 기록·지수 하루 종가 포함) · 급등락만 AI 분석 · 두 모델 고루 사용 · 분석 시각 기록 · 외부 차단 0건', async () => {
+await test('정상: 11개 파일 생성(파일 지문·급등락 기록·지수 하루 종가·새로 들어온 소식 포함) · 급등락만 AI 분석 · 두 모델 고루 사용 · 분석 시각 기록 · 외부 차단 0건', async () => {
   const root = workspace();
   const { value } = await pipeline(root);
-  assert.deepEqual([...value.written].sort(), [...FILES, 'manifest.json', 'moves.json', 'indexhist.json'].sort());
+  assert.deepEqual([...value.written].sort(), [...FILES, 'manifest.json', 'moves.json', 'indexhist.json', 'feed.json'].sort());
   const q = read(root, 'quotes.json').quotes;
   assert.equal(q.length, 3);
   assert.ok(q.every((x) => x.ok));
@@ -917,7 +917,7 @@ await test('파일 지문(manifest.json): 화면이 받는 파일마다 sha1 앞
   const { value } = await pipeline(root);
   assert.ok(value.written.includes('manifest.json'));
   const man = read(root, 'manifest.json');
-  const names = ['analysis.json', 'history.json', 'indexhist.json', 'investors.json', 'market.json', 'moves.json', 'news.json', 'quotes.json', 'status.json'];
+  const names = ['analysis.json', 'feed.json', 'history.json', 'indexhist.json', 'investors.json', 'market.json', 'moves.json', 'news.json', 'quotes.json', 'status.json'];
   assert.deepEqual(Object.keys(man.files).sort(), names, '공시 키가 없으면 disclosures.json이 없어 빠짐(화면은 그 파일만 예전처럼)');
   for (const f of names) assert.equal(man.files[f], sha10(fs.readFileSync(file(root, f))), `${f} 지문`);
   // 다음 회차(간격 밖) — 시세는 바뀌고 과거 시세·뉴스·수급은 직전 값 그대로라 지문도 그대로
@@ -2118,6 +2118,205 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   // 제목의 오름·내림 말이 태그보다 먼저 — 호재 태그인 '…소식에도 하락' [특징주]는 내린 날 맨 앞
   const feat = it("[특징주] 삼성전기, 엔비디아와 파트너십 구축 소식에도 '하락'", 11, 'pos');
   assert.equal(pick([plain, feat], -2.83, ['삼성전기']), feat.title);
+});
+await test("새로 들어온 소식(198차, 봇 — sources.mjs newsFeed·feedTone · fetch.mjs feed.json — 12/10 사용자 '각 기업들을 클릭해서 보지않는 이상 실시간으로 새로 들어온 소식 중에 호재인 부분들을 확인하기 쉽지 않아..'): 기사마다 처음 들어온 시각 · 3시간치 들어온 순 · 목록에서 빠져도 남김 · 같은 기사는 하나로 · 옛 기사는 다시 안 들어옴 · 시세 말뿐인 호재는 호재 아님", async () => {
+  const S = (label, keywords = []) => ({ label, keywords });
+  // 호재·악재는 시세 말이 아닌 그쪽 낱말이 걸린 것만(12/10 새 기사 호재 190건 중 61건이 시세 말뿐)
+  assert.deepEqual(src.feedTone(S('호재', ['수주'])), { tone: 'pos', kw: '수주' });
+  assert.deepEqual(src.feedTone(S('호재', ['급등', '상승', '↑'])), { tone: 'px', kw: '' }, '시세 말뿐 — 호재 아님');
+  assert.deepEqual(src.feedTone(S('호재', ['급등', '수주'])), { tone: 'pos', kw: '수주' }, '시세 말 뒤의 일의 낱말');
+  assert.deepEqual(src.feedTone(S('호재', ['jumps', 'strong'])), { tone: 'pos', kw: 'strong' });
+  assert.deepEqual(src.feedTone(S('호재', ['하락세 멈춰'])), { tone: 'px', kw: '' }, '방향 뒤집는 말도 시세');
+  assert.deepEqual(src.feedTone(S('악재', ['소송'])), { tone: 'neg', kw: '소송' });
+  assert.deepEqual(src.feedTone(S('악재', ['하락', '약세'])), { tone: 'px', kw: '' });
+  assert.deepEqual(src.feedTone(S('악재', ['merger talks collapse'])), { tone: 'neg', kw: 'merger talks collapse' }, '거래 무산 꼴');
+  assert.deepEqual(src.feedTone(S('악재', ['무배당'])), { tone: 'neg', kw: '무배당' }, '무배당(낱말 목록 밖의 악재 표시)');
+  assert.deepEqual(src.feedTone(S('시세')), { tone: 'px', kw: '' });
+  assert.deepEqual(src.feedTone(S('중립', ['수주', '하락'])), { tone: 'neu', kw: '' });
+  assert.deepEqual(src.feedTone(null), { tone: 'neu', kw: '' });
+  assert.equal(src.feedTone(src.tagSentiment('한화오션, 4724억 규모 LNG FSRU 1척 수주… 이틀 새 ‘3.7조’ 기록')).tone, 'pos');
+  assert.equal(src.feedTone(src.tagSentiment('[특징주] 대한광통신, 12% 급등…신고가')).tone, 'px', '실제 태그 — 급등·신고가뿐');
+  const now = T('2026-12-10T11:00:00+09:00'), H = 3600e3;
+  const N = (title, pubMs, link, sent = S('중립')) => ({ title, source: '시험일보', pubMs, link, sentiment: sent });
+  const A1 = N('한화오션, 4724억 규모 LNG FSRU 1척 수주', now - 20 * MIN, 'https://x/a', S('호재', ['수주']));
+  const B1 = N('현대차그룹, 인도에 7억 달러 R&D 허브', now - 70 * MIN, 'https://x/b');
+  const OLD = N('지난주 기사', now - 4 * H, 'https://x/old');
+  const news1 = { '042660': { ok: true, items: [A1, OLD] }, '005380': { ok: true, items: [B1] } };
+  const C3 = ['042660', '005380', '034020'];
+  // 처음(feed.json 없음) — 기사 시각을 들어온 시각으로(모두 '방금'으로 보이지 않게) · 3시간 앞 기사는 안 넣음
+  const f1 = src.newsFeed(news1, null, now, ['042660', '005380']);
+  assert.deepEqual(f1.items.map((x) => [x.title, x.seen, x.codes.join()]), [[A1.title, A1.pubMs, '042660'], [B1.title, B1.pubMs, '005380']]);
+  assert.deepEqual([f1.items[0].tone, f1.items[0].kw, f1.items[0].link, f1.items[0].source, f1.items[0].pubMs], ['pos', '수주', 'https://x/a', '시험일보', A1.pubMs]);
+  // 5분 뒤 새 기사(90분 늦게 잡힘) — 들어온 시각 = 회차 시각이라 맨 위 · 직전 것은 그대로
+  const now2 = now + 5 * MIN;
+  const C1 = N('두산에너빌리티, 체코 원전 공급망 협력', now - 90 * MIN, 'https://x/c');
+  const f2 = src.newsFeed({ ...news1, '034020': { ok: true, items: [C1] } }, f1, now2, C3);
+  assert.deepEqual(f2.items.map((x) => [x.title, x.seen]), [[C1.title, now2], [A1.title, A1.pubMs], [B1.title, B1.pubMs]], '늦게 잡힌 기사도 들어온 순으로 맨 위');
+  // 목록에서 빠져도 남김(출렁임) · 다시 들어와도 처음 시각
+  const f3 = src.newsFeed({ '042660': { ok: true, items: [] }, '005380': { ok: true, items: [B1] } }, f2, now2 + 5 * MIN, C3);
+  assert.ok(f3.items.some((x) => x.title === A1.title && x.seen === A1.pubMs) && f3.items.some((x) => x.title === C1.title && x.seen === now2), '목록에서 빠진 기사도 남음');
+  const f4 = src.newsFeed(news1, f3, now2 + 10 * MIN, C3);
+  assert.equal(f4.items.find((x) => x.title === A1.title).seen, A1.pubMs, '다시 들어와도 처음 시각');
+  // 같은 주소면 제목이 바뀌어도 하나(제목은 처음 것)
+  const f4b = src.newsFeed({ '042660': { ok: true, items: [{ ...A1, title: '한화오션, LNG FSRU 1척 4724억 수주(종합)' }] } }, f4, now2 + 11 * MIN, C3);
+  assert.deepEqual(f4b.items.filter((x) => x.link === 'https://x/a').map((x) => [x.title, x.seen]), [[A1.title, A1.pubMs]], '같은 주소는 같은 기사');
+  // 제목(띄어쓰기·부호 무시)이 같으면 주소가 달라도 하나 · 종목은 모음
+  const A2 = N('한화오션 4724억 규모 LNG FSRU 1척 수주', now - 19 * MIN, 'https://google/a2', S('호재', ['수주']));
+  const f5 = src.newsFeed({ '042660': { ok: true, items: [A1] }, '009540': { ok: true, items: [A2] } }, f4, now2 + 15 * MIN, [...C3, '009540']);
+  const a5 = f5.items.filter((x) => /4724억/.test(x.title));
+  assert.equal(a5.length, 1, '제목 같으면 하나'); assert.deepEqual(a5[0].codes, ['042660', '009540'], '종목은 모음');
+  const E1 = N('삼성전자, HBM4 공급…엔비디아 인증 통과', now - 30 * MIN, 'https://x/e1'), E2 = N('삼성전자 HBM4 공급...엔비디아 인증 통과?', now - 29 * MIN, 'https://y/e2');
+  const f5b = src.newsFeed({ '005930': { ok: true, items: [E1] }, '000660': { ok: true, items: [E2] } }, { items: [] }, now, ['005930', '000660']);
+  assert.deepEqual(f5b.items.map((x) => [x.title, x.codes.join()]), [[E1.title, '005930,000660']], '말줄임(…·...)·물음표 차이도 같은 기사');
+  // 줄인 제목('...') → 전체 제목이면 하나로 · 제목은 전체로 바꾸고 들어온 시각은 그대로 · 반대로 와도 하나
+  const CUT = N('LG엔솔, 87시간 만에 전 세계 공장 재가동...', now - 10 * MIN, 'https://n.news.naver.com/mnews/article/015/0000000009');
+  const f6 = src.newsFeed({ '373220': { ok: true, items: [CUT] } }, { items: [] }, now, ['373220']);
+  assert.equal(f6.items[0].seen, now, '직전 파일이 있으면(비어도) 들어온 시각 = 회차 시각');
+  const FULL = N('LG엔솔, 87시간 만에 전 세계 공장 재가동…"신뢰도 회복이 관건"', now - 10 * MIN, 'https://google/full', S('호재', ['수주']));
+  const f7 = src.newsFeed({ '373220': { ok: true, items: [FULL] } }, f6, now + 5 * MIN, ['373220']);
+  assert.equal(f7.items.length, 1, '줄인 제목과 전체 제목은 같은 기사');
+  assert.deepEqual([f7.items[0].title, f7.items[0].seen, f7.items[0].link, f7.items[0].tone], [FULL.title, now, FULL.link, 'pos'], '전체 제목으로 · 들어온 시각 그대로');
+  const f8 = src.newsFeed({ '373220': { ok: true, items: [CUT] } }, f7, now + 10 * MIN, ['373220']);
+  assert.deepEqual(f8.items.map((x) => x.title), [FULL.title], '전체 제목 뒤에 줄인 제목이 와도 하나(제목은 전체 그대로)');
+  // 3시간 지나면 지우고, 기사 시각이 3시간보다 앞인 것은 목록에 남아 있어도 다시 안 들어옴
+  const f9 = src.newsFeed(news1, f4, now2 + 3 * H + MIN, C3);
+  assert.equal(f9.items.length, 0, '3시간 지난 것은 지움 · 옛 기사는 다시 안 들어옴');
+  // 시각이 한 시간 넘게 앞선 기사·제목·시각 없는 것은 안 넣음 · 빠진 종목의 기사는 지움
+  const f10 = src.newsFeed({ '042660': { ok: true, items: [N('미래 기사', now + 2 * H, 'https://x/f'), { title: '', pubMs: now }, { title: '시각 없음', pubMs: null }, null] } }, null, now, ['042660']);
+  assert.equal(f10.items.length, 0);
+  const f11 = src.newsFeed({}, f2, now2 + MIN, ['042660', '005380']);
+  assert.ok(f11.items.length === 2 && !f11.items.some((x) => x.codes.includes('034020')), '빠진 종목의 기사는 지움');
+  // 들어온 순(같으면 기사 시각 늦은 것부터) · 300건까지 · 3시간
+  const many = { '000660': { ok: true, items: Array.from({ length: 320 }, (_, i) => N(`기사 ${i}`, now - i * 30e3, `https://x/m${i}`)) } };
+  const f12 = src.newsFeed(many, { items: [] }, now, ['000660']);
+  assert.equal(f12.items.length, src.FEED_MAX); assert.equal(f12.items[0].title, '기사 0'); assert.equal(f12.items[299].title, '기사 299');
+  assert.equal(src.FEED_MS, 3 * H); assert.equal(src.FEED_MAX, 300);
+  // 기사 시각이 들어온 시각보다 뒤(시각이 앞선 기사)면 기사 시각 3시간까지 남김 — 들어온 시각만 보고 지우면 다음 회차에 '새 기사'로 다시 맨 위에 올라옴
+  const FUT = N('시각이 50분 앞선 기사', now + 50 * MIN, 'https://x/fut');
+  const g1 = src.newsFeed({ '042660': { ok: true, items: [FUT] } }, { items: [] }, now, ['042660']);
+  const g2 = src.newsFeed({ '042660': { ok: true, items: [FUT] } }, g1, now + 3 * H + 5 * MIN, ['042660']);
+  assert.deepEqual(g2.items.map((x) => [x.title, x.seen]), [[FUT.title, now]], '들어온 시각 그대로(새 기사로 다시 안 올라옴)');
+  assert.equal(src.newsFeed({ ZZZ: { ok: true, items: [A1] } }, null, now, ['042660']).items.length, 0, '내 종목이 아닌 뉴스는 안 받음');
+  // fetch.mjs — 직전 feed.json을 이어받아 바뀐 때만 씀 · 지문 목록에 feed.json
+  const fetchJs = fs.readFileSync(new URL('./fetch.mjs', import.meta.url), 'utf8');
+  assert.ok(fetchJs.includes('newsFeed(news, prevFeed, now, items.map((it) => it.code))') && fetchJs.includes("if (JSON.stringify(feed) !== JSON.stringify(prevFeed)) write('feed.json', feed);"), 'feed.json 쓰기');
+  assert.ok(fetchJs.includes("newsFresh = await collect('news', '뉴스', 'news.json',") && fetchJs.includes('  if (newsFresh) {') && fetchJs.includes('    return good; // 새로 잘 받은 종목 수(198차'),'뉴스를 새로 받은 회차에만(다 실패한 회차는 그대로 — 전부 실패 시험)');
+  assert.ok(util.MANIFEST_FILES.includes('feed.json'), '지문 목록');
+});
+await test("영어 'deal' — 그 회사가 맺은 거래가 아닌 꼴은 호재로 안 셈(198차, sources.mjs EN_DEAL_WEAK_RE — 'dead Tesla deal'·'reach deal on bill to regulate Amazon'이 호재였다 · 10/20~12/10 제목 18,650건 중 태그 바뀜 11건)", async () => {
+  const L = (t) => src.tagSentiment(t).label;
+  for (const t of ['Deutsche Bank sees a SpaceX stock win in the dead Tesla deal', 'Mamdani, NYC Council reach deal on bill to regulate Amazon delivery services: report (AMZN:NASDAQ)',
+    'Super Micro Computer stock faces Nvidia deal blocks over China concerns', 'SPCX Stock $136.04: No Tesla Deal Yet, Lock-Up Ends Tuesday', "Tesla's Chair Just Said No SpaceX Deal Has Been Reached.",
+    'NVIDIA Could Be the Deal of the Decade. Here’s Why', 'SpaceX’s New Stock Giveaway Sweetens the Deal on Trump Accounts', 'Deal Dispatch: Starbucks, CrowdStrike, John Deere, Eli Lilly - Amazon.com (NASDAQ:AMZN)',
+    'Uber Co-Founder Travis Kalanick Pushes Back on Mellanox China Deal Claims']) assert.equal(L(t), '중립', t);
+  for (const t of ['Amazon (AMZN) Signs Multi-Year Deal With Star Streamer Kai Cenat', 'OpenAI and Elon Musk’s SpaceX Strike a Surprise AI Coding Deal',
+    'Microsoft, Intel expand ties with long-term Azure infrastructure deal (MSFT:NASDAQ)', 'TSMC signs a seven-year advanced packaging deal with Xintec']) assert.equal(L(t), '호재', t);
+  assert.equal(L('Trump says no deal with China yet'), '악재', "'no deal'처럼 붙은 꼴은 예전처럼 무산(악재)");
+});
+await test("큰 소식 장중 3시간(198차, 12/10 사용자 '큰 소식도 바꿔줘' — sources.mjs themeDue · fetch.mjs): 국내 장중엔 직전 것이 3시간 지났고 그 뒤 새 기사가 있으면 몫을 2번까지 앞당겨 묶음(12/10 07:00·08:30 뒤 16시까지 그대로였다)", async () => {
+  const kst = (s) => T(s + '+09:00'), at = kst('2026-12-10T08:30:00'), t = kst('2026-12-10T11:31:00'); // 목요일 장중 · 3시간 1분 지남
+  assert.equal(src.themeDue({ at }, t, 0, 1, 3), true, '몫 0 · 앞당긴 몫 1 · 새 기사 3건');
+  assert.equal(src.themeDue({ at }, t, 1, 2, 3), true);
+  assert.equal(src.themeDue({ at }, t, 0, 0, 3), false, '앞당길 몫도 없음');
+  assert.equal(src.themeDue({ at }, t, 0, 1, 0), false, '그 뒤 새 기사 없음');
+  assert.equal(src.themeDue({ at }, kst('2026-12-10T11:29:00'), 0, 1, 3), false, '3시간 안');
+  assert.equal(src.themeDue({ at: kst('2026-12-10T12:00:00') }, kst('2026-12-10T15:59:00'), 0, 1, 3), true, '16:00 전까지 장중');
+  assert.equal(src.themeDue({ at: kst('2026-12-10T12:50:00') }, kst('2026-12-10T16:01:00'), 0, 1, 3), false, '16시 넘으면 장중 아님(그 뒤는 리셋 전 1시간 규칙)');
+  assert.equal(src.themeDue({ at: kst('2026-12-12T08:00:00') }, kst('2026-12-12T11:30:00'), 0, 1, 3), false, '토요일');
+  assert.equal(src.themeDue(null, t, 0, 1, 3), false, '직전 것이 없으면 몫 2번 규칙대로');
+  assert.equal(src.THEME_SESSION_AHEAD, 2);
+  const fetchJs = fs.readFileSync(new URL('./fetch.mjs', import.meta.url), 'utf8');
+  assert.ok(fetchJs.includes('const early = themeAm(now) ? aiRoom(THEME_EARLY_AHEAD) : isKrSession(now) ? aiRoom(THEME_SESSION_AHEAD) : 0;'), '앞당길 몫 — 아침 밖의 국내 장중');
+  assert.ok(fetchJs.includes('aiRoom() >= 2 ? 0 : !themeAm(now) && isKrSession(now) ? THEME_SESSION_AHEAD : THEME_EARLY_AHEAD'), 'AI 부를 때 앞당긴 몫');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('국내 장중(평일 9시~16시)엔 3시간이 지나고 새 기사가 있으면 한도를 2번까지 앞당겨서라도 묶어요'), '설명서');
+});
+await test("새로 들어온 소식(198차, 화면 — app.js feedRows·feedHtml·renderFeed · index.html · style.css · help.html): 시장 칸 아래 · 처음엔 호재 · 전체·악재·공시로 바꾸기(이 기기에 기억) · PC 7줄·휴대폰 5줄 · 들어온 시각(30분 안 진하게) · 늦게 잡힌 기사엔 기사 시각 · 종목 이름 → 카드", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const HD = '// ---------- 새로 들어온 소식(198차) ----------', ED = '// ---------- 새 공시·단독(153차) ----------';
+  assert.ok(appJs.includes(HD) && appJs.includes(ED) && appJs.indexOf(HD) < appJs.indexOf(ED), '구역');
+  const block = appJs.slice(appJs.indexOf(HD), appJs.indexOf(ED));
+  const mline = appJs.split(/\r?\n/).find((l) => l.startsWith('const MINOR_DISC_RE = '));
+  const ctx = { state: {}, localStorage: { getItem: () => null, setItem: () => {} }, $: () => null,
+    esc: (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+    srcName: (s) => String(s ?? '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, ''), safeUrl: (u) => (/^https?:\/\//i.test(String(u ?? '')) ? String(u) : '#'),
+    newsTime: (it) => new Date(it.pubMs + 9 * 3600e3).toISOString().slice(11, 16), isNarrow: () => false, goToCard: () => {},
+    MINOR_DISC_RE: vm.runInNewContext(`${mline}\nMINOR_DISC_RE`, {}) }; // 그 줄 끝에 주석이 있어 줄을 바꿔 이음
+  const f = vm.runInNewContext(`${block}; ({ feedRows, feedHtml, renderFeed, FEED_TABS, FEED_TAB_KEY, FEED_WIN_MS, FEED_SHOW, FEED_SHOW_NARROW })`, ctx);
+  assert.deepEqual([f.FEED_TAB_KEY, f.FEED_WIN_MS, f.FEED_SHOW, f.FEED_SHOW_NARROW, f.FEED_TABS.map((x) => x.join(':')).join()], ['stockdash.feedTab', 3 * 3600e3, 7, 5, 'pos:호재,all:전체,neg:악재,dis:공시']);
+  const now = T('2026-12-10T11:00:00+09:00');
+  const names = new Map([['042660', '한화오션'], ['005380', '현대차'], ['000720', '현대건설']]);
+  const feed = { items: [
+    { codes: ['042660'], title: '한화오션, 4724억 규모 LNG FSRU 1척 수주', source: 'https://www.chosunbiz.com/', link: 'https://x/a', pubMs: now - 10 * MIN, seen: now - 5 * MIN, tone: 'pos', kw: '수주' },
+    { codes: ['005380', 'GONE'], title: '현대차그룹, 인도에 7억 달러 R&D 허브', source: '서울경제', link: 'https://x/b', pubMs: now - 100 * MIN, seen: now - 40 * MIN, tone: 'neu', kw: '' },
+    { codes: ['GONE'], title: '빠진 종목 기사', link: 'https://x/g', pubMs: now - 10 * MIN, seen: now - 10 * MIN, tone: 'pos', kw: '수주' },
+    { codes: ['000720'], title: '현대건설, 소송 패소', link: 'javascript:alert(1)', pubMs: now - 60 * MIN, seen: now - 60 * MIN, tone: 'neg', kw: '소송' },
+    { codes: ['042660'], title: '3시간 넘은 기사', link: 'https://x/o', pubMs: now - 200 * MIN, seen: now - 181 * MIN, tone: 'pos', kw: '수주' },
+    { codes: ['042660'], title: '시세 말뿐', link: 'https://x/p', pubMs: now - 20 * MIN, seen: now - 20 * MIN, tone: 'px', kw: '' },
+  ] };
+  const disc = { '000720': { items: [
+    { title: '단일판매ㆍ공급계약체결', no: '20261210000001', key: 'supply', seen: now - 2 * MIN },
+    { title: '[기재정정]단일판매ㆍ공급계약체결', no: '20261210000002', key: 'supply', seen: now - 3 * MIN },
+    { title: '임원ㆍ주요주주특정증권등소유상황보고서', no: '20261210000003', seen: now - 4 * MIN },
+    { title: '단일판매ㆍ공급계약체결', no: '20261210000001', key: 'supply', seen: now - 2 * MIN },
+  ] }, GONE: { items: [{ title: '유상증자결정', no: '9', key: 'x', seen: now - MIN }] } };
+  const rows = f.feedRows(feed, disc, names, now);
+  assert.deepEqual(Array.from(rows, (r) => [r.kind, r.t, r.codes.join()]), [['dis', '단일판매ㆍ공급계약체결', '000720'], ['pos', feed.items[0].title, '042660'], ['neu', '시세 말뿐', '042660'], ['neu', feed.items[1].title, '005380'], ['neg', '현대건설, 소송 패소', '000720']],
+    '들어온 순 · 3시간 · 지금 내 종목만 · 주요 공시만(정정·같은 번호 뺌) · 시세 말뿐은 호재 아님');
+  const html = f.feedHtml(rows, names, 'pos', false, false, now);
+  assert.ok(html.includes('<h2 id="feedTitle">새로 들어온 소식</h2>') && html.includes('내 종목 전체 · 최근 3시간 · 들어온 순'));
+  assert.ok(html.includes('data-feed-tab="pos" aria-pressed="true">호재 1</button>') && html.includes('data-feed-tab="all" aria-pressed="false">전체 5</button>')
+    && html.includes('data-feed-tab="neg" aria-pressed="false">악재 1</button>') && html.includes('data-feed-tab="dis" aria-pressed="false">공시 1</button>'), '단추와 건수');
+  assert.equal((html.match(/class="fd-row/g) || []).length, 1, '호재만');
+  assert.ok(html.includes('<li class="fd-row fresh"><span class="fd-tm">10:55</span>') && html.includes('<span class="fd-tg up-c">호재 · 수주</span>'), '들어온 시각 · 30분 안 진하게 · 호재 낱말');
+  assert.ok(html.includes('<button type="button" class="th-code" data-code="042660">한화오션</button>') && html.includes('<span class="nsrc">chosunbiz.com</span>') && html.includes('title="한화오션, 4724억 규모 LNG FSRU 1척 수주"'));
+  const all = f.feedHtml(rows, names, 'all', false, false, now);
+  assert.equal((all.match(/class="fd-row/g) || []).length, 5);
+  assert.ok(all.includes('<span class="fd-tg dis">공시</span>') && all.includes('href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261210000001"') && all.includes('<span class="fd-tg down-c">악재 · 소송</span>'));
+  assert.ok(all.includes('<span class="fd-late">기사 09:20</span>'), '들어온 시각보다 30분 넘게 앞선 기사 시각');
+  assert.ok(!all.includes('기사 10:50'), '5분 늦은 기사는 안 붙임');
+  assert.ok(all.includes('href="#"') && !all.includes('javascript:'), '이상한 주소는 막음');
+  assert.ok(!all.includes('data-feed-more'), '7줄 이하면 더 보기 없음');
+  const big = Array.from({ length: 9 }, (_, i) => ({ kind: 'pos', ms: now - i * MIN, pub: now - i * MIN, codes: ['042660'], t: `기사 ${i}`, link: 'https://x/' + i, src: 's', kw: '수주' }));
+  const pc = f.feedHtml(big, names, 'pos', false, false, now), ph = f.feedHtml(big, names, 'pos', false, true, now), op = f.feedHtml(big, names, 'pos', true, true, now);
+  assert.equal((pc.match(/class="fd-row/g) || []).length, 7); assert.ok(pc.includes('data-feed-more="1">더 보기(2건)</button>'), 'PC 7줄');
+  assert.equal((ph.match(/class="fd-row/g) || []).length, 5); assert.ok(ph.includes('data-feed-more="1">더 보기(4건)</button>'), '휴대폰 5줄');
+  assert.equal((op.match(/class="fd-row/g) || []).length, 9); assert.ok(op.includes('data-feed-more="1">접기</button>'), '펼치면 모두');
+  assert.ok(f.feedHtml([], names, 'pos', false, false, now).includes('<p class="fd-none muted">최근 3시간 동안 호재로 표시된 새 기사가 없어요.</p>'));
+  assert.ok(f.feedHtml([], names, 'dis', false, false, now).includes('새로 올라온 주요 공시가 없어요') && f.feedHtml([], names, 'all', false, false, now).includes('새로 들어온 소식이 없어요'));
+  const two = f.feedHtml([{ kind: 'neu', ms: now - 50 * MIN, pub: now - 50 * MIN, codes: ['042660', '005380'], t: '같은 기사', link: 'https://x', src: '', kw: '' }], names, 'all', false, false, now);
+  assert.ok(two.includes('data-code="042660">한화오션</button><span class="muted">·</span><button type="button" class="th-code" data-code="005380">현대차</button>') && !two.includes('fd-row fresh'), '여러 종목 한 줄 · 30분 지나면 보통');
+  // 고른 단추 기억 — 맞는 값일 때만
+  const restore = (saved) => { const c = { ...ctx, state: {}, localStorage: { getItem: (k) => (k === 'stockdash.feedTab' ? saved : null), setItem: () => {} } }; vm.runInNewContext(block, c); return c.state.feedTab; };
+  assert.equal(restore('neg'), 'neg'); assert.equal(restore('xx'), undefined); assert.equal(restore(null), undefined);
+  // renderFeed — feed.json이 아직 없으면 숨김 · 처음엔 호재 · 누르기는 처음 그릴 때 한 번 붙임(불러올 때 도는 코드 없음 — 이 구역을 잘라 돌리는 예전 시험들)
+  const clicks = [], saved = [], went = [];
+  const el = { hidden: false, innerHTML: '', addEventListener: (type, fn) => clicks.push([type, fn]) };
+  const c2 = { ...ctx, state: {}, $: (s) => (s === '#feed' ? el : null), goToCard: (c) => went.push(c), localStorage: { getItem: () => null, setItem: (k, v) => saved.push([k, v]) } };
+  const g = vm.runInNewContext(`${block}; ({ renderFeed })`, c2);
+  assert.equal(clicks.length, 0, '불러올 때는 아무것도 안 붙임');
+  g.renderFeed(now); assert.equal(el.hidden, true, 'feed.json이 아직 없으면 숨김');
+  c2.state.feed = feed; c2.state.disc = disc; c2.state.data = { quotes: [{ code: '042660', name: '한화오션' }, { code: '005380', name: '현대차' }, { code: '000720', name: '현대건설' }] };
+  g.renderFeed(now); assert.equal(el.hidden, false); assert.ok(el.innerHTML.includes('aria-pressed="true">호재 1</button>'), '처음엔 호재');
+  c2.state.feedTab = 'all'; g.renderFeed(now); assert.equal((el.innerHTML.match(/class="fd-row/g) || []).length, 5, '고른 단추대로');
+  assert.equal(clicks.length, 1, '누르기는 한 번만 붙임'); assert.equal(clicks[0][0], 'click');
+  const on = clicks[0][1], ev = (sel, dataset) => ({ target: { closest: (s) => (s === sel ? { dataset } : null) } });
+  c2.state.feedOpen = true; on(ev('[data-feed-tab]', { feedTab: 'neg' }));
+  assert.deepEqual([c2.state.feedTab, c2.state.feedOpen, JSON.stringify(saved)], ['neg', false, '[["stockdash.feedTab","neg"]]'], '단추 — 고르고 이 기기에 기억 · 펼침 닫음');
+  assert.ok(el.innerHTML.includes('data-feed-tab="neg" aria-pressed="true">'), '다시 그림');
+  on(ev('[data-feed-more]', {})); assert.equal(c2.state.feedOpen, true, '더 보기'); on(ev('[data-feed-more]', {})); assert.equal(c2.state.feedOpen, false, '접기');
+  on(ev('[data-code]', { code: '042660' })); assert.deepEqual(went, ['042660'], '종목 이름 → 그 카드로');
+  assert.ok(!/fetch\(|XMLHttpRequest|sendBeacon|WebSocket/.test(block), '네트워크로 보내지 않음');
+  assert.ok(appJs.includes("loadData('feed.json', true).catch(() => null)") && appJs.includes('if (feed && Array.isArray(feed.items)) state.feed = feed;') && appJs.includes('try { renderFeed(); } catch (e)'), '받기·그리기');
+  const idx = fs.readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
+  const iM = idx.indexOf('<section class="market panel"'), iF = idx.indexOf('<section class="feed panel" id="feed" aria-labelledby="feedTitle" hidden></section>'), iB = idx.indexOf('<section class="board panel" id="board"');
+  assert.ok(iM >= 0 && iF > iM && iB > iF, '시장 칸과 한눈에 사이 · 처음엔 숨김');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.feed[hidden] { display: none; }') && css.includes('.fd-row.fresh .fd-tm { color: var(--text); font-weight: 700; }')
+    && /@media \(max-width: 720px\) \{\s*\.feed \{ padding: 12px 14px 8px; \}[\s\S]*?\.fd-tt \{ grid-column: 2; white-space: normal;/.test(css), '스타일 — 휴대폰은 제목 두 줄');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('{lab:"새로 들어온 소식"') && help.includes('<div class="h">새로 들어온 소식</div>') && help.includes('주가가 움직였다는 말만 걸린 기사는 빼요'), '설명서');
 });
 await test('매도가 계산기(197차, app.js·index.html·help.html — 12/10 사용자 \'매수할 때 금액에서 3%+나무증권 수수료 값까지 포함해서 매도 가격이 얼마인지\'): 매도 주문가 = 매수가 × (1 + 목표 + 수수료) ÷ (1 − 수수료 − 거래세)를 주식 호가 단위로 올림 · 그 값은 목표 이상이고 한 호가 아래는 목표 미만 · 목표·수수료·거래세만 이 브라우저에 기억', async () => {
   const vm = await import('node:vm');

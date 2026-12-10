@@ -18,7 +18,7 @@ import {
   getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
   usCloseOf, usCloseWindow, usCloseDue, getUsCloseNews, usCloseHeads, aiUsClose, US_CLOSE_AHEAD, US_CLOSE_ROWS,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
-  aiNoCauseOf, noCauseLine, PROMO_RE, seedFullTitles,
+  aiNoCauseOf, noCauseLine, PROMO_RE, seedFullTitles, newsFeed, THEME_SESSION_AHEAD,
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours, fastNews } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
@@ -301,13 +301,13 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   const due = (kind, it = null) => refreshAll || minute % REFRESH_MIN[kind] < 5 || (fast && FAST_KINDS.has(kind) && !!it && fastNews(it.market, now));
   async function collect(kind, label, prevFile, isValid, fetchOne, out) {
     const prev = readJson(prevFile) || {};
-    let fresh = 0, kept = 0;
+    let fresh = 0, kept = 0, good = 0;
     for (const it of items) {
       const old = isValid(prev[it.code]) ? prev[it.code] : null;
       if (old && !due(kind, it)) { out[it.code] = old; kept++; continue; }
       try {
         const v = await fetchOne(it);
-        if (v && (v.ok !== false || !old)) { out[it.code] = v; fresh++; }
+        if (v && (v.ok !== false || !old)) { out[it.code] = v; fresh++; if (v.ok !== false) good++; }
         else if (old) { out[it.code] = old; kept++; }
       } catch (e) {
         console.error(`    ${label} 실패(${it.code}):`, e.message);
@@ -316,6 +316,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     }
     const slow = items.filter((it) => !due(kind, it)).length;
     console.log(`  · ${label}: 새로 ${fresh}건 · 직전 값 ${kept}건${slow ? ` (${slow < items.length ? `${slow}종목 ` : ''}다음 갱신: 매 ${REFRESH_MIN[kind]}분)` : ''}`);
+    return good; // 새로 잘 받은 종목 수(198차 — 새로 들어온 소식은 뉴스를 새로 받은 회차에만 · 직전 값이 없어 실패한 결과를 넣은 것은 안 셈)
   }
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -376,6 +377,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     else console.warn('  ! 수급 데이터 없음(해외 IP 차단 가능) — investors.json 유지');
   } catch (e) { console.error('  ✗ 수급 실패 — investors.json 유지:', e.message); }
 
+  let newsFresh = 0; // 이번 회차에 새로 받은 종목 뉴스 수(198차 — 새로 들어온 소식은 그때만 고친다)
   // 5) 종목별 뉴스 (순차 수집으로 과호출 방지) — 받기 실패(ok:false)면 직전 뉴스 유지
   //    미국 종목은 검색 목록(stocklist.json)의 영문 회사명을 함께 넘겨 'Tesla'·'Nvidia'처럼 영문 제목도 관련 기사로 인정한다.
   try {
@@ -393,11 +395,20 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     };
     // 186차 — 지난 회차까지 찾은 전체 제목(네이버 목록의 줄인 제목 '...'의 전체)을 직전 news.json에서 다시 씀 — 구글 검색에서 밀려난 뒤에도 지키게
     seedFullTitles(readJson('news.json'));
-    await collect('news', '뉴스', 'news.json', (v) => isObj(v) && v.ok === true && Array.isArray(v.items), (it) => getNews(withEn(it), newsDays(it)), news);
+    newsFresh = await collect('news', '뉴스', 'news.json', (v) => isObj(v) && v.ok === true && Array.isArray(v.items), (it) => getNews(withEn(it), newsDays(it)), news);
     const anyNews = Object.values(news).some((n) => n && n.items && n.items.length);
     if (anyNews) write('news.json', news);
     else console.warn('  ! 뉴스 전부 비어 있음 — news.json 유지');
   } catch (e) { console.error('  ✗ 뉴스 실패 — news.json 유지:', e.message); }
+  // 5-0) 새로 들어온 소식(feed.json, 198차 — 화면 시장 칸 아래): 기사마다 처음 들어온 시각을 적어 3시간치를 들어온 순으로(sources.mjs newsFeed).
+  //      뉴스를 새로 받은 회차에만 고친다(뉴스 차례가 아니거나 다 실패한 회차는 그대로 — 3시간 지난 줄은 화면이 거른다) · 바뀐 게 없으면 쓰지 않는다(받은 시각을 적지 않아서)
+  if (newsFresh) {
+    try {
+      const prevFeed = readJson('feed.json'), feed = newsFeed(news, prevFeed, now, items.map((it) => it.code));
+      if (JSON.stringify(feed) !== JSON.stringify(prevFeed)) write('feed.json', feed);
+      console.log(`  · 새로 들어온 소식 ${feed.items.length}건(3시간)`);
+    } catch (e) { console.error('  ✗ 새로 들어온 소식 실패 — feed.json 유지:', e.message); }
+  }
 
   // 5-1) 국내 종목 최근 공시(OpenDART) — 무료 인증키(DART_API_KEY)가 있을 때만, 뉴스와 같은 간격으로(dart.mjs 참고).
   //      키가 없으면 건너뛴다(저장소에 둔 빈 파일 {} 그대로 — 화면이 없는 파일을 매분 요청하지 않게). 멈춘 이유는 status.json의 dart에.
@@ -598,9 +609,10 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   if (themes) try {
     const prevTh = readJson('themes.json'), since = themeSince(now, readJson('quotes.json')?.closed?.KR || '');
     const heads = themeHeads(items.map(withEn), news, now, since, disclosures); // 미국 종목 영문명도(94차 — 제목에 나온 내 종목을 관련에) · 공시(148차)
-    const early = themeAm(now) ? aiRoom(THEME_EARLY_AHEAD) : 0;
+    // 앞당길 몫 — 아침(07:00~개장 1시간 뒤)은 THEME_EARLY_AHEAD, 그 밖의 국내 장중은 THEME_SESSION_AHEAD(198차 — 3시간마다 꼭)
+    const early = themeAm(now) ? aiRoom(THEME_EARLY_AHEAD) : isKrSession(now) ? aiRoom(THEME_SESSION_AHEAD) : 0;
     if (themeDue(prevTh, now, aiRoom(), early, themeFresh(heads, prevTh), since)) {
-      const got = await aiThemes(heads, now, aiRoom() >= 2 ? 0 : THEME_EARLY_AHEAD, since);
+      const got = await aiThemes(heads, now, aiRoom() >= 2 ? 0 : !themeAm(now) && isKrSession(now) ? THEME_SESSION_AHEAD : THEME_EARLY_AHEAD, since);
       if (got) {
         // 관련 종목이 많은 소식부터(87차 — 같으면 AI가 고른 순서): 11/18 첫 큰 소식은 한 종목 소식(삼성전기 공급 계약)이 맨 앞이었다
         // firsts — AI에게 넘긴 공시·'[단독]'(153차 — 화면 '새 공시·단독' 띠는 여기 없는 것만 '큰 소식에 묶기 전'으로)

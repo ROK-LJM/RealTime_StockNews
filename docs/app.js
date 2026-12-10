@@ -474,9 +474,9 @@ const isNarrow = () => window.matchMedia('(max-width: 720px)').matches;
 
 // ---------- 보유 종목 ----------
 async function loadQuotes() {
-  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac, usc;
+  let data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac, usc, feed;
   try {
-    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac, usc] = await Promise.all([
+    [data, news, hist, inv, analysis, disc, moves, cal, themes, extwhy, nx, mac, usc, feed] = await Promise.all([
       loadData('quotes.json'),
       loadData('news.json').catch(() => ({})),
       loadData('history.json').catch(() => ({})),
@@ -490,6 +490,7 @@ async function loadQuotes() {
       loadData('overnight.json', true).catch(() => null), // 간밤 미국(141차) — 못 받으면 직전 값(아직 없으면 요청 안 함)
       loadData('macro.json', true).catch(() => null), // 시장 일정 소식(187차 — 큰 소식 맨 앞 일정 칸) — 못 받으면 직전 값(아직 없으면 요청 안 함)
       loadData('usclose.json', true).catch(() => null), // 미국 장 마감 정리(194차 — 간밤 미국 칸 맨 위 'AI 핵심') — 못 받으면 직전 값(아직 없으면 요청 안 함)
+      loadData('feed.json', true).catch(() => null), // 새로 들어온 소식(198차 — 시장 칸 아래) — 못 받으면 직전 값(아직 없으면 요청 안 함)
     ]);
   } catch (e) {
     // 자동 새로고침 중 일시적 실패(5xx·오프라인 등)로 이미 그려진 화면을 지우지 않는다.
@@ -511,6 +512,7 @@ async function loadQuotes() {
   if (nx && Array.isArray(nx.sectors)) state.overnight = nx;
   if (mac && Array.isArray(mac.items)) state.macro = mac;
   if (usc && typeof usc.day === 'string') state.usclose = usc;
+  if (feed && Array.isArray(feed.items)) state.feed = feed;
   state.data = data;
   state.checkedAt = Date.now();
   renderClock(); // 상단 시계 — 확인 시각(새로고침 버튼의 결과는 버튼 아래 알림창, 92차)
@@ -529,6 +531,7 @@ function renderQuotes() {
 
   const ordered = orderedGroups(quotes);
   try { renderBoard(ordered, data.closed, data.measures); } catch (e) { console.warn('한눈에 렌더 실패:', e); }
+  try { renderFeed(); } catch (e) { console.warn('새로 들어온 소식 렌더 실패:', e); } // 시장 칸 아래(198차)
   // '등락 큰 순'이면 그룹 안에서 움직임이 큰 종목부터(같으면 원래 순서 유지, 수집 실패는 맨 뒤)
   const move = (q) => (q && q.ok ? Math.abs(q.changePct ?? 0) : -1);
   const html = ordered.map(({ g, list }) => {
@@ -1441,6 +1444,71 @@ function themesHtml(th, now = Date.now(), mac = state.macro) {
     </div>`).join('');
   const head = list.length ? `${esc(themeSinceLabel(since, now))} 장 마감 뒤 · AI가 기사 제목으로 묶음 · ${esc(fmtAiTime(th.at))}` : '시장 일정 · 발표 36시간 전부터 12시간 뒤까지';
   return `<div class="themes"><div class="why-head">큰 소식 <span class="muted">${head}</span></div>${macroHtml(evs, now)}${rows}</div>`;
+}
+// ---------- 새로 들어온 소식(198차) ----------
+// 12/10 사용자 요청('각 기업들을 클릭해서 보지않는 이상 실시간으로 새로 들어온 소식 중에 호재인 부분들을 확인하기 쉽지 않아..') — 시안 A(시장 칸 아래 따로 칸)를 고름.
+// 봇이 기사마다 처음 들어온 시각(seen)을 적은 feed.json(3시간치 — sources.mjs newsFeed)과 공시(봇이 처음 본 시각 seen · 주요 공시만, 정정·첨부·결과보고서·자회사 공시 뺌)를
+// 들어온 순으로. 처음엔 '호재'(카드와 같은 낱말 태그 중 시세 말이 아닌 낱말이 걸린 것 — 봇 feedTone) · 전체·악재·공시로 바꿔 보기(고른 것은 이 기기에 기억) ·
+// PC 7줄·휴대폰 5줄(넘으면 '더 보기') · 30분 안에 들어온 것은 시각을 진하게 · 기사 시각이 들어온 시각보다 30분 넘게 앞이면 '기사 13:05'를 함께(검색에 늦게 잡힌 기사) ·
+// 종목 이름을 누르면 그 카드로. feed.json이 아직 없으면(봇이 만들기 전) 칸을 숨긴다
+const FEED_TABS = [['pos', '호재'], ['all', '전체'], ['neg', '악재'], ['dis', '공시']], FEED_TAB_KEY = 'stockdash.feedTab';
+const FEED_WIN_MS = 3 * 3600e3, FEED_FRESH_MS = 30 * 60e3, FEED_LATE_MS = 30 * 60e3, FEED_SHOW = 7, FEED_SHOW_NARROW = 5;
+try { const t = localStorage.getItem(FEED_TAB_KEY); if (FEED_TABS.some(([k]) => k === t)) state.feedTab = t; } catch {}
+// names: 지금 내 종목(코드 → 이름) — 빠진 종목의 기사·공시는 뺀다
+function feedRows(feed, disc, names, now) {
+  const ok = (ms) => Number.isFinite(ms) && now - ms < FEED_WIN_MS && ms <= now + 600e3;
+  const out = [], nos = new Set();
+  for (const x of (feed && Array.isArray(feed.items) ? feed.items : [])) {
+    if (!x || typeof x.title !== 'string' || !x.title || !ok(x.seen)) continue;
+    const codes = (Array.isArray(x.codes) ? x.codes : []).filter((c) => names.has(c));
+    if (!codes.length) continue;
+    out.push({ kind: x.tone === 'pos' || x.tone === 'neg' ? x.tone : 'neu', ms: x.seen, pub: Number.isFinite(x.pubMs) ? x.pubMs : null, codes, t: x.title, link: x.link || '', src: srcName(x.source), kw: x.kw || '' });
+  }
+  for (const [code, v] of Object.entries(disc || {})) {
+    if (!names.has(code)) continue;
+    for (const d of (v && Array.isArray(v.items) ? v.items : [])) {
+      if (!d || !d.key || !d.title || !d.no || nos.has(d.no) || !ok(d.seen) || MINOR_DISC_RE.test(d.title)) continue;
+      nos.add(d.no);
+      out.push({ kind: 'dis', ms: d.seen, pub: null, codes: [code], t: d.title, link: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${d.no}`, src: 'DART', kw: '' });
+    }
+  }
+  return out.sort((a, b) => b.ms - a.ms || (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+}
+const FEED_NONE = { pos: '호재로 표시된 새 기사가', all: '새로 들어온 소식이', neg: '악재로 표시된 새 기사가', dis: '새로 올라온 주요 공시가' };
+function feedRow(r, names, now) {
+  const late = r.pub != null && r.ms - r.pub >= FEED_LATE_MS ? `<span class="fd-late">기사 ${esc(newsTime({ pubMs: r.pub }))}</span>` : '';
+  const tag = r.kind === 'pos' ? `<span class="fd-tg up-c">호재${r.kw ? ` · ${esc(r.kw)}` : ''}</span>`
+    : r.kind === 'neg' ? `<span class="fd-tg down-c">악재${r.kw ? ` · ${esc(r.kw)}` : ''}</span>` : r.kind === 'dis' ? '<span class="fd-tg dis">공시</span>' : '';
+  const nm = r.codes.map((c) => `<button type="button" class="th-code" data-code="${esc(c)}">${esc(names.get(c) || c)}</button>`).join('<span class="muted">·</span>');
+  return `<li class="fd-row${now - r.ms < FEED_FRESH_MS ? ' fresh' : ''}"><span class="fd-tm">${esc(newsTime({ pubMs: r.ms }))}</span><span class="fd-nm">${nm}</span>`
+    + `<span class="fd-tt">${tag}<a href="${esc(safeUrl(r.link))}" target="_blank" rel="noopener noreferrer" title="${esc(r.t)}">${esc(r.t)}</a><span class="nsrc">${esc(r.src)}</span>${late}</span></li>`;
+}
+function feedHtml(rows, names, tab = 'pos', open = false, narrow = isNarrow(), now = Date.now()) {
+  const of = (k) => (k === 'all' ? rows : rows.filter((r) => r.kind === k));
+  const pick = of(tab), cap = narrow ? FEED_SHOW_NARROW : FEED_SHOW, show = open ? pick.length : cap;
+  const seg = FEED_TABS.map(([k, l]) => `<button type="button" data-feed-tab="${k}" aria-pressed="${k === tab}">${l} ${of(k).length}</button>`).join('');
+  const body = pick.length ? `<ul class="fd-list">${pick.slice(0, show).map((r) => feedRow(r, names, now)).join('')}</ul>`
+    : `<p class="fd-none muted">최근 3시간 동안 ${FEED_NONE[tab] || FEED_NONE.all} 없어요.</p>`;
+  const more = pick.length > cap ? `<button type="button" class="fd-more" data-feed-more="1">${open ? '접기' : `더 보기(${pick.length - cap}건)`}</button>` : '';
+  return `<div class="feed-head"><h2 id="feedTitle">새로 들어온 소식</h2><span class="muted">내 종목 전체 · 최근 3시간 · 들어온 순</span>`
+    + `<div class="seg" role="group" aria-label="새로 들어온 소식 고르기">${seg}</div></div>${body}${more}`;
+}
+function renderFeed(now = Date.now()) {
+  const el = $('#feed');
+  if (!el) return;
+  if (!el._fdBound) { el._fdBound = true; el.addEventListener('click', feedClick); } // 누르기 — 처음 그릴 때 한 번
+  if (!state.feed) { el.hidden = true; return; }
+  const names = new Map(((state.data && state.data.quotes) || []).filter((q) => q && q.code).map((q) => [q.code, q.name || q.code]));
+  el.innerHTML = feedHtml(feedRows(state.feed, state.disc, names, now), names, state.feedTab || 'pos', !!state.feedOpen, isNarrow(), now);
+  el.hidden = false;
+}
+// 누르기 — 단추(호재·전체·악재·공시)·더 보기·종목 이름. renderFeed가 처음 그릴 때 한 번 붙인다(이 구역엔 불러올 때 도는 코드를 두지 않음)
+function feedClick(e) {
+  const t = e.target.closest('[data-feed-tab]');
+  if (t) { state.feedTab = t.dataset.feedTab; state.feedOpen = false; try { localStorage.setItem(FEED_TAB_KEY, state.feedTab); } catch {} renderFeed(); return; }
+  if (e.target.closest('[data-feed-more]')) { state.feedOpen = !state.feedOpen; renderFeed(); return; }
+  const c = e.target.closest('[data-code]');
+  if (c) goToCard(c.dataset.code);
 }
 // ---------- 새 공시·단독(153차) ----------
 // 12/4 사용자 요청 — 시안 B('한눈에' 위 한 줄 띠)를 고름. AI가 '큰 소식'으로 묶기 전에 들어온 내 종목 주요 공시·'[단독]' 기사를 바로 보여 준다(큰 소식은 약 3시간마다·

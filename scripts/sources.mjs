@@ -407,6 +407,11 @@ const COST_DOWN_RE = /(?:비용|원가|운송비|물류비|운임|손실|적자|
 // 어느 쪽이든 'deal'은 호재로 안 셈 —, 기록에서 떨어진 꼴의 record는 지우며('Since Record Earnings Report'처럼 실제 기록은 그대로), 주가가 'crashes'인 꼴
 // ('CoreWeave Stock Crashes Nearly 10%')만 악재로 센다('car crashes' 같은 다른 뜻은 그대로 · 'Elon Musk Crashed His … McLaren'·'crashed into'처럼 차가 부딪힌 crashed도 안 셈)
 const EN_DEAL_OFF_RE = /\bno\s+deal\b|\bwithout\s+(?:\S+\s+){0,3}deal\b|\bdeal\s+(?:collaps\w*|falls?\s+through|fell\s+through|off|scrapped|dead|ends?|ended|terminated|cancel\w*|called\s+off|breaks?\s+down|fizzl\w*)\b|\b(?:merger|deal|talks)\s+(?:talks\s+)?(?:collaps\w*|fell\s+through|falls?\s+through|end(?:s|ed)?|off|scrapped|terminated|called\s+off|break\s+down|broke\s+down)\b/gi;
+// 'deal'이 그 회사가 맺은 거래가 아닌 꼴은 호재로 세지 않는다(198차 — 'Deutsche Bank sees a SpaceX stock win in the dead Tesla deal'·'Mamdani, NYC Council reach deal on bill to
+// regulate Amazon delivery services'가 'deal' 하나로 호재였다 · 10/20~12/10 제목 18,650건 중 'deal'로 호재 113건). 끝났거나 막힌 거래('dead/failed/derailed … deal'·'deal blocks')·
+// 아직 없는 거래('No Tesla Deal Yet'·'No SpaceX Deal Has Been Reached' — 'no deal'처럼 붙은 꼴은 위 무산 꼴로 악재)·법안 합의('deal on bill')·'deal claims'(주장)·
+// 관용구('deal of the decade' 싸다는 뜻·'sweetens the deal'·소식지 이름 'Deal Dispatch'). 'deal' 낱말만 지우고 악재로도 세지 않는다
+const EN_DEAL_WEAK_RE = /\bno\s+(?:\S+\s+){1,2}deal\b|\b(?:dead|failed|doomed|derailed|blocked|botched|abandoned|scrapped|collapsed)\s+(?:\S+\s+){0,2}deal\b|\bdeal\s+(?:blocks?|claims?|dispatch)\b|\bdeal\s+of\s+the\s+(?:decade|year|century|day)\b|\bsweetens?\s+the\s+deal\b|\bdeal\s+on\s+(?:a\s+|the\s+)?(?:\S+\s+){0,2}(?:bill|law|legislation|rules?|regulations?)\b/gi;
 const EN_RECORD_PAST_RE = /\b(?:since|off|below|from|under)\s+(?:its\s+|their\s+|the\s+)?(?:\w+\s+){0,2}record(?:\s+highs?)?\b(?!\s+(?:earnings|revenue|sales|profit|results|quarter))/gi;
 const EN_CRASHES_RE = /\b(?:stocks?|shares|it)\s+(?:just\s+)?crashes\b|\bcrashes\s+(?:nearly\s+|over\s+|about\s+)?\d/i;
 // 양보 꼴(175차) — '…에도(불구하고)'·'…했지만'(받침 ㅆ 뒤 '지만' — 올랐지만·떨어졌지만·털렸지만·있지만) 앞과 영어 'despite·in spite of·even as·even though·although …'의
@@ -453,7 +458,7 @@ export function tagSentiment(text) {
   const raw = String(text || '').replace(CONCEDE_RE, concedeOff).replace(CONCEDE_EN_RE, ' ').replace(/(?:원화|달러|엔화|유로)\s?(?:강세|약세)|무인\s?수상|신주\s?인수권|급등락|성장통/g, '').replace(MKT_PHASE_RE, ' ').replace(/(?:규제|제재)\s?(?:완화|해제|철폐|폐지|정지|유예)/g, '호재').replace(WORRY_OFF_RE, '호재').replace(NEG_GROW_RE, '$1')
     .replace(/흔들(?:리지\s?않|림\s?없|릴\s?때가\s?아니|려도)|경쟁\s?입찰[^…,·]{0,6}무산/g, '')
     .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w))
-    .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; })
+    .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; }).replace(EN_DEAL_WEAK_RE, (m) => m.replace(/deal/gi, ' '))
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
     .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ')
     .replace(FLIP_DOWN_RE, (m) => { flips.neg.push(flipWord(m)); return ' '; }).replace(FLIP_UP_RE, (m) => { flips.pos.push(flipWord(m)); return ' '; });
@@ -1233,6 +1238,75 @@ export async function getNews(item, days = 2) {
   }
 }
 
+// ---------- 새로 들어온 소식(198차) ----------
+// 12/10 사용자 요청('각 기업들을 클릭해서 보지않는 이상 실시간으로 새로 들어온 소식 중에 호재인 부분들을 확인하기 쉽지 않아..') — 시안 A(시장 칸 아래 '새로 들어온 소식' 칸)를 고름.
+// 12/10 07~14시 내 종목 새 기사가 시간마다 30~96건(호재 표시 10~41건) 들어왔는데 거의 그 종목 카드 안에서만 보였다. 봇이 기사마다 처음 들어온 시각(seen)을 적어
+// feed.json에 들어온 순으로 3시간치를 둔다. news.json 목록은 회차마다 출렁여(12/10 종목·기사 960개 중 290개가 빠졌다 다시 나타남 — 네이버·야후는 4초 안에 못 받으면 빠짐)
+// 한 번 들어온 기사는 목록에서 빠져도 3시간 남긴다. 같은 기사는 주소나 제목(띄어쓰기·부호 무시)이 같거나 줄인 제목('…')과 그 전체면 하나로(종목은 모음 — 줄인 제목은 전체 제목으로
+// 바꾸고 들어온 시각은 그대로). 기사 시각이 3시간보다 앞인 것은 새로 넣지 않는다 — 목록에 다시 들어온 옛 기사(3시간이 지나 지운 것도 이 규칙으로 다시 안 들어옴).
+// 처음 만드는 회차(feed.json 없음)는 기사 시각을 들어온 시각으로(그 전엔 기록이 없어서 — 모두 '방금'으로 보이지 않게)
+export const FEED_MS = 3 * 3600e3, FEED_MAX = 300;
+// 시세 말 — 주가가 움직였다는 낱말(호재·악재 표시 중 이것만 걸린 기사는 '새로 들어온 소식'의 호재·악재에 넣지 않음 — 12/10 새 기사 호재 190건 중 61건이 '급등·강세·↑·상승' 같은 말뿐).
+// '돌파'(매출 1조 돌파)·'수혜'·'훈풍'·'record'·'strong'·'tops'처럼 일의 내용일 수 있는 말은 넣지 않는다. 방향을 뒤집는 말(하락세 멈춰·상승분 반납)은 낱말 목록에 없어 셈에서 빠진다
+const FEED_PRICE = new Set(('급등|폭등|상승|강세|신고가|상한가|껑충|불기둥|훨훨|랠리|들썩|↑|surge|jump|soar|rally|gain|gains|rise|rises|surges|surged|jumps|jumped|soars|soared|rallies|rallied|rose|climb|'
+  + 'climbs|climbed|spikes|spiked|rebound|rebounds|rebounded|skyrockets|pops|popped|move higher|moves higher|trading higher|edges higher|close higher|'
+  + 'closes higher|급락|폭락|하락|약세|하한가|휘청|곤두박질|반토막|증발|물린|↓|추락|털썩|고꾸라|와르르|폭삭|뚝|crashed|crashing|crashes|plunge|fall|falls|drop|decline|slump|sink|tumble|selloff|'
+  + 'plunges|plunged|drops|dropped|sinks|sank|tumbles|tumbled|declines|declined|slide|slides|slid|sliding|slip|slips|slipped|fell|falling|slumps|slumped|'
+  + 'tanks|tanked|sell-off|rout|retreat|retreats|retreated|dips|dipped|plummet|plummets|plummeted|loses|sheds|move lower|moves lower|trading lower|'
+  + 'edges lower|close lower|closes lower').split('|'));
+const FEED_POS = new Set(POS.map((w) => w.toLowerCase())), FEED_NEG = new Set([...NEG.map((w) => w.toLowerCase()), '무배당']);
+// 호재(pos)·악재(neg)는 카드와 같은 태그(label)에 시세 말이 아닌 그쪽 낱말이 걸린 것만 — kw는 보일 낱말 하나 · 시세 말뿐이거나 시세 안내면 px · 그 밖은 neu.
+// 거래 무산 꼴('merger talks collapse' — tagSentiment offs)은 악재 낱말로 센다
+export function feedTone(s) {
+  const label = s && s.label, kws = (s && Array.isArray(s.keywords) ? s.keywords : []).map((w) => String(w));
+  const real = (set) => kws.find((w) => !FEED_PRICE.has(w.toLowerCase()) && (set.has(w.toLowerCase()) || (set === FEED_NEG && /\b(?:deal|merger|talks)\b/i.test(w))));
+  const k = label === '호재' ? real(FEED_POS) : label === '악재' ? real(FEED_NEG) : null;
+  if (k) return { tone: label === '호재' ? 'pos' : 'neg', kw: k };
+  return { tone: label === '호재' || label === '악재' || label === '시세' ? 'px' : 'neu', kw: '' };
+}
+const feedNorm = (t) => normTitle(String(t ?? '').replace(/[…!?:;|/]/g, '')); // 제목 비교 — normTitle(띄어쓰기·부호)에 말줄임·느낌표·물음표·쌍점·세로줄·빗금까지
+// news: 이번 회차 news.json · prev: 직전 feed.json · codes: 지금 내 종목(빠진 종목의 기사는 지움) → { items: [{ codes, title, source, link, pubMs, seen, tone, kw }] } 들어온 순
+export function newsFeed(news, prev, now = Date.now(), codes = null) {
+  const allow = Array.isArray(codes) ? new Set(codes) : null;
+  const boot = !prev || !Array.isArray(prev.items);
+  const keep = (x) => x && typeof x.title === 'string' && x.title.trim() && Array.isArray(x.codes) && Number.isFinite(x.seen) && Number.isFinite(x.pubMs) && x.seen <= now
+    && (now - x.seen < FEED_MS || now - x.pubMs < FEED_MS);
+  const list = [];
+  for (const x of boot ? [] : prev.items) {
+    if (!keep(x)) continue;
+    const cs = x.codes.filter((c) => typeof c === 'string' && (!allow || allow.has(c)));
+    if (cs.length) list.push({ ...x, codes: cs });
+  }
+  const byLink = new Map(), byNorm = new Map();
+  const index = (x) => { if (x.link) byLink.set(x.link, x); byNorm.set(feedNorm(x.title), x); };
+  list.forEach(index);
+  const find = (n) => {
+    const hit = (n.link && byLink.get(n.link)) || byNorm.get(feedNorm(n.title));
+    if (hit) return hit;
+    const cut = cutTitle(n.title);
+    return list.find((x) => (cut ? fullerTitle(cut, x.title) || cutTitle(x.title) === cut : !!cutTitle(x.title) && fullerTitle(cutTitle(x.title), n.title))) || null;
+  };
+  const fields = (n) => ({ title: n.title.trim(), source: String(n.source || ''), link: String(n.link || ''), pubMs: n.pubMs, ...feedTone(n.sentiment) });
+  for (const [code, v] of Object.entries(news && typeof news === 'object' ? news : {})) {
+    if (allow && !allow.has(code)) continue;
+    for (const n of Array.isArray(v?.items) ? v.items : []) {
+      if (!n || typeof n.title !== 'string' || !n.title.trim() || !Number.isFinite(n.pubMs)) continue;
+      const had = find(n);
+      if (had) {
+        if (!had.codes.includes(code)) had.codes.push(code);
+        const c = cutTitle(had.title);
+        if (c && !cutTitle(n.title) && fullerTitle(c, n.title)) { Object.assign(had, fields(n)); index(had); } // 줄인 제목 → 전체 제목(들어온 시각은 그대로)
+        continue;
+      }
+      if (n.pubMs < now - FEED_MS || n.pubMs > now + 3600e3) continue; // 옛 기사(목록에 다시 들어옴)·시각이 한 시간 넘게 앞선 것
+      const x = { codes: [code], ...fields(n), seen: boot ? Math.min(n.pubMs, now) : now };
+      list.push(x); index(x);
+    }
+  }
+  list.sort((a, b) => b.seen - a.seen || b.pubMs - a.pubMs || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
+  return { items: list.slice(0, FEED_MAX) };
+}
+
 // ---------- 투자자별 순매매(수급) — 네이버 ----------
 // 종목별 외국인/기관/개인 순매수 수량(최근 거래일). 한국 종목만. (해외 IP에서 막히면 null)
 // 네이버는 장 마감 후 저녁(실측 20:30 회차쯤)에 그날 확정치를 올린다 → 장중엔 전 거래일 값(date로 구분, 화면·AI에 날짜 표시).
@@ -1851,6 +1925,10 @@ export const THEME_MAX = 4, THEME_HEADS = 90, THEME_REFRESH_MS = 3 * 3600e3;
 // 147차 — 08:30~개장 전에 직전 큰 소식이 08:00 전 것이고 그 뒤 새 기사가 있으면 1번 더 앞당겨 4번까지(국내 아침 소식을 장 열기 전에 — 12/4엔 07:00에 묶은 뒤
 // 16:00까지 다시 묶지 않았다). 앞당긴 만큼은 장중 몫에서 갚는다(그런 날은 장 초반 종목 분석 하나가 9분쯤 늦어진다)
 export const THEME_EARLY_AHEAD = 4, THEME_MORNING_FROM_H = 6;
+// 장중 3시간(198차, 12/10 사용자 '큰 소식도 바꿔줘') — 국내 장중(isKrSession — 평일 09:00~16:00)엔 종목 분석이 몫을 먼저 써서 3시간이 지나도 몫이 2번 남는 때가 거의 없었다
+// (12/10 큰 소식 07:00·08:30 두 번 뒤 16시까지 그대로 · 그날 11:10~15:05 종목 AI 진단 24번). 직전 것이 3시간 지났고 그 뒤 새 기사가 있으면 몫을 2번까지 앞당겨 묶는다 —
+// 앞당긴 만큼 뒤의 종목 분석이 한 번씩 늦어진다(하루 2번쯤 · 하루 총량은 그대로)
+export const THEME_SESSION_AHEAD = 2;
 export function themeMorning(now) { const d = new Date(now + 9 * 3600e3), h = d.getUTCHours(), w = d.getUTCDay(); return w >= 1 && w <= 5 && h >= 7 && h < 9; }
 // 아침 새 소식 시간(147차, 12/4 사용자 요청 — 단타라 08~10시에 보이는 큰 소식이 중요한데 07:00에 묶은 것이 16:00까지 그대로였다) — 평일 07:00 ~ 국내 개장 1시간 뒤(평소 10:00)
 export function themeAm(now) { const d = new Date(now + 9 * 3600e3), w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes(); return w >= 1 && w <= 5 && m >= 7 * 60 && m < krHours(now)[0] + 60; }
@@ -1865,6 +1943,7 @@ export function themeDue(prev, now, room, early = 0, fresh = 0, since = -Infinit
   if ((bad || now - prev.at >= THEME_REFRESH_MS || prev.at < since) && room >= 2) return true;
   const k = now + 9 * 3600e3, day0 = k - (k % 86400e3) - 9 * 3600e3, m = (k % 86400e3) / 60e3; // 그날(한국) 0시 · 지금(그날 0시부터 분)
   if (themeMorning(now) && early >= 1 && (bad || prev.at < day0 + THEME_MORNING_FROM_H * 3600e3)) return true; // 그날 06:00(미국 정규장 마감) 전 것(109차)
+  if (!bad && isKrSession(now) && now >= prev.at + THEME_REFRESH_MS && fresh >= 1 && early >= 1) return true; // 장중 3시간 — 앞당긴 몫(198차, 호출부가 aiRoom(THEME_SESSION_AHEAD))
   if (bad || fresh < 1 || now - prev.at < THEME_GAP_MS) return false;
   if (room === Infinity || (themeAm(now) && room >= THEME_SPARE)) return true;
   return themeAm(now) && early >= 1 && m >= THEME_PREOPEN_MIN && m < krHours(now)[0] && prev.at < day0 + (THEME_PREOPEN_MIN - 30) * 60e3;
