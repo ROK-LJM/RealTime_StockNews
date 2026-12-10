@@ -1573,8 +1573,10 @@ function overnightHtml(nx, ms = Date.now(), narrow = isNarrow()) {
   const mine = (s) => {
     const l = (Array.isArray(s.codes) ? s.codes : []).filter((c) => held.has(c));
     if (!l.length) return '<span class="dim">—</span>';
-    // 이름과 오늘 등락은 한 덩이로(줄바꿈이 둘 사이에 안 생기게 — .nx-one) · 가운뎃점은 앞 덩이에 붙여 줄 앞에 오지 않게(&nbsp;)
-    return l.slice(0, max).map((c) => { const q = held.get(c), v = nxToday(q, ms); return `<span class="nx-one"><button type="button" class="th-code" data-code="${esc(c)}">${esc(q.name || c)}</button>${v == null ? '' : `<span class="nx-td ${dirClass(v)}-c">${fmtPct(v)}</span>`}</span>`; }).join('<span class="dim">&nbsp;· </span>') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '')
+    // 이름과 오늘 등락은 한 덩이로(줄바꿈이 둘 사이에 안 생기게 — .nx-one, 덩이째 다음 줄로 · 칸보다 긴 덩이만 그 안에서 줄바꿈 195차) · 가운뎃점은 앞 덩이 안에 넣어
+    // 줄 앞에 혼자 오지 않게(195차 — 덩이가 inline-block이라 덩이 밖의 &nbsp;·로는 덩이 뒤에서 줄이 바뀌어 '·'만 한 줄에 남았다)
+    const sh = l.slice(0, max);
+    return sh.map((c, i) => { const q = held.get(c), v = nxToday(q, ms); return `<span class="nx-one"><button type="button" class="th-code" data-code="${esc(c)}">${esc(q.name || c)}</button>${v == null ? '' : `<span class="nx-td ${dirClass(v)}-c">${fmtPct(v)}</span>`}${i < sh.length - 1 ? '<span class="dim">&nbsp;·</span>' : ''}</span>`; }).join(' ') + (l.length > max ? ` <span class="dim">외 ${l.length - max}</span>` : '')
       + coLine(nx, s, l.slice(0, max), (c) => held.get(c).name || c);
   };
   // 한국 증시(EWY, 189차) 줄은 업종과 따로 맨 위에 늘(더 보기에 안 숨김) — 오른쪽은 오늘 코스피 등락(정규장이 열린 뒤만 · 개장 전 예상 지수·전날 값은 숫자 없이)

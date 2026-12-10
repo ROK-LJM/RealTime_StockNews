@@ -1679,7 +1679,7 @@ const MUTANTS = [
   ["[179 간밤 미국 오늘] 소수 첫째 자리", A, "-c\">${fmtPct(v)}</span>", "-c\">${p1(v)}</span>"],
   ["[179 간밤 미국 오늘] 머리글 그대로", A, "<th>내 종목 · 오늘</th>", "<th>내 종목</th>"],
   ["[179 간밤 미국 오늘] 개장 시각 9시 고정", A, "(${Math.floor(krHours(ms)[0] / 60)}시 전엔 넥스트레이드", "(9시 전엔 넥스트레이드"],
-  ["[179 간밤 미국 오늘] 이름·숫자 한 덩이 아님", CS, ".nx-t .nx-one { white-space: nowrap; }", ".nx-t .nx-one { }"],
+  ["[179 간밤 미국 오늘] 이름·숫자 한 덩이 아님", CS, ".nx-t .nx-one { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }", ".nx-t .nx-one { }"],
   ["[141 간밤 미국 화면] 한눈에 위에 없음", A, "${overnightHtml(state.overnight)}${newWireHtml()}<div class=\"board-head\">", "${newWireHtml()}<div class=\"board-head\">"],
   // ---------- 140차 — '퍼센트'는 '%'처럼 · 'N거래일째'도 시세 말 · 지난 '…퍼센트 상승' 기사는 그날 거래 말 ----------
   ["[140 퍼센트] %로 안 봄(봇)", S, R`.replace(/(\d)\s?퍼센트포인트/g, '$1%p').replace(/(\d)\s?퍼센트/g, '$1%').replace(/(\d\.\d+)`, R`.replace(/(\d\.\d+)`],
@@ -3217,6 +3217,14 @@ const MUTANTS = [
   ["[194 알림 기준] 시가 대비 3%로", 'config/alerts.json', '"fromOpen": 2,', '"fromOpen": 3,'],
   ["[194 알림 기준] 프리마켓 3%로", 'config/alerts.json', '"pre": 2,', '"pre": 3,'],
   ["[194 알림 기준] 도움말 숫자 그대로", 'docs/help.html', "<b>시가 대비</b> +2%(장 시작 뒤 더 오름)", "<b>시가 대비</b> +3%(장 시작 뒤 더 오름)"],
+  // 195차 — 간밤 미국 표가 휴대폰 폭에서 칸 밖으로 넘치지 않게(이름·등락 덩이는 덩이째 다음 줄로 · 칸보다 긴 덩이만 그 안에서 줄바꿈)
+  ["[195 간밤 미국 휴대폰] 줄바꿈 막음(예전)", CS, ".nx-t .nx-one { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }", ".nx-t .nx-one { white-space: nowrap; }"],
+  ["[195 간밤 미국 휴대폰] 덩이 아님", CS, ".nx-t .nx-one { display: inline-block; ", ".nx-t .nx-one { "],
+  ["[195 간밤 미국 휴대폰] 덩이 폭 제한 없음", CS, "display: inline-block; max-width: 100%; overflow-wrap: anywhere; }", "display: inline-block; overflow-wrap: anywhere; }"],
+  ["[195 간밤 미국 휴대폰] 가운뎃점 덩이 밖(예전)", A, "${i < sh.length - 1 ? '<span class=\"dim\">&nbsp;·</span>' : ''}</span>`; }).join(' ')", "</span>`; }).join('<span class=\"dim\">&nbsp;· </span>')"],
+  ["[195 간밤 미국 휴대폰] 마지막 덩이에도 가운뎃점", A, "i < sh.length - 1 ? '<span class=\"dim\">&nbsp;·</span>'", "i < sh.length ? '<span class=\"dim\">&nbsp;·</span>'"],
+  ["[195 간밤 미국 휴대폰] 덩이 사이 띄움 없음", A, "''}</span>`; }).join(' ')", "''}</span>`; }).join('')"],
+  ["[195 간밤 미국 휴대폰] 긴 이름 안 끊음", CS, "max-width: 100%; overflow-wrap: anywhere; } /* 이름과", "max-width: 100%; } /* 이름과"],
 ];
 
 const args = process.argv.slice(2);

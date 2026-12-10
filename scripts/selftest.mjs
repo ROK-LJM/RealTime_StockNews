@@ -4982,6 +4982,7 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
   assert.ok(h.includes('<b>+9.6%</b>') && h.includes('<b>−13.0%</b>') && !h.includes('<b>+1.6%</b>'), '±3% 넘으면 굵게');
   assert.ok(h.includes('<small>BTC-USD · 24시간</small>') && h.includes('<small>CIBR</small>'), '비트코인은 24시간이라고');
   assert.ok(h.includes('data-code="053800">안랩') && h.includes('data-code="042510">라온시큐어') && !h.includes('data-code="411080"'), '내 종목은 지금 보유한 것만 · 누르면 카드로');
+  assert.ok(/data-code="053800">안랩<\/button><span class="dim">&nbsp;·<\/span><\/span> <span class="nx-one"><button type="button" class="th-code" data-code="042510">라온시큐어<\/button><\/span>/.test(h), '가운뎃점은 앞 덩이 안에 · 덩이 사이는 띄움 · 마지막 덩이엔 없음(195차 — 줄 앞에 혼자 오지 않게)');
   assert.equal((h.match(/<tr class="more">/g) || []).length, 2, 'PC 5줄 뒤 더 보기');
   assert.ok(h.includes('data-nx="all">2업종 더 보기'));
   assert.ok(h.includes('href="https://news.example.com/x"') && h.includes('핀포인트뉴스'), '간밤 기사');
@@ -5014,7 +5015,7 @@ await test("간밤 미국(141차): 국내 평일 06:10~10:00(늦게 여는 날�
   assert.equal(tds(f.overnightHtml(D, at('2026-12-04T09:30:00'), false))[0][1], '', '시세를 받지 못했으면 비움');
   ctx.state.data.quotes = Q0;
   assert.ok(f.overnightHtml({ ...D, at: at('2026-11-19T06:40:00') }, at('2026-11-19T09:30:00'), false).includes('(10시 전엔 넥스트레이드 프리마켓'), '늦게 여는 날은 그 시각');
-  assert.ok(fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8').includes('.nx-t .nx-one { white-space: nowrap; }'), '이름·숫자 한 덩이');
+  assert.ok(fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8').includes('.nx-t .nx-one { display: inline-block;'), '이름·숫자 한 덩이(195차부터 inline-block — 덩이째 다음 줄로)');
   assert.equal((f.overnightHtml(D, at('2026-12-04T07:30:00'), true).match(/<tr class="more">/g) || []).length, 3, '휴대폰 4줄');
   ctx.state.nxAll = true;
   assert.equal((f.overnightHtml(D, at('2026-12-04T07:30:00'), false).match(/<tr class="more">/g) || []).length, 0, '펼침');
@@ -10440,6 +10441,14 @@ await test("미국 장 마감 정리(194차, 봇): 마감 20분 뒤 그 장 기�
   assert.equal(ucCalls(), 1, '봇 기본 켜짐');
   const fetchSrc = fs.readFileSync(new URL('./fetch.mjs', import.meta.url), 'utf8');
   assert.ok(/ extWhy = false,[^}]* usClose = true \} = \{\}\) \{/.test(fetchSrc), '봇 기본 — 애프터마켓 이유 끔 · 장 마감 정리 켬');
+});
+await test('간밤 미국 표 휴대폰 폭(195차): 이름·오늘 등락 덩이는 덩이째 다음 줄로(inline-block) · 덩이가 칸보다 길 때만 그 안에서 줄바꿈(폭 100%·긴 이름 끊음 — 전엔 줄바꿈을 막아 360px 폭에서 표가 칸보다 38px 넓었다)', () => {
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8');
+  const rule = (css.match(/\.nx-t \.nx-one \{([^}]*)\}/) || [])[1] || '';
+  assert.ok(/display:\s*inline-block/.test(rule), '덩이째 다음 줄로');
+  assert.ok(/max-width:\s*100%/.test(rule), '칸보다 넓지 않게');
+  assert.ok(/overflow-wrap:\s*anywhere/.test(rule), '띄어 쓰지 않은 긴 이름도 끊음');
+  assert.ok(!/white-space:\s*nowrap/.test(rule), '줄바꿈을 막지 않음');
 });
 await test("미국 장 마감 정리(194차, 화면): 간밤 미국 칸 맨 위 'AI 핵심' · 기사 자리 '중요한 소식'(AI가 고른 기사와 왜) — 같은 장 정리만, 그 전엔 '간밤 기사' · 미국 종목 'AI는 장 마감 뒤'는 장중·마감 4시간 안·정리 전에만 · 카드 대기 안내", async () => {
   const vm = await import('node:vm');

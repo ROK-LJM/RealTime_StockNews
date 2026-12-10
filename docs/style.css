@@ -340,7 +340,7 @@ input::placeholder { color: var(--muted); }
 .nx-t td.pc { width: 76px; white-space: nowrap; }
 .nx-t td.pc b { font-weight: 800; }
 .nx-t td.my { color: var(--text-2); line-height: 1.5; }
-.nx-t .nx-one { white-space: nowrap; } /* 이름과 오늘 등락을 한 덩이로(179차) */
+.nx-t .nx-one { display: inline-block; max-width: 100%; overflow-wrap: anywhere; } /* 이름과 오늘 등락을 한 덩이로(179차 — 덩이째 다음 줄로) · 덩이가 칸보다 길 때만 그 안에서 줄바꿈(195차 — 전엔 줄바꿈을 막아 360px 휴대폰에서 'LIG디펜스앤에어로스페이스 +1.57%'가 칸 밖으로 넘치고 화면이 옆으로 밀렸다) */
 .nx-t .nx-td { margin-left: 4px; font-size: 12px; }
 .nx-t .nx-co { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.45; } /* 지난 연동 기록(189차) — 내 종목 아래 작은 글 */
 .nx-t tr.more { display: none; }
