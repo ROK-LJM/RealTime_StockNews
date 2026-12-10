@@ -1166,7 +1166,8 @@ await test('아침 집중 갱신 계획(burst.mjs, 121차): 평일 08:00~10:00 �
   const at = (hms, d = '2026-11-05') => T(`${d}T${hms}+09:00`);
   const q = (status = 'PREOPEN', extra = {}) => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: status }, { code: 'AAPL', market: 'US', ok: true, marketStatus: 'CLOSE' }], ...extra });
   const plan = burst.burstPlan;
-  assert.deepEqual(plan(at('07:59:59'), q()), { stop: '창 밖' }, '08:00 전');
+  assert.deepEqual(plan(at('07:59:59'), q()), { at: at('08:00:10') }, '08:00 전 5분 안이면 프리장 첫 눈금까지 기다림(193차 — 전엔 창 밖)');
+  assert.deepEqual(plan(at('07:54:59'), q()), { stop: '창 밖' }, '08:00 전 5분 넘게 남으면 창 밖');
   assert.deepEqual(plan(at('08:01:30'), q()), { at: at('08:02:10') }, '08:00 회차 — 본 작업 뒤 다음 눈금(넥스트레이드 프리마켓)');
   assert.deepEqual(plan(at('08:04:05'), q()), { at: at('08:04:10') }, '회차 끝 전 눈금');
   assert.deepEqual(plan(at('08:04:20'), q()), { stop: '다음 회차' }, '08:05:10은 다음 정규 회차와 겹침');
@@ -2864,7 +2865,8 @@ await test('늦게 여는 날(46차): 수능일 10:00~16:30·새해 첫 거래�
   assert.equal(src.calmExpected([pre], at('2026-11-18T09:50:00'))[0].changePct, -1.96, '평일은 08:55부터');
   // 집중 갱신 — 10시 개장이면 09:00~11:00(개장 첫 눈금 10:00:10 — 185차, 전엔 10:10:10까지 이어서)
   const q = (s) => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: s }] });
-  assert.deepEqual(burst.burstPlan(at('2026-11-19T08:55:30'), q('PREOPEN')), { stop: '창 밖' }, '수능일 08:55 회차는 끝');
+  assert.deepEqual(burst.burstPlan(at('2026-11-19T08:55:30'), q('PREOPEN')), { at: at('2026-11-19T09:00:10') }, '수능일 08:55 회차는 09:00:10 프리장 첫 눈금까지 기다림(193차 — 전엔 끝)');
+  assert.deepEqual(burst.burstPlan(at('2026-11-19T08:54:30'), q('PREOPEN')), { stop: '창 밖' }, '수능일 08:54:30은 5분 넘게 남음');
   assert.deepEqual(burst.burstPlan(at('2026-11-19T09:55:30'), q('PREOPEN')), { at: at('2026-11-19T09:56:10') }, '09:55 회차');
   assert.deepEqual(burst.burstPlan(at('2026-11-19T09:59:30'), q('PREOPEN')), { at: at('2026-11-19T10:00:10') }, '10:00:10 첫 눈금은 이어서');
   assert.deepEqual(burst.burstPlan(at('2026-11-19T10:10:05'), q('OPEN')), { stop: '다음 회차' }, '10:10:10도 다음 회차(185차)');
@@ -9286,6 +9288,106 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   // ⑥ 워크플로 — 되풀이 전에 이 단계를 시작한 시각을 BURST_T0로
   const yml = fs.readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8');
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
+});
+
+await test('프리장 첫 눈금(08:00:10)은 08:00 전 5분 안에 이 단계에 온 회차(07:55)가 기다렸다 받고 끝 — 바로 뒤 08:00 회차가 뉴스·공시·AI를 돈다 · 그 눈금엔 받은 국내 시세가 모두 개장 전일 때만 씀(193차, 12/10 사용자 \'매번 8시 프리장 시작할떄마다 화면이 바로 안 바뀌던데 그것도 좀 개선해줘\' — 전엔 07:55 회차가 창 밖으로 끝나 첫 프리장 값이 08:00 회차 본 작업 뒤 08:01:25~08:01:48에야 올라감)', async () => {
+  const at = (hms, d = '2026-12-10') => T(`${d}T${hms}+09:00`);
+  const q = (status = 'CLOSE', extra = {}) => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: status }], ...extra });
+  const plan = burst.burstPlan, s0755 = at('07:56:05');
+  // 프리장 첫 눈금 — 그날 08:00:10(늦게 여는 날은 그만큼 늦게 — 수능일 09:00:10)
+  assert.equal(burst.preTickOf(at('07:56:05')), at('08:00:10'));
+  assert.equal(burst.preTickOf(at('08:56:05', '2026-11-19')), at('09:00:10', '2026-11-19'));
+  // ① 07:55 회차 — 8시 전 국내 시세는 어제 장 '마감'(12/10 07:56 quotes.json 45종목 모두 CLOSE)이어도 08:00:10까지 기다려 받고, 다음 부름에서 끝
+  assert.deepEqual(plan(at('07:56:05'), q(), s0755), { at: at('08:00:10') }, '07:55 회차는 08:00:10까지 기다림');
+  assert.deepEqual(plan(at('07:55:10'), q(), at('07:55:10')), { at: at('08:00:10') }, '딱 5분 남음 — 기다림');
+  assert.deepEqual(plan(at('07:55:09'), q(), at('07:55:09')), { stop: '창 밖' }, '5분 넘게 남음 — 07:50 회차는 끝');
+  assert.deepEqual(plan(at('08:00:10'), q('PREOPEN'), s0755), { at: at('08:00:10') }, '눈금 그 시각이면 바로');
+  assert.deepEqual(plan(at('08:00:16'), q('PREOPEN'), s0755), { stop: '프리장 뒤 회차' }, '첫 눈금을 받았으면 끝 — 08:00 회차가 이어 받음');
+  assert.equal(burst.exitCodeOf('프리장 뒤 회차'), 3, '되풀이 멈춤');
+  // ② 8시 전에도 주말·오늘 휴장 기록·국내 시세 없음은 바로 끝(장 상태로는 휴장을 모르는 때 — 받은 값에 프리장 체결이 없으면 쓰지 않음)
+  assert.deepEqual(plan(at('07:56:05', '2026-12-12'), q(), at('07:56:05', '2026-12-12')), { stop: '주말' }, '토요일');
+  assert.deepEqual(plan(at('07:56:05'), q('CLOSE', { closed: { KR: '2026-12-10' } }), s0755), { stop: '휴장' }, '오늘 휴장 기록');
+  assert.deepEqual(plan(at('07:56:05'), q('CLOSE', { closed: { KR: '2026-12-09' } }), s0755), { at: at('08:00:10') }, '어제 휴장 기록은 무관');
+  assert.deepEqual(plan(at('07:56:05'), { quotes: [] }, s0755), { stop: '국내 시세 없음' });
+  assert.deepEqual(plan(at('08:00:16'), q('CLOSE')), { stop: '휴장' }, '8시 뒤엔 그대로 장 상태로(휴장일 — 국내 시세가 마감)');
+  // ③ 08:00 회차(8시 뒤에 시작)는 다음 5분 눈금 직전까지 그대로 · 8시 몇 초 뒤 첫 눈금 전에 시작한 것은 첫 눈금만 받고 끝 · 시작 시각을 모르면(직접 실행) 이어 받음
+  assert.deepEqual(plan(at('08:01:50'), q('PREOPEN'), at('08:01:50')), { at: at('08:02:10') });
+  assert.deepEqual(plan(at('08:04:20'), q('PREOPEN'), at('08:01:50')), { stop: '다음 회차' }, '08:05:10은 08:05 회차');
+  assert.deepEqual(plan(at('08:00:05'), q('PREOPEN'), at('08:00:05')), { at: at('08:00:10') }, '프리장 첫 눈금은 5분 눈금이어도 받음');
+  assert.deepEqual(plan(at('08:00:16'), q('PREOPEN'), at('08:00:05')), { stop: '프리장 뒤 회차' }, '첫 눈금 전에 시작했으면 끝');
+  assert.deepEqual(plan(at('08:00:16'), q('PREOPEN')), { at: at('08:01:10') }, '시작 시각 모름 — 이어 받음');
+  // 늦게 여는 날(수능일 — 10시 개장)은 프리장 첫 눈금도 한 시간 늦게(09:00:10)
+  assert.deepEqual(plan(at('08:56:05', '2026-11-19'), q(), at('08:56:05', '2026-11-19')), { at: at('09:00:10', '2026-11-19') });
+  assert.deepEqual(plan(at('09:00:16', '2026-11-19'), q('PREOPEN'), at('08:56:05', '2026-11-19')), { stop: '프리장 뒤 회차' });
+  // ④ burstOnce — 07:55 회차(BURST_T0): 08:00:10까지 기다려 받고, 받은 국내 시세가 모두 '개장 전'이고 프리장 값이 바뀌었으면 시세만 씀(지수는 정규 회차가) · 다음 부름에서 끝(더 받지 않음)
+  const root = workspace();
+  const pm = (price, ratio, tAt) => ({ overMarketPriceInfo: { tradingSessionType: 'PRE_MARKET', overMarketStatus: 'OPEN', overPrice: price, fluctuationsRatio: ratio, accumulatedTradingVolumeRaw: '1200', localTradedAt: tAt } });
+  // 07:56 시세 — 정규 회차가 고친 밤사이 값(12/10 실제: 45종목 모두 마감·정규장 종가 표시(closeFix)·어제 시간외 줄(ext))
+  const kq = (code, name, price, status = 'CLOSE') => ({ code, market: 'KR', name, currency: 'KRW', price, prevClose: price, change: 0, changePct: 0, marketStatus: status, asOf: '2026-12-09T15:30:00+09:00', ok: true,
+    ...(status === 'CLOSE' ? { closeFix: 1, ext: { session: 'post', price, change: 0, changePct: 0, at: at('18:00:00', '2026-12-09') } } : {}) });
+  const q0 = { quotes: [kq('005930', '삼성전자', 182400), kq('000660', 'SK하이닉스', 640000)] };
+  writeData(root, 'quotes.json', q0);
+  writeData(root, 'market.json', { indices: [{ name: '코스피', symbol: '^KS11', currency: 'KRW', price: 5300, change: 26, changePct: 0.5, marketStatus: 'CLOSE' }], briefs: [] });
+  const m0 = raw(root, 'market.json'), q0raw = raw(root, 'quotes.json');
+  const nxt = { '005930': pm('189,600', '3.95', '2026-12-10T08:00:05+09:00') }, zero = { '005930': 0, '000660': 0 };
+  NET.routes = routes({ krStatus: 'PREOPEN', krPct: zero, krExtra: nxt });
+  NET.calls = []; NET.bodies = []; NET.blocked = [];
+  let now = at('07:56:05');
+  const slept = [];
+  const sleep = async (ms) => { slept.push(ms); now += ms; };
+  const once = () => burst.burstOnce({ root, clock: () => now, sleep });
+  const prevT0 = process.env.BURST_T0;
+  try {
+    process.env.BURST_T0 = String(s0755 / 1000);
+    assert.equal(await once(), 'written', '프리장 첫 값');
+    assert.deepEqual(slept, [at('08:00:10') - at('07:56:05')], '08:00:10까지 기다림');
+    const s = read(root, 'quotes.json').quotes[0];
+    assert.equal(s.marketStatus, 'PREOPEN');
+    assert.equal(s.over.fluctuationsRatio, '3.95');
+    assert.equal(s.ext, undefined, '어제 시간외 줄은 안 남김(정규 회차의 개장 전 값과 같음)');
+    assert.equal(raw(root, 'market.json'), m0, '지수는 그대로');
+    const calls = NET.calls.length;
+    now = at('08:00:16');
+    assert.equal(await once(), '프리장 뒤 회차', '07:55 회차는 끝');
+    assert.equal(NET.calls.length, calls, '더 받지 않음');
+    // ⑤ 그 눈금에 네이버가 아직 밤사이 상태면 안 씀 — 장 끝난 뒤처럼 '장중'(가격에 시간외 체결이 섞임 — 34차)·'마감'·일부만 개장 전.
+    // 정규장 종가를 되살리는 처리(fetch.mjs)가 1분 갱신엔 없어 틀린 가격('장중'이면 아침 등락 알림까지)이 된다 — 08:00 회차가 받는다
+    const tick = (r) => { writeData(root, 'quotes.json', q0); NET.routes = r; now = at('07:57:00'); return once(); };
+    for (const [r, label] of [
+      [routes({ krStatus: 'OPEN', krPct: { '005930': 1.2, '000660': -0.4 }, krExtra: nxt }), '장중(밤사이)'],
+      [routes({ krStatus: 'CLOSE', krPct: zero, krExtra: nxt }), '마감'],
+      [routes({ krStatus: 'PREOPEN', krPct: zero, krExtra: { ...nxt, '000660': { marketStatus: 'CLOSE' } } }), '일부만 개장 전'],
+    ]) {
+      assert.equal(await tick(r), '밤사이 시세', label);
+      assert.equal(raw(root, 'quotes.json'), q0raw, `${label} — 시세 그대로`);
+      assert.equal(raw(root, 'market.json'), m0, `${label} — 지수 그대로`);
+    }
+    assert.equal(burst.exitCodeOf('밤사이 시세'), 3, '되풀이 멈춤 — 08:00 회차가 받음');
+    // 받기 실패한 종목은 빼고 센다 — SK하이닉스 실패·삼성전자 개장 전이면 씀(실패한 종목은 직전 값)
+    assert.equal(await tick([{ re: /domestic\/stock\/000660/, fn: () => text('upstream error', 500) }, ...routes({ krStatus: 'PREOPEN', krPct: zero, krExtra: nxt })]), 'written', '실패한 종목은 빼고 셈');
+    const qf = read(root, 'quotes.json').quotes;
+    assert.equal(qf[0].marketStatus, 'PREOPEN');
+    assert.deepEqual(qf[1], q0.quotes[1], '실패한 종목은 직전 값');
+    // ⑥ 프리장 첫 눈금이 아닌 때(08:00 회차 뒤 · 시작 시각 모름)엔 국내 시세가 하나도 '장중'이 아니면 프리장 값이 바뀐 때만 시세만 씀(장중처럼 지수까지 쓰지 않음)
+    delete process.env.BURST_T0;
+    const qp = { quotes: [kq('005930', '삼성전자', 182400, 'PREOPEN'), kq('000660', 'SK하이닉스', 640000, 'PREOPEN')] };
+    writeData(root, 'quotes.json', qp);
+    NET.routes = routes({ krStatus: 'CLOSE', krPct: zero, krExtra: nxt });
+    now = at('08:20:30');
+    assert.equal(await once(), 'written', '마감으로 와도 프리장 값이 바뀌었으면 씀');
+    assert.equal(read(root, 'quotes.json').quotes[0].over.fluctuationsRatio, '3.95');
+    assert.equal(raw(root, 'market.json'), m0, '지수는 그대로(장중이 아님)');
+    writeData(root, 'quotes.json', qp);
+    const qpraw = raw(root, 'quotes.json');
+    NET.routes = routes({ krStatus: 'CLOSE', krPct: zero });
+    now = at('08:20:30');
+    assert.equal(await once(), '개장 전', '프리장 체결이 없으면 안 씀');
+    assert.equal(raw(root, 'quotes.json'), qpraw, '시세 그대로');
+    assert.equal(raw(root, 'market.json'), m0, '지수 그대로');
+  } finally { if (prevT0 === undefined) delete process.env.BURST_T0; else process.env.BURST_T0 = prevT0; }
+  // ⑦ 도움말 — 8시 프리장 첫 값 시각(늦어지는 때도)
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('8시 프리장 첫 값은 봇이 8시 0분 10초에 받아 올려 8시 1분 안팎에 보여요. 그때 네이버 시세가 아직 바뀌기 전이면 8시 2분쯤이에요.'), '도움말');
 });
 
 // ---------- 186차 — 네이버 목록의 줄인 제목 ----------
