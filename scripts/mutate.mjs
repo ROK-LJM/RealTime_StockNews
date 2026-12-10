@@ -238,7 +238,7 @@ const MUTANTS = [
   ["[체결 전] 정지 종목도", A, "&& !(q.volume > 0) && !q.halt); }", "&& !(q.volume > 0)); }"],
   ["[체결 전] 평균에 넣음", A, "Number.isFinite(q.changePct) && !pendingOf(q) && !preOf(q)).map", "Number.isFinite(q.changePct) && !preOf(q)).map"],
   ["[체결 전] 칸 순서 그대로", A, "(pendingOf(q) ? -1e9 : q.changePct ?? 0)", "(q.changePct ?? 0)"],
-  ["[체결 전] 시장 대비 함", A, "Number.isFinite(q.changePct) && !pendingOf(q) ? benchFor", "Number.isFinite(q.changePct) ? benchFor"],
+  ["[체결 전] 시장 대비 함", A, "Number.isFinite(q.changePct) && !pendingOf(q) && !preOf(q) ? benchFor", "Number.isFinite(q.changePct) && !preOf(q) ? benchFor"],
   ["[체결 전] 안내 30분 넘어도", A, "c.min < open + 30", "c.min < 24 * 60"],
   ["[체결 전] 안내 주말에도", A, "return n && !c.weekend && c.min >= open", "return n && c.min >= open"],
   ["[정지] 장 끝나도 정지", A, "q.halt && q.marketStatus === 'OPEN' ? q.halt", "q.halt ? q.halt"],
@@ -2642,7 +2642,7 @@ const MUTANTS = [
   ["[한눈에] 개장 전도 0%로", A, "pend ? '체결 전' : pre ? '개장 전' :", "pend ? '체결 전' :"],
   ["[한눈에] 정규장 표시 없음", A, "${x && !halt ? '<span class=\"t-lab\">정규장</span>' : ''}", ""],
   ["[한눈에] 애프터 방향 색 없음", A, "<span class=\"t-ext ${dirClass(x.changePct)}\">", "<span class=\"t-ext\">"],
-  ["[한눈에] 개장 전도 평균에", A, " && !pendingOf(q) && !preOf(q)", " && !pendingOf(q)"],
+  ["[한눈에] 개장 전도 평균에", A, " && !pendingOf(q) && !preOf(q)).map((q) => q.changePct);", " && !pendingOf(q)).map((q) => q.changePct);"],
   ["[한눈에] 개장 전 판단 틀림", A, "q.marketStatus === 'PREOPEN'); }", "q.marketStatus === 'CLOSE'); }"],
   ["[한눈에] 개장 전 오른/내린 수 보임", A, "        ${valid.length && !valid.every(preOf) ?", "        ${valid.length ?"],
   // ---------- 80차 — 시간외 시장 칸 남기기 ----------
@@ -3225,6 +3225,13 @@ const MUTANTS = [
   ["[195 간밤 미국 휴대폰] 마지막 덩이에도 가운뎃점", A, "i < sh.length - 1 ? '<span class=\"dim\">&nbsp;·</span>'", "i < sh.length ? '<span class=\"dim\">&nbsp;·</span>'"],
   ["[195 간밤 미국 휴대폰] 덩이 사이 띄움 없음", A, "''}</span>`; }).join(' ')", "''}</span>`; }).join('')"],
   ["[195 간밤 미국 휴대폰] 긴 이름 안 끊음", CS, "max-width: 100%; overflow-wrap: anywhere; } /* 이름과", "max-width: 100%; } /* 이름과"],
+  // 196차 — 개장 전(국내 종목이 어제 종가 0%)엔 카드 시장 대비 줄 없음 · 시장 머리 지수는 예상 지수만(8시 직후 어제 마감 지수·8시 55분 전 0%)
+  ["[196 개장 전 대비] 개장 전도 비교", A, "!pendingOf(q) && !preOf(q) ? benchFor(q, indices) : null;", "!pendingOf(q) ? benchFor(q, indices) : null;"],
+  ["[196 개장 전 지수] 어제·0% 지수도", A, "Number.isFinite(i.changePct) && (!pre || expIdx(i))))", "Number.isFinite(i.changePct)))"],
+  ["[196 개장 전 지수] 예상도 숨김", A, "(!pre || expIdx(i))))", "!pre))"],
+  ["[196 개장 전 지수] 장중 섞여도 개장 전", A, "(list || []).some(preOf) && !(list || []).some((q) => q && q.ok && q.marketStatus === 'OPEN');", "(list || []).some(preOf);"],
+  ["[196 개장 전 지수] 국내 아니어도", A, "(list || []).some(preOf) && ", "(list || []).some((q) => q && q.ok && q.marketStatus === 'PREOPEN') && "],
+  ["[196 개장 전 지수] 묶음 안 넘김", A, "bench = benchOf(g.key, state.market?.indices, valid)", "bench = benchOf(g.key, state.market?.indices)"],
 ];
 
 const args = process.argv.slice(2);

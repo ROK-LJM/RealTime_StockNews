@@ -641,9 +641,13 @@ function briefLook(pct, idx, aiAt = null, now = Date.now()) {
     label: pre || old ? '지난 장 핵심' : pct <= -2 ? '급락 핵심 이유' : pct <= -1 ? '하락 핵심 이유' : pct >= 2 ? '급등 핵심 이유' : pct >= 1 ? '상승 핵심 이유' : '오늘의 핵심' }; // ±2% 넘어야 급락·급등(106차 — 98차 분위기 문구와 같은 기준)
 }
 // 같은 시장 지수(market.json의 기호) — '한눈에' 시장 머리에 내 종목 평균과 나란히(예상 지수면 exp)
+// list(그 시장 종목 시세)가 개장 전(국내 종목이 어제 종가 0% · 장중 종목 없음)이면 예상 지수만(196차) — 8시 프리장이 열린 뒤 몇 분은 네이버 지수가 아직
+// 어제 마감이라 '개장 전 · 08:02' 옆에 어제 등락(코스피 -1.27%)이, 그 뒤 8시 55분 예상 지수 전까지는 '+0.00%'가 보였다(12/10 — 옆 설명은 '모두 어제 종가(0%)')
 const BENCH = { KR: [['^KS11', '코스피'], ['^KQ11', '코스닥']], US: [['^GSPC', 'S&P 500'], ['^IXIC', '나스닥']] };
-function benchOf(key, indices) {
-  return (BENCH[key] || []).map(([sym, name]) => (indices || []).find((i) => i && i.symbol === sym && Number.isFinite(i.changePct)))
+const preGroupOf = (list) => (list || []).some(preOf) && !(list || []).some((q) => q && q.ok && q.marketStatus === 'OPEN');
+function benchOf(key, indices, list) {
+  const pre = preGroupOf(list);
+  return (BENCH[key] || []).map(([sym, name]) => (indices || []).find((i) => i && i.symbol === sym && Number.isFinite(i.changePct) && (!pre || expIdx(i))))
     .filter(Boolean).map((i) => ({ name: BENCH[key].find(([sym]) => sym === i.symbol)[1], pct: i.changePct, ...(expIdx(i) ? { exp: true } : {}) }));
 }
 // 오늘 가격이 최근 6개월 종가(오늘 봉은 빼고) 중 가장 높으면 'high', 가장 낮으면 'low' — 차트와 같은 과거 시세 기준
@@ -934,7 +938,8 @@ function benchFor(q, indices) {
   return i && !expIdx(i) ? { sym, name: BENCH_NAME[sym], pct: i.changePct } : null; // 예상 지수와는 비교하지 않는다
 }
 function vsMarket(q, indices) {
-  const b = q && q.ok && Number.isFinite(q.changePct) && !pendingOf(q) ? benchFor(q, indices) : null; // 첫 체결 전(0%)은 비교하지 않는다
+  // 첫 체결 전(0%)·개장 전(어제 종가 0% — 196차: 8시~9시 카드마다 '코스피 -1.27% 대비 +1.27%p'(8시 직후 몇 분 — 지수가 아직 어제 마감)·'코스피 +0.00% 대비 +0.00%p')은 비교하지 않는다
+  const b = q && q.ok && Number.isFinite(q.changePct) && !pendingOf(q) && !preOf(q) ? benchFor(q, indices) : null;
   if (!b) return null;
   const diff = Math.round((q.changePct - b.pct) * 100) / 100;
   const same = Math.abs(b.pct) >= 1 && Math.sign(q.changePct) === Math.sign(b.pct);
@@ -1610,7 +1615,7 @@ function renderBoard(groups, closed, measures) {
   const byPct = (a, b) => tileRank(b) - tileRank(a) || 0;
   const mkts = groups.map(({ g, list }) => {
     const { valid, up, down, t, stale, status, et } = groupInfo(g, list, closed);
-    const avg = avgPct(valid), bench = benchOf(g.key, state.market?.indices), note = boardNote(g.key, valid);
+    const avg = avgPct(valid), bench = benchOf(g.key, state.market?.indices, valid), note = boardNote(g.key, valid);
     const meas = g.key === 'KR' ? measuresOf(measures, valid) : [];
     const sched = mktSched(state.cal && state.cal.events, g.key); // 오늘·내일 시장 일정(84차)
     // 개장 전엔 평균이 없어도(모두 개장 전) 예상 지수는 보인다(79차)

@@ -2119,6 +2119,32 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   const feat = it("[특징주] 삼성전기, 엔비디아와 파트너십 구축 소식에도 '하락'", 11, 'pos');
   assert.equal(pick([plain, feat], -2.83, ['삼성전기']), feat.title);
 });
+await test('개장 전 시장 대비·지수(196차, app.js): 국내 종목이 개장 전(어제 종가 0%)이면 카드 시장 대비 줄 없음 · 그 시장 머리 지수는 예상 지수만(8시 직후 몇 분의 어제 마감 지수 -1.27%·8시 55분 전 0%는 안 보임) · 장중 종목이 섞이면·종목도 마감이면·미국 종목은 그대로', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ benchOf, vsMarket })`, {});
+  const J = (x) => JSON.parse(JSON.stringify(x));
+  const pre = { ok: true, market: 'KR', exch: 'KOSPI', marketStatus: 'PREOPEN', volume: null, changePct: 0, price: 100000 };
+  const open = { ...pre, marketStatus: 'OPEN', volume: 1200, changePct: 3.2 };
+  const ksClose = { symbol: '^KS11', name: '코스피', changePct: -1.27, marketStatus: 'CLOSE' }, kqClose = { symbol: '^KQ11', name: '코스닥', changePct: -0.67, marketStatus: 'CLOSE' };
+  const ksZero = { ...ksClose, changePct: 0, marketStatus: 'PREOPEN' }, ksExp = { ...ksClose, changePct: 2.76, marketStatus: 'PREOPEN' }, ksOpen = { ...ksClose, changePct: 1.2, marketStatus: 'OPEN' };
+  // 12/10 08:02 — 종목은 개장 전(넥스트레이드 프리마켓), 네이버 지수는 아직 어제 마감
+  assert.equal(f.vsMarket(pre, [ksClose, kqClose]), null, '카드 시장 대비 없음(코스피 -1.27% 대비 +1.27%p였다)');
+  assert.equal(f.vsMarket(pre, [ksZero]), null, '08:05 뒤 0% 지수와도 비교 안 함(+0.00% 대비 +0.00%p였다)');
+  assert.deepEqual(J(f.benchOf('KR', [ksClose, kqClose], [pre, pre])), [], '머리 지수 없음 — 어제 마감 등락이 개장 전 옆에 안 보임');
+  assert.deepEqual(J(f.benchOf('KR', [ksZero], [pre])), [], '8시 55분 전 0%도 안 보임');
+  assert.deepEqual(J(f.benchOf('KR', [ksExp, kqClose], [pre])), [{ name: '코스피', pct: 2.76, exp: true }], '예상 지수는 보임');
+  // 장중 종목이 섞이면(9시 첫 체결 무렵) 개장 전으로 보지 않음 · 종목도 마감인 어제 마감 화면(07:58 — 정규장 마감 · 12/9 15:30)·묶음을 안 넘긴 부름은 그대로
+  assert.deepEqual(J(f.benchOf('KR', [ksOpen], [open, pre])), [{ name: '코스피', pct: 1.2 }], '장중 종목 있음');
+  assert.deepEqual(J(f.benchOf('KR', [ksClose], [{ ...pre, marketStatus: 'CLOSE' }])), [{ name: '코스피', pct: -1.27 }], '종목도 마감');
+  assert.deepEqual(J(f.benchOf('KR', [ksClose])), [{ name: '코스피', pct: -1.27 }], '묶음 없음');
+  assert.equal(f.vsMarket(open, [ksOpen]).diff, 2, '장중 종목은 비교');
+  assert.deepEqual(J(f.benchOf('US', [{ symbol: '^GSPC', changePct: 0.01, marketStatus: 'CLOSE' }], [{ ok: true, market: 'US', exch: 'NYSE', marketStatus: 'PREOPEN', changePct: 0 }])), [{ name: 'S&P 500', pct: 0.01 }], '미국 종목은 개장 전 판단 안 함(국내만)');
+  assert.ok(appJs.includes('bench = benchOf(g.key, state.market?.indices, valid)'), '한눈에 시장 머리에 그 시장 종목을 넘김');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('9시 개장 전이거나 아직 첫 체결 전이면(값이 어제 종가 그대로) 이 줄이 없어요') && help.includes('8시 55분부터 ‘예상’이 붙은 예상 지수만'), '설명서');
+});
 await test('시장 대비(app.js): 국내 코스피·코스닥 · 미국 나스닥 상장은 나스닥 · 그 밖은 S&P 500 · 시장 따라(같은 방향·1%p 안쪽·지수 1% 이상) · 모르면 비교 안 함', async () => {
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
