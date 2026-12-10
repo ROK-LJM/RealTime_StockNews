@@ -442,6 +442,10 @@ const flipWord = (m) => { const w = m.replace(/['‘’"“”]/g, '').trim().sp
 // (177차 — '[특징주] 55조 자사주 매수 끝났다…삼성전자·SK하이닉스 약세'가 '자사주·매수' 둘로 호재였다 · 같은 기간 11건 중 태그 바뀜 10건) · 사이엔 짧은 말 하나까지('매입 작업 마무리' —
 // '자사주 소각 결정에 하락세 멈춰'의 '멈춰'는 뒤집는 말 몫) · '마감'은 장 마감 말이라 넣지 않음
 const BUYBACK_END_RE = /자사주\s?(?:매입|매수|소각)?(?:\s?[가-힣]{1,4})?\s?(?:종료|끝났|끝난|끝나|마무리|중단|멈춘|멈춰|멈췄)/g;
+// '성장'이 그 회사의 사업 성장이 아닌 꼴(200차 — 12/10 '새로 들어온 소식' 호재 칸에 '국민성장펀드 “삼성전자 쏠림은 과제”…'가 '성장' 하나로 올라왔다):
+// 농성장(농성하는 곳 — '…하청노동자 농성장 방문')·붙여 쓴 동반성장(상생 — 지수 평가·주간 행사·펀드 · 띄어 쓴 '매출·영업이익 동반 성장'은 실적이라 그대로)·
+// 성장펀드(펀드 이름)·저성장(경기)·성장률(값 — 방향은 상향·둔화 같은 말로)은 지우고, 역성장·마이너스 성장은 악재 말로 센다. '성장주'('AI 성장주 교과서')는 그대로
+const GROWTH_OFF_RE = /농성장|동반성장|성장\s?펀드|저성장|성장률/g;
 export function tagSentiment(text) {
   // 환율 강세·약세는 종목 호재·악재가 아니다('현대차, 원화 강세·원자재 부담…목표가 하향')
   // 규제·제재 완화·해제·유예는 호재(62차 — '…해상풍력 규제 완화 논의에 기대감'·'제재 유예 2개월 연장'을 '규제'·'제재'로 악재로 보던 것)
@@ -454,13 +458,14 @@ export function tagSentiment(text) {
   // 악재였다 · 아래 MKT_PHASE_RE, 방향과 같음)
   // '무배당'은 배당이 아니라 악재 말로 센다(176차 — '1.4조 자사주 소각에도 주주들 손에는 "한푼도 없다"…삼성SDI, 2027년까지 "무배당"'이 '배당'으로 호재였다)
   const offs = [], flips = { pos: [], neg: [] };
-  let noDiv = false;
+  let noDiv = false, revGrowth = false;
   const raw = String(text || '').replace(CONCEDE_RE, concedeOff).replace(CONCEDE_EN_RE, ' ').replace(/(?:원화|달러|엔화|유로)\s?(?:강세|약세)|무인\s?수상|신주\s?인수권|급등락|성장통/g, '').replace(MKT_PHASE_RE, ' ').replace(/(?:규제|제재)\s?(?:완화|해제|철폐|폐지|정지|유예)/g, '호재').replace(WORRY_OFF_RE, '호재').replace(NEG_GROW_RE, '$1')
     .replace(/흔들(?:리지\s?않|림\s?없|릴\s?때가\s?아니|려도)|경쟁\s?입찰[^…,·]{0,6}무산/g, '')
     .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w))
     .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; }).replace(EN_DEAL_WEAK_RE, (m) => m.replace(/deal/gi, ' '))
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
     .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ')
+    .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ')
     .replace(FLIP_DOWN_RE, (m) => { flips.neg.push(flipWord(m)); return ' '; }).replace(FLIP_UP_RE, (m) => { flips.pos.push(flipWord(m)); return ' '; });
   const low = raw.toLowerCase();
   const hits = { pos: [], neg: [] };
@@ -468,6 +473,7 @@ export function tagSentiment(text) {
   for (const w of NEG) if (kwHit(raw, low, w)) hits.neg.push(w);
   if (offs.length) hits.neg.push(offs[0]);
   if (noDiv) hits.neg.push('무배당');
+  if (revGrowth) hits.neg.push('역성장');
   hits.pos.push(...flips.pos); hits.neg.push(...flips.neg);
   if (/뚝(?![심섬딱배])/.test(raw) && !COST_DOWN_RE.test(raw)) hits.neg.push('뚝');
   if (EN_CRASHES_RE.test(raw) && !hits.neg.includes('crashed')) hits.neg.push('crashes');
@@ -986,7 +992,9 @@ export const PROMO_RE = /경품|사은(?:품|\s?행사)|프로모션(?!\s?비용
 // '수상'은 시상만 — '무인수상함·무인수상정'(배)·'수상태양광'은 빼지 않는다(159차 — 11/15 HD현대중공업 '…600t급 무인수상함 진수…'·11/25 LIG D&A '무인수상정에 유도로켓 탑재… 명중'이 빠졌다)
 // 표창·훈장·'수출의 탑'·상생경영(상생기업) 홍보도 시상·사회공헌과 같다(167차 — 12/4 효성중공업 -9.86%의 급등락 기록 이유가 '효성티앤씨, 10억달러 수출의 탑…효성중공업 김정현 전무
 // 석탑산업훈장'이었다 · 같은 기간 이유 후보였던 22건이 빠짐 · '상생 모범 … 원청교섭 난항'·'상생형 로봇 데이터팩토리'·'지역상생 간담회'는 그대로)
-const CSR_RE = new RegExp(/인버스|관람|수상(?![한함정]|\s?태양광)|김장|동반성장|추모|우수상|프로젝트상|경진|표창|훈장|수출의\s?탑|상생\s?(?:경영|기업)|기부|후원|봉사|성금|장학금|헌혈|연탄|사회공헌|이웃\s*사랑|나눔\s*(?:행사|활동|캠페인)|공채|(?:신입|경력|하반기|상반기)\s?(?:사원\s?)?채용|채용\s?(?:공고|설명회|박람회)|인턴\s?(?:모집|채용)|화합\s?(?:행사|목적)|축구\s?교실|공연\s?관람|직업\s?훈련|산학\s?협력|인재\s?양성|브랜드\s?평판|^(?=.*\$[A-Z]{1,5}\b).*\b(?:Stock|Shares?|Stake|Position|Holdings?)\b/.source + String.raw`|우승|\[(?:사진|포토)\]|` + SPORTS_RE.source + '|' + PROMO_RE.source);
+// '기부'는 기부만 — '삼성전기부터'·'4분기부터'(…기 + 부터)·'경기부양'·'경기부진'·'전기부품'·'기부채납'은 아니다(200차 — '“어닝쇼크 한화에어로, 실적 바닥 지나 4분기부터 반등할 것”'·
+// '삼성전기부터 소재·장비주까지…MLCC 테마 매수세 확산'이 원인 아닌 기사로 '왜 움직였나'·AI 입력에서 빠졌다 · 10/20~12/10 제목 18,650건 중 '기부' 든 7건의 3건 · docs/app.js와 같음)
+const CSR_RE = new RegExp(/인버스|관람|수상(?![한함정]|\s?태양광)|김장|동반성장|추모|우수상|프로젝트상|경진|표창|훈장|수출의\s?탑|상생\s?(?:경영|기업)|기부(?![터양진품]|채납)|후원|봉사|성금|장학금|헌혈|연탄|사회공헌|이웃\s*사랑|나눔\s*(?:행사|활동|캠페인)|공채|(?:신입|경력|하반기|상반기)\s?(?:사원\s?)?채용|채용\s?(?:공고|설명회|박람회)|인턴\s?(?:모집|채용)|화합\s?(?:행사|목적)|축구\s?교실|공연\s?관람|직업\s?훈련|산학\s?협력|인재\s?양성|브랜드\s?평판|^(?=.*\$[A-Z]{1,5}\b).*\b(?:Stock|Shares?|Stake|Position|Holdings?)\b/.source + String.raw`|우승|\[(?:사진|포토)\]|` + SPORTS_RE.source + '|' + PROMO_RE.source);
 // 홍보성 소식 — 출시·공동 개발·업무협약·MOU·맞손·제휴·개발 착수·인증 획득·특허·론칭·기술 이전(145차). 방향 말이 없는 이런 소식은 내린 날의 이유가 아니다
 // (11/30 LG생활건강 -5.94%의 이유가 '…‘플라셀 나이트 콜라겐’ 출시…', 12/4 로보티즈 -4.64%가 '무빈·로보티즈, 휴머노이드 학습 데이터 공동 구축'이었다 —
 // 10/20~12/4 제목 15,686건 중 방향 말 없는 홍보성 132건, 모두 출시·협약·인증 소식). '…출시 중단·공동 개발 무산'처럼 무산·지연·논란 말이 붙으면 그대로 · 오른 날은 그대로
@@ -1254,7 +1262,7 @@ const FEED_PRICE = new Set(('급등|폭등|상승|강세|신고가|상한가|껑
   + 'plunges|plunged|drops|dropped|sinks|sank|tumbles|tumbled|declines|declined|slide|slides|slid|sliding|slip|slips|slipped|fell|falling|slumps|slumped|'
   + 'tanks|tanked|sell-off|rout|retreat|retreats|retreated|dips|dipped|plummet|plummets|plummeted|loses|sheds|move lower|moves lower|trading lower|'
   + 'edges lower|close lower|closes lower').split('|'));
-const FEED_POS = new Set(POS.map((w) => w.toLowerCase())), FEED_NEG = new Set([...NEG.map((w) => w.toLowerCase()), '무배당']);
+const FEED_POS = new Set(POS.map((w) => w.toLowerCase())), FEED_NEG = new Set([...NEG.map((w) => w.toLowerCase()), '무배당', '역성장']);
 // 호재(pos)·악재(neg)는 카드와 같은 태그(label)에 시세 말이 아닌 그쪽 낱말이 걸린 것만 — kw는 보일 낱말 하나 · 시세 말뿐이거나 시세 안내면 px · 그 밖은 neu.
 // 거래 무산 꼴('merger talks collapse' — tagSentiment offs)은 악재 낱말로 센다
 export function feedTone(s) {
@@ -1286,7 +1294,9 @@ export function newsFeed(news, prev, now = Date.now(), codes = null) {
     const cut = cutTitle(n.title);
     return list.find((x) => (cut ? fullerTitle(cut, x.title) || cutTitle(x.title) === cut : !!cutTitle(x.title) && fullerTitle(cutTitle(x.title), n.title))) || null;
   };
-  const fields = (n) => ({ title: n.title.trim(), source: String(n.source || ''), link: String(n.link || ''), pubMs: n.pubMs, ...feedTone(n.sentiment) });
+  // 원인이 아닌 기사(사회공헌·시상·채용·행사·경품·스포츠·13F 보유 변동 — '왜 움직였나'와 같은 CSR_RE)는 호재·악재 칸에 넣지 않는다(200차 — 'LG생활건강, 2026 동반성장 주간 기념식 … 표창 수상')
+  const toneOf = (n) => (CSR_RE.test(n.title) ? { tone: 'neu', kw: '' } : feedTone(n.sentiment));
+  const fields = (n) => ({ title: n.title.trim(), source: String(n.source || ''), link: String(n.link || ''), pubMs: n.pubMs, ...toneOf(n) });
   for (const [code, v] of Object.entries(news && typeof news === 'object' ? news : {})) {
     if (allow && !allow.has(code)) continue;
     for (const n of Array.isArray(v?.items) ? v.items : []) {
@@ -1296,6 +1306,7 @@ export function newsFeed(news, prev, now = Date.now(), codes = null) {
         if (!had.codes.includes(code)) had.codes.push(code);
         const c = cutTitle(had.title);
         if (c && !cutTitle(n.title) && fullerTitle(c, n.title)) { Object.assign(had, fields(n)); index(had); } // 줄인 제목 → 전체 제목(들어온 시각은 그대로)
+        else if (feedNorm(n.title) === feedNorm(had.title)) Object.assign(had, toneOf(n)); // 같은 제목이면 표시는 이번 회차 태그로(200차 — 태그 규칙이 바뀐 배포 뒤 3시간 동안 카드와 달랐다)
         continue;
       }
       if (n.pubMs < now - FEED_MS || n.pubMs > now + 3600e3) continue; // 옛 기사(목록에 다시 들어옴)·시각이 한 시간 넘게 앞선 것

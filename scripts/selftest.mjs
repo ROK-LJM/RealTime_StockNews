@@ -2119,6 +2119,82 @@ await test('이유 고르기(18차): 방향 말이 없으면 호재·악재 태�
   const feat = it("[특징주] 삼성전기, 엔비디아와 파트너십 구축 소식에도 '하락'", 11, 'pos');
   assert.equal(pick([plain, feat], -2.83, ['삼성전기']), feat.title);
 });
+await test("'성장'이 사업 성장이 아닌 꼴(200차 — 12/10 '새로 들어온 소식' 호재 칸에 '국민성장펀드 “삼성전자 쏠림은 과제”…'가 '성장' 하나로 올라왔다): 농성장·붙여 쓴 동반성장·성장펀드·저성장·성장률은 호재 낱말 아님 · 역성장·마이너스 성장은 악재 낱말 · 띄어 쓴 '동반 성장'(실적)·성장세·고성장·성장동력·성장주는 그대로", async () => {
+  const tag = (t) => src.tagSentiment(t);
+  for (const t of ['국민성장펀드 “삼성전자 쏠림은 과제”…내년엔 AI보안·핵심광물 지원', '김영훈 노동부 장관, 한화오션 하청노동자 농성장 방문', "두산에너빌리티, 동반성장지수 3년 연속 '최우수'",
+    "한화오션, 협력사들과 '2026 동반성장 파트너스 데이' 개최", '890억 동반성장펀드 운영하는 두산에너빌리티', '가나, 성장 펀드 출자 소식', '저성장 시대의 가나', '“성장률은 돋보였지만 ‘상고하저’는 뼈아팠다”']) {
+    const s = tag(t);
+    assert.equal(s.label, '중립', t);
+    assert.ok(!s.keywords.includes('성장'), '성장 안 셈: ' + t);
+  }
+  for (const t of ['현대차, 2027년 실적 역성장 전망', '가나, 3분기 매출 마이너스 성장', '가나 3분기 매출 역성장률 5%']) {
+    const s = tag(t);
+    assert.equal(s.label, '악재', t);
+    assert.deepEqual(Array.from(s.keywords), ['역성장'], t);
+  }
+  assert.deepEqual(src.feedTone(tag('현대차, 2027년 실적 역성장 전망')), { tone: 'neg', kw: '역성장' }, '새로 들어온 소식에서도 악재 낱말(시세 말 아님)');
+  for (const t of ['LG에너지솔루션, ESS·EV 동반 성장…3분기 영업익 7560억원', '[종목뷰]에이피알, 美·유럽 판매 호조···성장세 지속 전망', 'IBK證 “에이피알, 북미·유럽 고성장',
+    '현대건설, K-건설 새 성장동력 찾는다', '"SK하이닉스, AI 성장주 교과서…거품론 잠재워" 외신 호평']) {
+    const s = tag(t);
+    assert.equal(s.label, '호재', t);
+    assert.ok(s.keywords.includes('성장'), '그대로 성장: ' + t);
+  }
+});
+await test("새로 들어온 소식 표시(200차 — 사회공헌·시상 기사가 호재 칸에 · 태그 규칙이 바뀐 배포 뒤 3시간 동안 카드와 다른 표시): 원인 아닌 기사(CSR_RE)는 호재·악재 칸에 안 넣음 · 같은 제목이 다시 오면 표시는 이번 회차 태그로(들어온 시각은 그대로) · 주소만 같고 제목이 다르거나 줄인 제목으로 오면 그대로", async () => {
+  const now = T('2026-12-10T16:00:00+09:00');
+  const N = (title, o = {}) => ({ title, source: 'S', link: o.link ?? 'https://n/' + encodeURIComponent(title), pubMs: o.pubMs ?? now - 600e3, sentiment: src.tagSentiment(title) });
+  const feed = (items, prev) => src.newsFeed({ A: { ok: true, items } }, prev, now, ['A']);
+  for (const t of ['LS일렉트릭, 제63회 무역의 날 ‘10억불 수출탑’ 수상...해외 매출 비중 절반 돌파', '안랩, 하반기 공채 규모 확대…AI·보안 인재 확보 By EBN',
+    'OCI홀딩스, ESG 평가 등급 상향으로 지배구조 개선 성과 부각', 'Apple Inc. $AAPL Stock: Revisor Wealth Management LLC Cuts Stake']) {
+    assert.notEqual(src.tagSentiment(t).label, '중립', '카드 태그는 호재·악재: ' + t);
+    const x = feed([N(t)], null).items[0];
+    assert.equal(x.tone, 'neu', t);
+    assert.equal(x.kw, '', t);
+  }
+  assert.equal(feed([N('한화오션, 4724억 LNG-FSRU 수주…이틀 새 3.7조 일감')], null).items[0].tone, 'pos', '사업 기사는 그대로');
+  const t1 = 'Deutsche Bank sees a SpaceX stock win in the dead Tesla deal';
+  const prev = { items: [{ codes: ['A'], title: t1, source: 'S', link: 'https://n/1', pubMs: now - 3600e3, seen: now - 3000e3, tone: 'pos', kw: 'deal' }] };
+  const r1 = feed([N(t1, { link: 'https://n/1', pubMs: now - 3600e3 })], prev).items;
+  assert.equal(r1.length, 1);
+  assert.equal(r1[0].tone, 'neu', '옛 규칙 표시(pos:deal) → 이번 태그');
+  assert.equal(r1[0].kw, '');
+  assert.equal(r1[0].seen, now - 3000e3, '들어온 시각 그대로');
+  const r2 = feed([N(t1 + '!', { link: 'https://other/2', pubMs: now - 3600e3 })], prev).items;
+  assert.equal(r2.length, 1);
+  assert.equal(r2[0].tone, 'neu', '부호만 다른 같은 제목도 이번 태그로');
+  const r3 = feed([N('Tesla deal: SpaceX stock wins big, says Deutsche Bank', { link: 'https://n/1', pubMs: now - 3600e3 })], prev).items;
+  assert.equal(r3.length, 1);
+  assert.deepEqual([r3[0].title, r3[0].tone, r3[0].kw], [t1, 'pos', 'deal'], '주소만 같고 제목이 바뀐 기사는 제목·표시 그대로');
+  const full = '한화오션, 4724억 LNG-FSRU 수주…이틀 새 3.7조 일감';
+  const prev2 = { items: [{ codes: ['A'], title: full, source: 'S', link: 'https://n/f', pubMs: now - 1200e3, seen: now - 1200e3, tone: 'pos', kw: '수주' }] };
+  const r4 = feed([N('한화오션, 4724억 LNG-FSRU…', { link: 'https://n/c', pubMs: now - 1200e3 })], prev2).items;
+  assert.equal(r4.length, 1);
+  assert.deepEqual([r4[0].title, r4[0].tone, r4[0].kw], [full, 'pos', '수주'], '줄인 제목으로 다시 와도 전체 제목의 표시 그대로');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('사회공헌·시상·채용 소식(‘동반성장 행사’·‘수출의 탑 수상’ 같은)도 호재·악재 칸엔 넣지 않아요(전체엔 보여요)'), '설명서');
+});
+await test("원인 아닌 기사의 '기부'(200차 — '“어닝쇼크 한화에어로, 실적 바닥 지나 4분기부터 반등할 것”'·'삼성전기부터 소재·장비주까지…MLCC 테마 매수세 확산'이 '…기부터'의 '기부'로 사회공헌 기사가 돼 '왜 움직였나'·AI 입력에서 빠졌다): …기부터·경기부양·경기부진·전기부품·기부채납은 기부 아님 · 기부·기부금은 그대로 · 봇·화면 같은 규칙", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const srcJs = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8');
+  const line = (s) => s.split(/\r?\n/).find((l) => l.startsWith('const CSR_RE = '));
+  assert.ok(line(srcJs) && line(srcJs).includes('기부(?![터양진품]|채납)'), '봇 규칙');
+  assert.equal(line(appJs), line(srcJs), '봇·화면 같은 규칙');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(block + '; ({ pickReasonNews })', {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title) => ({ title, pubMs: T('2026-12-10T09:30:00+09:00'), sentiment: src.tagSentiment(title) });
+  const pick = (titles, pct) => {
+    const list = titles.map(it), a = src.pickReasonNews(list, pct, '20261210', kst, []), b = f.pickReasonNews(list, pct, '20261210', kst, []);
+    assert.equal(b ? b.title : null, a ? a.title : null, '봇·화면 같은 선택: ' + titles.join(' / '));
+    return a ? a.title : null;
+  };
+  for (const [t, pct] of [['“어닝쇼크 한화에어로, 실적 바닥 지나 4분기부터 반등할 것”', -3], ['삼성전기부터 소재·장비주까지…MLCC 테마 매수세 확산', 3], ['中 경기부양 기대에 가나 강세', 3],
+    ['가나, 경기부진에 실적 부진', -3], ['가나, 전기부품 공장 증설', 3], ['가나, 기부채납 조건 개발 사업 승인', 3]]) assert.equal(pick([t], pct), t, '기부 아님 — 이유 그대로: ' + t);
+  for (const t of ['삼성E&A, 삼성생명공익재단 등 4곳에 기부금 출연 결정', '현대차, ‘르르르’ 보행 안전 키링 500개 기부…“청각장애 인식 개선”', '가나, 이웃돕기 성금 1억 기부', "가나 '사랑의 기부' 행사"]) {
+    assert.equal(pick([t, '가나 업황 점검'], 3), '가나 업황 점검', '기부는 이유 아님: ' + t);
+  }
+});
 await test("자회사 공시 띄어 쓴 꼴(199차 — 12/10 공시 파일에 '주식소각결정(자회사의 주요경영사항)'처럼 띄어 쓴 제목 4건이 정정·자회사 공시 규칙(봇 dart.mjs·화면 app.js MINOR_DISC_RE · AI 입력 SUB_DISC_RE)에 안 걸려 그 회사 공시처럼 이유·새 소식에 쓰일 수 있었다)", async () => {
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
