@@ -534,7 +534,8 @@ async function googleNews(query, ko, recentDays = 0, keep = null, keys = [], mor
     const c = NAVER_ART_RE.test(String(it.link ?? '')) ? cutTitle(it.title) : '', f = c && fullestOf(c, items.map((x) => x.title));
     if (f) { it.title = f; it.sentiment = tagSentiment(f); }
   }
-  let out = items.filter((it) => it.title && !SPAM_RE.test(it.title) && !QUOTE_PAGE_RE.test(it.title) && !HOLDINGS_RE.test(it.title) && !INSIDER_RE.test(it.title) && !SPORTS_RE.test(it.title) && (!keep || keep(it.title)));
+  // keep(제목, 기사) — 기사 시각까지 보고 거르는 쪽(192차 시장 일정 기사)도 있어 기사를 함께 넘긴다
+  let out = items.filter((it) => it.title && !SPAM_RE.test(it.title) && !QUOTE_PAGE_RE.test(it.title) && !HOLDINGS_RE.test(it.title) && !INSIDER_RE.test(it.title) && !SPORTS_RE.test(it.title) && (!keep || keep(it.title, it)));
   if (recentDays > 0) {
     const cutoff = Date.now() - recentDays * 86400000;
     out = out.filter((it) => it.pubMs == null || it.pubMs >= cutoff);
@@ -634,9 +635,18 @@ export async function yahooStockNews(sym, now = Date.now()) {
 
 // ---------- 시장 일정 소식(180차) ----------
 // 큰 시장 일정(calendar.mjs macroEvents — FOMC·CPI·고용·금통위)의 기사 — 구글 뉴스(한국어, 검색어에 최근 2일)에서 그 일정 낱말이 든 제목만, 최근 2일(now 기준)이고
-// 발행 시각이 지금보다 1시간 넘게 뒤(잘못 찍힌 미래 시각)가 아닌 것만, 최신순으로 MACRO_HEADS건(발표 뒤엔 결과 기사가 저절로 앞 — 발표 전 기사보다 늘 늦다). 같은 소식·스팸은 googleNews가 거르고
-// 시세 안내 제목은 뒤로 보낸다
+// 발행 시각이 지금보다 1시간 넘게 뒤(잘못 찍힌 미래 시각)가 아닌 것만, 최신순으로 MACRO_HEADS건. 같은 소식·스팸은 googleNews가 거르고 시세 안내 제목은 뒤로 보낸다.
+// 발표 뒤엔 결과 기사만(192차, 12/10 사용자 '뭐야 연준금리인상 이미 한거야? 오늘 밤이라고 하지 않았나?'): 발행 시각이 발표 시각 앞인 기사와 예고 꼴 제목(MACRO_PRE_RE —
+// '내일 새벽'·'오늘 밤'·'앞두고'·'임박'·'D-1'·'관전 포인트'·'…할까?' 물음·'FOMC 대기'·'CPI 발표 대기'·'FOMC 경계감'·영어 ahead of·preview)은 뺀다. 12/10 FOMC 칸(발표 04:00)에
+// 발표 전 기사가 게시 시각만 발표 뒤로 찍혀 결과 기사 사이에 끼었다 — 04:30 '[뉴욕 금가격] FOMC 대기 속 …'(04:23 · 같은 제목이 03:35엔 02:23)·05:15와 08:25 '내일 새벽 FOMC·엔비디아·…'
+// (05:07·08:12)('발표 뒤엔 결과 기사가 저절로 앞'이라는 옛 가정이 틀림). '예고'·'전망'·'내일'만으로는 안 뺀다(결과 기사도 '추가 인상 예고'·'최종금리 전망'처럼 씀).
+// 화면(docs/app.js macroHeadOk)도 같은 규칙 — 자체 시험이 낱말을 견줌
 export const MACRO_HEADS = 3, MACRO_NEWS_DAYS = 2;
+export const MACRO_PRE_RE = /내일\s*(?:새벽|아침|밤)|오늘\s*밤|앞두고|앞둔|임박|D-\s?\d|관전\s*포인트|미리\s*보기|프리뷰|[가-힣]까(?=\s*(?:[?？!]|$|[\[(…]))|(?:FOMC|CPI|금통위|고용\s?(?:지표|보고서)|소비자\s?물가|금리\s?결정)\s*(?:결과\s*|발표\s*)*(?:대기|경계)|\bahead of\b|\bpreview\b|\bawaits?\b|\bwhat to (?:expect|watch)\b/i;
+export function macroHeadOk(title, ms, at, now) {
+  if (!Number.isFinite(at) || now < at) return true; // 발표 전엔 다 남김
+  return Number.isFinite(ms) && ms >= at && !MACRO_PRE_RE.test(String(title ?? ''));
+}
 export const MACRO_NEWS = {
   FOMC: { q: 'FOMC 금리', re: /FOMC|연준|파월|\bFed\b|기준\s?금리|금리\s?(?:인하|인상|동결)/i },
   '미국 CPI': { q: '미국 소비자물가 CPI', re: /CPI|소비자\s?물가/i },
@@ -646,17 +656,21 @@ export const MACRO_NEWS = {
 export async function getMacroNews(ev, now = Date.now()) {
   const k = MACRO_NEWS[ev && ev.w];
   if (!k) return [];
-  const items = (await googleNews(`${k.q} when:${MACRO_NEWS_DAYS}d`, true, 0, (t) => k.re.test(t)))
-    .filter((it) => Number.isFinite(it.pubMs) && it.pubMs >= now - MACRO_NEWS_DAYS * 864e5 && it.pubMs <= now + 3600e3);
+  // 거르기는 googleNews 안(keep — 제목과 기사)에서 한다: 같은 소식 묶기·최신 8건 자르기보다 먼저 걸러야 발표 전 기사·예고 기사가 8건 자리를 차지해
+  // 결과 기사가 밀려나지 않는다(192차 — 전엔 8건으로 자른 뒤에 걸렀다)
+  const ok = (t, it) => k.re.test(t) && Number.isFinite(it.pubMs) && it.pubMs >= now - MACRO_NEWS_DAYS * 864e5 && it.pubMs <= now + 3600e3 && macroHeadOk(t, it.pubMs, ev.at, now);
+  const items = await googleNews(`${k.q} when:${MACRO_NEWS_DAYS}d`, true, 0, ok);
   return items.slice(0, MACRO_HEADS).map((it) => ({ t: it.title, link: it.link, src: it.source, ms: it.pubMs }));
 }
 // 다시 받을 때 — 일정이 있고, 받은 적 없거나·일정이 바뀌었거나·받은 뒤 발표 시각이 지났거나·30분 지났으면(발표 뒤 2시간은 10분 — 결과 기사를 빨리)
-export const MACRO_REFRESH_MS = 30 * 60e3, MACRO_HOT_MS = 10 * 60e3, MACRO_HOT_AFTER_MS = 2 * 3600e3;
+// 발표 직후 15분 안에 받은 판이면 회차마다 다시(192차 — 12/10 04:00 FOMC: 04:00 회차는 발표 시각에 받아 결과 기사가 아직 없었고, 04:10 회차는 받은 지 10분이 안 돼
+// 건너뛰어 04:15 판에야 결과 기사가 들어왔다 · 봇은 약 5분마다 돎)
+export const MACRO_REFRESH_MS = 30 * 60e3, MACRO_HOT_MS = 10 * 60e3, MACRO_HOT_AFTER_MS = 2 * 3600e3, MACRO_FIRST_MS = 15 * 60e3;
 export function macroDue(prev, evs, now) {
   if (!Array.isArray(evs) || !evs.length) return false;
   if (!prev || !Number.isFinite(prev.at) || !Array.isArray(prev.items)) return true;
   if (evs.map((e) => e.id).join('|') !== prev.items.map((x) => x && x.id).join('|')) return true;
-  if (evs.some((e) => prev.at < e.at && e.at <= now)) return true;
+  if (evs.some((e) => prev.at < e.at + MACRO_FIRST_MS && e.at <= now)) return true;
   const hot = evs.some((e) => now >= e.at && now < e.at + MACRO_HOT_AFTER_MS);
   return now - prev.at >= (hot ? MACRO_HOT_MS : MACRO_REFRESH_MS);
 }

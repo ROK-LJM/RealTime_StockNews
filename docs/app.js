@@ -1039,12 +1039,18 @@ function nextSchedule(events, code, today, days = SCHED_DAYS) {
 
 // 시장 일정 한 줄(84차) — 일정 달력(calendar.json)의 시장 일정 중 그 시장(key)의 오늘·내일(한국 날짜 kd) 큰 일정. 봇이 붙인 말(b) 앞에 '오늘'·'내일'
 // 예: 국내 '내일 국내 10:00 개장·16:30 마감(수능일)' · 해외 '오늘 밤 10시 30분 미국 CPI 발표 · 내일 새벽 4시 FOMC 금리 결정'. 달 옵션 만기는 봇이 b를 안 붙임
+// 발표 시각(at — FOMC·CPI·고용·금통위)이 지난 일정은 '발표됨'을 붙이고 옅게(192차, 12/10 사용자 '뭐야 연준금리인상 이미 한거야? 오늘 밤이라고 하지 않았나?' —
+// 12/10 아침 줄이 '오늘 새벽 4시 FOMC 금리 결정 · 오늘 밤 10시 30분 미국 CPI 발표'로 지난 FOMC를 앞으로 있을 일처럼 보였다) · 휴장·만기처럼 시각이 없는 일정은 그대로
 const kstDay = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+const schedPast = (b) => (/발표$/.test(b) ? `${b}됨` : `${b} 발표됨`);
 function mktSched(events, key, ms = Date.now()) {
   const today = kstDay(ms), tomorrow = kstDay(ms + 864e5);
   return (Array.isArray(events) ? events : []).filter((e) => e && e.k === 'mkt' && e.m === key && e.b && (e.kd === today || e.kd === tomorrow))
     .sort((a, b) => (a.kd < b.kd ? -1 : a.kd > b.kd ? 1 : 0))
-    .map((e) => ({ d: String(e.d), text: `${e.kd === today ? '오늘' : '내일'} ${e.b}` }));
+    .map((e) => {
+      const past = Number.isFinite(e.at) && ms >= e.at;
+      return { d: String(e.d), text: `${e.kd === today ? '오늘' : '내일'} ${past ? schedPast(e.b) : e.b}`, past };
+    });
 }
 
 // ---------- 데이터 지연 경고 ----------
@@ -1368,6 +1374,13 @@ function themeToneTag(t) {
 // 관련 종목은 따로 없음(시장 전체) · 기간은 화면에서도 다시 봄(일정이 없으면 봇이 파일을 그대로 둠) · 발표 뒤엔 '발표됨'
 const MACRO_BEFORE_MS = 36 * 3600e3, MACRO_AFTER_MS = 12 * 3600e3; // 봇 calendar.mjs와 같음
 const MACRO_TIME_RE = /^((?:새벽|오전|오후|낮|저녁|밤)\s*\d{1,2}시(?:\s*\d{1,2}분)?쯤?)/;
+// 발표 뒤엔 결과 기사만(192차, 12/10 사용자 '뭐야 연준금리인상 이미 한거야? 오늘 밤이라고 하지 않았나?') — 발행 시각이 발표 앞인 기사·예고 꼴 제목은 안 보임.
+// 봇 scripts/sources.mjs의 MACRO_PRE_RE·macroHeadOk와 같은 규칙(자체 시험이 견줌) — 봇이 받기에 실패해 직전 기사를 그대로 둔 때에도
+const MACRO_PRE_RE = /내일\s*(?:새벽|아침|밤)|오늘\s*밤|앞두고|앞둔|임박|D-\s?\d|관전\s*포인트|미리\s*보기|프리뷰|[가-힣]까(?=\s*(?:[?？!]|$|[\[(…]))|(?:FOMC|CPI|금통위|고용\s?(?:지표|보고서)|소비자\s?물가|금리\s?결정)\s*(?:결과\s*|발표\s*)*(?:대기|경계)|\bahead of\b|\bpreview\b|\bawaits?\b|\bwhat to (?:expect|watch)\b/i;
+function macroHeadOk(title, ms, at, now) {
+  if (!Number.isFinite(at) || now < at) return true;
+  return Number.isFinite(ms) && ms >= at && !MACRO_PRE_RE.test(String(title ?? ''));
+}
 function macroItems(mac, now) {
   return (mac && Array.isArray(mac.items) ? mac.items : []).filter((e) => e && e.t && Number.isFinite(e.at) && now >= e.at - MACRO_BEFORE_MS && now < e.at + MACRO_AFTER_MS)
     .sort((a, b) => a.at - b.at);
@@ -1384,7 +1397,7 @@ function macroWhen(e, now) {
 }
 function macroHtml(list, now) {
   return list.map((e) => {
-    const heads = (Array.isArray(e.heads) ? e.heads : []).filter((h) => h && h.t && h.link);
+    const heads = (Array.isArray(e.heads) ? e.heads : []).filter((h) => h && h.t && h.link && macroHeadOk(h.t, h.ms, e.at, now));
     return `<div class="theme th-ev">
       <div class="th-title"><span class="tag neutral th-tone">일정</span>${esc(e.m === 'US' ? `미국 ${e.t}` : e.t)}</div>
       <div class="th-sum"><b>${esc(macroWhen(e, now))}</b> ${now >= e.at ? '발표됨' : '발표'} · 시장 전체에 걸리는 일정(관련 종목 따로 없음)</div>
@@ -1585,7 +1598,7 @@ function renderBoard(groups, closed, measures) {
       <div class="bm-head"><span class="bm-title">${esc(g.label)}</span>
         ${valid.length && !valid.every(preOf) ? `<span class="mgroup-updown"><b class="up-c">▲ ${up}</b> <b class="down-c">▼ ${down}</b></span>` : ''}${cmp}
         <span class="bm-status${stale ? ' stale' : ''}"${stale ? ` title="${STALE_TIP}"` : ''}>${status}${t ? ` · ${t}` : ''}${et ? ` · ${et}` : ''}</span></div>
-      ${meas.length ? `<p class="bm-meas"><span>오늘 시장 조치</span>${meas.map((x) => `<b class="mc-${x.cls}" title="${esc(x.tip)}">${esc(x.text)}</b>`).join('')}</p>` : ''}${note ? `<p class="bm-note">${esc(note)}</p>` : ''}${sched.length ? `<p class="bm-sched"><span>시장 일정</span>${sched.map((x) => `<a href="./calendar.html?d=${esc(x.d)}">${esc(x.text)}</a>`).join('')}</p>` : ''}${holdSumHtml(list)}<div class="tiles">${[...list].sort(byPct).map(tileHtml).join('')}</div>
+      ${meas.length ? `<p class="bm-meas"><span>오늘 시장 조치</span>${meas.map((x) => `<b class="mc-${x.cls}" title="${esc(x.tip)}">${esc(x.text)}</b>`).join('')}</p>` : ''}${note ? `<p class="bm-note">${esc(note)}</p>` : ''}${sched.length ? `<p class="bm-sched"><span>시장 일정</span>${sched.map((x) => `<a href="./calendar.html?d=${esc(x.d)}"${x.past ? ' class="past" title="발표 시각이 지남"' : ''}>${esc(x.text)}</a>`).join('')}</p>` : ''}${holdSumHtml(list)}<div class="tiles">${[...list].sort(byPct).map(tileHtml).join('')}</div>
     </div>`;
   }).join('');
   // 왜 움직였나 — 시장 순서(국내 → 해외)대로, 그 안에서 많이 움직인 종목부터 · 미국은 애프터·프리마켓 줄도(85차, whyMovers)

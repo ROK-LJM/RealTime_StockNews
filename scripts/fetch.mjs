@@ -579,7 +579,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
 
   // 6-3) 시장 일정 소식(macro.json, 180차 — 12/9 사용자 '왜 큰 소식에 곧 있을 미국 금리인상 같은건 없어? 영향력이 꽤 있는 소식이잖아'): 큰 소식은 내 종목 이름이 든
   //      기사·내 종목 공시만 AI가 묶어 FOMC·CPI 같은 시장 전체 일정 소식이 없었다. 발표 36시간 전부터 12시간 뒤까지인 큰 시장 일정(calendar.mjs macroEvents — 공식 발표
-  //      시각)마다 구글 뉴스 기사 3건(sources.mjs getMacroNews — 최신순이라 발표 뒤엔 결과 기사가 앞)을 30분마다(발표 뒤 2시간은 10분마다) 받는다. 받기에 실패한 일정은 직전 기사 그대로
+  //      시각)마다 구글 뉴스 기사 3건(sources.mjs getMacroNews — 최신순 · 발표 뒤엔 발표 뒤에 나온 결과 기사만, 192차)을 30분마다(발표 직후 15분은 회차마다·발표 뒤 2시간은 10분마다) 받는다. 받기에 실패한 일정은 직전 기사 그대로
   if (macro) try {
     const prevM = readJson('macro.json'), evs = macroEvents(now);
     if (macroDue(prevM, evs, now)) {

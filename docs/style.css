@@ -228,6 +228,7 @@ input::placeholder { color: var(--muted); }
 .bm-sched a { color: var(--text-2); font-weight: 600; text-decoration: none; }
 .bm-sched a:hover { color: var(--text); text-decoration: underline; }
 .bm-sched a + a::before { content: '·'; display: inline-block; margin-right: 8px; color: var(--muted); font-weight: 400; text-decoration: none; }
+.bm-sched a.past { color: var(--muted); font-weight: 400; } /* 발표 시각이 지난 일정 — '…발표됨'(192차) */
 .bm-hold { margin: -2px 0 6px; font-size: 12.5px; line-height: 1.55; color: var(--text-2); font-variant-numeric: tabular-nums; cursor: help; } /* 내 보유 합계(190차) */
 .bm-hold > span:first-child { margin-right: 8px; color: var(--muted); }
 .bm-hold b { font-weight: 700; }

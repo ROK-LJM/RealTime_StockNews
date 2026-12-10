@@ -5689,7 +5689,12 @@ await test('한눈에 시장 일정(84차): 봇이 한국 날짜(kd)·짧은 말
   const run = (list, key, ms) => [...f.mktSched(list, key, ms)]; // vm 쪽 배열 → 이 쪽 배열
   const txt = (key, ms) => run(ev, key, ms).map((x) => x.text);
   assert.deepEqual(txt('US', at('2026-12-09T12:00:00+09:00')), ['내일 새벽 4시 FOMC 금리 결정', '내일 밤 10시 30분 미국 CPI 발표'], '뉴욕 12/9 FOMC는 한국 12/10 새벽');
-  assert.deepEqual(txt('US', at('2026-12-10T08:00:00+09:00')), ['오늘 새벽 4시 FOMC 금리 결정', '오늘 밤 10시 30분 미국 CPI 발표']);
+  assert.deepEqual(txt('US', at('2026-12-10T08:00:00+09:00')), ['오늘 새벽 4시 FOMC 금리 결정 발표됨', '오늘 밤 10시 30분 미국 CPI 발표'], '발표 시각이 지난 FOMC는 발표됨(192차)');
+  assert.deepEqual(txt('US', at('2026-12-10T03:59:00+09:00')), ['오늘 새벽 4시 FOMC 금리 결정', '오늘 밤 10시 30분 미국 CPI 발표'], '발표 1분 전은 그대로');
+  assert.deepEqual(txt('US', at('2026-12-10T22:30:00+09:00')), ['오늘 새벽 4시 FOMC 금리 결정 발표됨', '오늘 밤 10시 30분 미국 CPI 발표됨'], "'…발표'로 끝나면 '…발표됨'('발표 발표됨' 아님)");
+  assert.deepEqual(run(ev, 'US', at('2026-12-10T08:00:00+09:00')).map((x) => x.past), [true, false], '지난 일정 표시(옅게)');
+  assert.deepEqual(txt('KR', at('2026-11-26T10:30:00+09:00')), ['오늘 오전 10시쯤 금통위 기준금리 결정 발표됨']);
+  assert.deepEqual(txt('US', at('2026-11-26T23:59:00+09:00')), ['오늘 밤 미국 휴장(추수감사절)'], '시각이 없는 일정(휴장)은 그대로');
   assert.deepEqual(txt('KR', at('2026-12-09T12:00:00+09:00')), ['내일 국내 선물·옵션 동시 만기'], '국내 묶음엔 국내 일정만');
   assert.deepEqual(txt('KR', at('2026-11-25T23:59:00+09:00')), ['내일 오전 10시쯤 금통위 기준금리 결정']);
   assert.deepEqual(txt('US', at('2026-11-26T09:00:00+09:00')), ['오늘 밤 미국 휴장(추수감사절)']);
@@ -8887,7 +8892,7 @@ await test("시장 국면 말은 그 종목 오르내림·호재·악재 아님(
   const stmt = (s, n) => { const m = s.match(new RegExp(`\\n(?:export )?(const ${n} = [^\\n]*(?:\\n[ \\t][^\\n]*)*)`)); assert.ok(m, n); return m[1].replace(/\r/g, ''); };
   for (const n of ['MKT_PHASE_RE', 'condOff']) assert.equal(stmt(appJs, n), stmt(botJs, n), '화면·봇 글자까지 같음: ' + n);
 });
-await test("시장 일정 소식(180차, 12/9 사용자 '왜 큰 소식에 곧 있을 미국 금리인상 같은건 없어?'): 발표 36시간 전~12시간 뒤인 FOMC·CPI·고용·금통위(공식 발표 시각) · 구글 뉴스에서 그 일정 낱말 제목 3건(최근 2일 · 최신순 — 발표 뒤엔 결과 기사가 앞) · 30분마다(발표 뒤 2시간은 10분) · 받기에 실패하면 직전 기사", async () => {
+await test("시장 일정 소식(180차, 12/9 사용자 '왜 큰 소식에 곧 있을 미국 금리인상 같은건 없어?'): 발표 36시간 전~12시간 뒤인 FOMC·CPI·고용·금통위(공식 발표 시각) · 구글 뉴스에서 그 일정 낱말 제목 3건(최근 2일 · 최신순 — 발표 뒤엔 발표 뒤에 나온 결과 기사만, 192차) · 30분마다(발표 뒤 2시간은 10분) · 받기에 실패하면 직전 기사", async () => {
   const cal = await import('./calendar.mjs');
   const kst = (s) => Date.parse(s + '+09:00');
   // 발표 시각(한국) — FOMC 12/10 04:00 · CPI 12/10 22:30 · 고용 12/4 22:30 · 금통위 11/26 10:00(쯤) · 서머타임이면 한 시간 앞
@@ -8916,8 +8921,12 @@ await test("시장 일정 소식(180차, 12/9 사용자 '왜 큰 소식에 곧 �
   assert.equal(due(P(kst('2026-12-09T11:00:00')), kst('2026-12-09T11:30:00')), true, '30분');
   assert.equal(due(P(kst('2026-12-09T11:00:00'), ['FOMC-20261209']), kst('2026-12-09T11:01:00')), true, '일정이 바뀌면 바로');
   assert.equal(due(P(kst('2026-12-10T03:55:00')), kst('2026-12-10T04:00:00')), true, '받은 뒤 발표 시각이 지나면 바로');
-  assert.equal(due(P(kst('2026-12-10T04:05:00')), kst('2026-12-10T04:14:00')), false, '발표 뒤 10분 안');
-  assert.equal(due(P(kst('2026-12-10T04:05:00')), kst('2026-12-10T04:15:00')), true, '발표 뒤 2시간은 10분마다');
+  assert.equal(due(P(kst('2026-12-10T04:16:00')), kst('2026-12-10T04:25:00')), false, '발표 뒤 10분 안(발표 15분 뒤에 받은 판)');
+  assert.equal(due(P(kst('2026-12-10T04:16:00')), kst('2026-12-10T04:26:00')), true, '발표 뒤 2시간은 10분마다');
+  assert.equal(due(P(kst('2026-12-10T04:00:30')), kst('2026-12-10T04:05:00')), true, '발표 직후 15분 안에 받은 판이면 회차마다(192차 — 12/10 04:00 회차엔 결과 기사가 아직 없었다)');
+  assert.equal(due(P(kst('2026-12-10T04:14:59')), kst('2026-12-10T04:19:00')), true, '15분 안에 받은 판 — 한 번 더');
+  assert.equal(due(P(kst('2026-12-10T04:15:00')), kst('2026-12-10T04:20:00')), false, '15분 뒤에 받은 판부터 10분 간격');
+  assert.equal(due(P(kst('2026-12-10T03:50:00')), kst('2026-12-10T03:55:00')), false, '발표 전엔 회차마다 아님');
   assert.equal(due(P(kst('2026-12-10T06:05:00')), kst('2026-12-10T06:15:00')), false, '2시간 지나면 다시 30분');
   assert.equal(due(P(kst('2026-12-09T11:00:00')), kst('2026-12-09T12:00:00'), []), false, '일정이 없으면 안 받음');
   // 봇 — macro.json (발표 1시간 뒤 · FOMC 기사는 결과 먼저, CPI는 받기 실패 → 직전 기사)
@@ -8926,6 +8935,11 @@ await test("시장 일정 소식(180차, 12/9 사용자 '왜 큰 소식에 곧 �
   const feed = (list) => text(`<?xml version="1.0"?><rss><channel>${list.map(item).join('')}</channel></rss>`);
   const FOMC_NEWS = [['파월 기자회견 주목…연준 점도표 관심', '2026-12-09T09:00:00'], ['삼성전자, 美 모덱서스 인수 마무리', '2026-12-10T04:30:00'],
     ['FOMC 앞두고 원·달러 환율 하락', '2026-12-09T15:00:00'], ['[속보] 美 연준, 기준금리 0.25%p 인하', '2026-12-10T04:03:00'],
+    ['내일 새벽 FOMC·엔비디아 빅데이…내년 인하 2번이면 비둘기[오미주]', '2026-12-10T04:40:00'], ['연준, 내년에도 또 내릴까?', '2026-12-10T04:35:00'],
+    ['연준 점도표, 내년 인하 횟수 줄여', '2026-12-10T04:20:00'], ['파월, 추가 인하엔 신중한 입장', '2026-12-10T04:10:00'], ['연준 성명, 고용 둔화 언급', '2026-12-10T04:01:00'],
+    // 발표 뒤 시각으로 다시 찍힌 예고 기사 다섯 — 최신 8건으로 자른 뒤에 거르면 결과 기사가 밀려난다(192차 — 거르기는 자르기 전)
+    ['FOMC D-1, 시장은 숨죽여', '2026-12-10T04:45:00'], ['연준 결정 임박…환율 출렁', '2026-12-10T04:44:00'], ['FOMC 관전 포인트 셋', '2026-12-10T04:43:00'],
+    ['오늘 밤 연준 회의 결과 나온다', '2026-12-10T04:42:00'], ['파월 입 앞둔 월가', '2026-12-10T04:41:00'],
     ['연준 금리 결정 앞두고 관망세 짙어진 뉴욕증시', '2026-12-09T20:00:00'], ['지난주 FOMC 의사록 분석', '2026-12-07T20:00:00']];
   const root = workspace();
   writeData(root, 'macro.json', { at: kst('2026-12-10T03:30:00'), items: [{ id: 'FOMC-20261209', heads: [] }, { id: '미국 CPI-20261210', heads: [{ t: '美 11월 CPI 발표 앞두고…', link: 'https://news.example.com/old', src: '테스트일보', ms: kst('2026-12-09T23:00:00') }] }] });
@@ -8934,10 +8948,10 @@ await test("시장 일정 소식(180차, 12/9 사용자 '왜 큰 소식에 곧 �
   const M = read(root, 'macro.json');
   assert.equal(M.at, NOW, '받은 시각');
   assert.deepEqual(M.items.map((x) => [x.id, x.kd, x.b, x.at]), [['FOMC-20261209', '20261210', '새벽 4시 FOMC 금리 결정', kst('2026-12-10T04:00:00')], ['미국 CPI-20261210', '20261210', '밤 10시 30분 미국 CPI 발표', kst('2026-12-10T22:30:00')]]);
-  assert.deepEqual(M.items[0].heads.map((h) => h.t), ['[속보] 美 연준, 기준금리 0.25%p 인하', '연준 금리 결정 앞두고 관망세 짙어진 뉴욕증시', 'FOMC 앞두고 원·달러 환율 하락'],
-    '최신순(발표 뒤 결과 기사가 앞) · 일정 낱말 없는 제목·최근 2일 밖은 뺌 · 3건');
+  assert.deepEqual(M.items[0].heads.map((h) => h.t), ['연준 점도표, 내년 인하 횟수 줄여', '파월, 추가 인하엔 신중한 입장', '[속보] 美 연준, 기준금리 0.25%p 인하'],
+    '발표 뒤 — 발표 뒤에 나온 결과 기사만 최신순 3건(192차: 발표 뒤 시각으로 찍힌 예고 기사·물음 제목, 발표 전 기사는 뺌) · 일정 낱말 없는 제목·최근 2일 밖은 뺌');
   assert.deepEqual(Object.keys(M.items[0].heads[0]).sort(), ['link', 'ms', 'src', 't']);
-  assert.equal(M.items[0].heads[0].ms, kst('2026-12-10T04:03:00'));
+  assert.equal(M.items[0].heads[0].ms, kst('2026-12-10T04:20:00'));
   assert.deepEqual(M.items[1].heads.map((h) => h.t), ['美 11월 CPI 발표 앞두고…'], '받기에 실패하면 직전 기사');
   assert.ok(NET.calls.some((u) => /news\.google\.com/.test(u) && /when%3A2d/.test(u) && /FOMC/.test(decodeURIComponent(u))), '검색어에 최근 2일');
   // 발표 전엔 최신순 그대로 · 10분 안엔 다시 안 받음
@@ -9477,6 +9491,52 @@ await test('큰 소식 일정 칸(187차, 화면): 발표 36시간 전부터 12�
   const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
   assert.ok(css.includes('.th-ev .th-sum b { color: var(--text); font-weight: 700; }'), '발표 때 굵게');
   assert.ok(help.includes('{lab:"큰 소식의 일정 칸"') && help.includes('발표 36시간 전부터 12시간 뒤까지 큰 소식 맨 앞에'), '도움말');
+});
+await test("발표 지난 일정(192차, 12/10 사용자 '뭐야 연준금리인상 이미 한거야? 오늘 밤이라고 하지 않았나?'): 발표 뒤 큰 소식 일정 칸엔 발표 뒤에 나온 결과 기사만(발표 전 기사·예고 꼴 제목은 뺌 — 봇·화면 같은 낱말) · 한눈에 시장 일정 줄의 지난 일정은 '발표됨'·옅게", async () => {
+  const kst = (s) => Date.parse(`${s}+09:00`);
+  const AT = kst('2026-12-10T04:00:00');
+  // 예고 꼴 제목 — 12/10 macro.json FOMC 칸에 발표 뒤 시각으로 끼었던 발표 전 기사(05:15·08:25 '내일 새벽 FOMC·…' 머니투데이 05:07·08:12 · 04:30 '[뉴욕 금가격] FOMC 대기 속 …' 04:23)와 같은 꼴
+  const PRE = ['내일 새벽 FOMC·엔비디아·브로드컴 빅데이…내년 금리 인상 2번이면 매파적[오미주]', '美 연준, 오늘 밤 금리 결정…인하 폭 주목', 'FOMC 앞두고 원·달러 환율 하락', '금리 결정 앞둔 뉴욕증시',
+    'FOMC 결과 발표 임박', 'FOMC D-1, 시장은', '12월 FOMC 관전 포인트', 'FOMC 미리 보기', '연준, 내년에도 또 내릴까?', '연준 금리 올릴까', '연준, 금리 더 올릴까…[분석]',
+    'Stocks Edge Up Ahead Of Fed Decision', 'Fed preview: what to expect', 'Wall Street awaits Fed',
+    '[뉴욕 금가격] FOMC 대기 속 美 국채금리 하락에 상승…6일째↑', 'CPI 발표 대기하며 관망', 'FOMC 경계감에 코스피 약보합', '고용지표 대기 속 달러 약세'];
+  const POST = ['연준, 기준금리 0.25%p 인상…내년 두 차례 추가 인상 예고', '[3분증시] 미 연준 금리 인상 여파…뉴욕증시 혼조 마감', '뉴욕증시, 연준 매파적 금리 전망에 혼조…브로드컴 깜짝 실적',
+    'Markets Drift Higher After Fed Hikes Interest Rates', '파월 "인하 서두르지 않겠다"', '금리 어디까지 오르나…연준 점도표', '연준 인상 폭 0.25%p, 시장 예상 부합', '오늘 새벽 연준 금리 인상', '연준 금리 인상, 내일 코스피 영향은', '연준 금리 인상에 경계 매물 출회', '연준 금리 인상 뒤 대기 자금 증시로'];
+  for (const t of PRE) assert.ok(src.MACRO_PRE_RE.test(t), `예고 꼴: ${t}`);
+  for (const t of POST) assert.ok(!src.MACRO_PRE_RE.test(t), `결과 기사: ${t}`);
+  const ok = (t, ms, now, at = AT) => src.macroHeadOk(t, ms, at, now);
+  assert.equal(ok(PRE[0], kst('2026-12-10T08:12:00'), kst('2026-12-10T08:25:00')), false, '12/10 — 발표 뒤 시각으로 찍힌 예고 기사');
+  assert.equal(ok(POST[0], kst('2026-12-10T08:16:00'), kst('2026-12-10T08:25:00')), true);
+  assert.equal(ok('파월 기자회견 주목…연준 점도표 관심', kst('2026-12-09T09:00:00'), kst('2026-12-10T05:00:00')), false, '발표 전에 나온 기사(예고 낱말이 없어도)');
+  assert.equal(ok(POST[0], AT, AT), true, '발표 시각에 나온 기사는 남김');
+  assert.equal(ok(PRE[1], kst('2026-12-09T13:00:00'), AT), false, '발표 시각부터 거름');
+  assert.equal(ok(POST[0], undefined, kst('2026-12-10T05:00:00')), false, '발표 뒤 — 시각 모르는 기사는 뺌');
+  assert.equal(ok(PRE[1], kst('2026-12-09T13:00:00'), AT - 60e3), true, '발표 전엔 다 남김');
+  assert.equal(src.macroHeadOk(PRE[1], kst('2026-12-09T13:00:00'), undefined, kst('2026-12-10T05:00:00')), true, '발표 시각을 모르면 그대로');
+  // 화면 — 봇과 같은 낱말 · 일정 칸 기사
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const top = appJs.slice(appJs.indexOf('function fmtPrice('), appJs.indexOf('\n', appJs.indexOf('function esc(')) + 1);
+  const linkFns = appJs.slice(appJs.indexOf('function safeUrl('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const block = appJs.slice(appJs.indexOf('const THEME_STALE_MS'), appJs.indexOf('function renderBoard('));
+  const clock = appJs.slice(appJs.indexOf('function marketClock('), appJs.indexOf('\n', appJs.indexOf('const krHours = ')) + 1);
+  const ctx = { state: { data: { quotes: [] } }, location: { href: 'https://example.com/' }, URL };
+  const g = vm.runInNewContext(`${top}\n${linkFns}\n${clock}\n${block}; ({ themesHtml, MACRO_PRE_RE, macroHeadOk })`, ctx);
+  assert.equal(g.MACRO_PRE_RE.source, src.MACRO_PRE_RE.source, '화면·봇 예고 낱말이 같음');
+  assert.equal(g.MACRO_PRE_RE.flags, src.MACRO_PRE_RE.flags);
+  for (const [t, ms, now] of [[PRE[0], kst('2026-12-10T08:12:00'), kst('2026-12-10T08:25:00')], [POST[0], kst('2026-12-10T08:16:00'), kst('2026-12-10T08:25:00')], ['파월 기자회견 주목', kst('2026-12-09T09:00:00'), kst('2026-12-10T05:00:00')], [PRE[1], kst('2026-12-09T13:00:00'), AT - 60e3]])
+    assert.equal(g.macroHeadOk(t, ms, AT, now), src.macroHeadOk(t, ms, AT, now), `화면·봇 같은 판단: ${t}`);
+  const H = (t, ms, i) => ({ t, link: `https://news.example.com/p${i}`, src: '테스트일보', ms });
+  const fomc = { id: 'FOMC-20261209', w: 'FOMC', t: 'FOMC 금리 결정', m: 'US', kd: '20261210', b: '새벽 4시 FOMC 금리 결정', at: AT,
+    heads: [H(POST[0], kst('2026-12-10T08:16:00'), 1), H(PRE[0], kst('2026-12-10T08:12:00'), 2), H(POST[2], kst('2026-12-10T08:06:00'), 3), H(PRE[1], kst('2026-12-09T13:00:00'), 4), H('파월 기자회견 주목…연준 점도표 관심', kst('2026-12-09T09:00:00'), 5)] };
+  const shown = (h) => [...h.matchAll(/href="https:\/\/news\.example\.com\/(p\d)"/g)].map((x) => x[1]);
+  assert.deepEqual(shown(g.themesHtml(null, kst('2026-12-10T08:25:00'), { items: [fomc] })), ['p1', 'p3'], '발표 뒤 — 예고 기사·발표 전 기사(예고 낱말이 없어도)는 안 보임(봇이 받기에 실패해 직전 기사를 둔 때에도)');
+  assert.deepEqual(shown(g.themesHtml(null, kst('2026-12-09T15:00:00'), { items: [{ ...fomc, heads: [fomc.heads[3]] }] })), ['p4'], '발표 전엔 그대로');
+  // 한눈에 시장 일정 줄 — 지난 일정은 class past(옅게) · 도움말
+  assert.ok(appJs.includes("sched.map((x) => `<a href=\"./calendar.html?d=${esc(x.d)}\"${x.past ? ' class=\"past\" title=\"발표 시각이 지남\"' : ''}>${esc(x.text)}</a>`)"), '지난 일정은 class past');
+  const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(css.includes('.bm-sched a.past { color: var(--muted); font-weight: 400; }'), '지난 일정은 옅게');
+  assert.ok(help.includes('발표 시각이 지난 일정은 ‘오늘 새벽 4시 FOMC 금리 결정 발표됨’처럼 옅게') && help.includes('‘내일 새벽’·‘앞두고’ 같은 예고 기사는 빼요') && help.includes('발표 뒤 15분은 봇이 돌 때마다(약 5분)'), '도움말');
 });
 
 await test('장중 내 종목 급변(188차, 12/9 사용자 요청 — 텔레그램 · 국내만): 국내 정규장 동안 내 국내 종목 등락이 ±5%의 배수(5·10·…·25%)를 처음 넘으면 바로(같은 종목·방향·단계는 하루 한 번 · 건너뛴 단계는 높은 것 하나) · 이유는 급등락 기록의 오늘 줄(거꾸로 말하는 AI 진단은 뺌) · 이유가 없거나 시장 흐름뿐이면 2시간 안에 생길 때 한 번 더 · 아침 조건 알림과 같은 움직임은 안 보냄 · 체결 전·장 밖·미국·지난날·묵은 시세는 안 봄 · move false면 끔', async () => {
