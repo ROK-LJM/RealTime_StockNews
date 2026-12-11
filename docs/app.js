@@ -2010,15 +2010,18 @@ function renderNews(q, data) {
   const el = document.getElementById('news-' + cssId(q.code));
   if (!el) return;
   const items = (data && data.items) || [];
-  const sum = data && data.summary;
   const isMover = Math.abs(q.changePct ?? 0) >= MOVER_THRESHOLD;
-  const head = isMover ? `<span>${q.changePct > 0 ? '급등' : '급락'} 관련 뉴스</span>` : '<span>최근 뉴스</span>';
+  const shown = items.slice(0, isMover ? 5 : 3);
+  // 급등·급락 카드는 보이는 기사에 그 거래일 것이 있을 때만 '급락 관련 뉴스'·그날 기사만 센 호재·악재(210차 — moverNewsSum) · 그 밖엔 '최근 뉴스'와 봇 요약(이틀 치)
+  const daySum = isMover ? moverNewsSum(q, items, shown) : null;
+  const sum = daySum || (data && data.summary);
+  const head = daySum ? `<span>${q.changePct > 0 ? '급등' : '급락'} 관련 뉴스</span>` : '<span>최근 뉴스</span>';
   const sumHtml = sum ? `<span class="news-sum ${esc(sum.tone)}">${esc(sum.label)} (호재 ${esc(sum.pos)}·악재 ${esc(sum.neg)})</span>` : '';
   if (!items.length) {
     el.innerHTML = `<div class="news-head">${head}${sumHtml}</div><div class="muted" style="font-size:12px">관련 뉴스를 찾지 못했습니다.</div>`;
     return;
   }
-  const rows = items.slice(0, isMover ? 5 : 3).map((it) => {
+  const rows = shown.map((it) => {
     const s = it.sentiment || { tone: 'neutral', label: '중립', keywords: [] };
     const kw = s.keywords && s.keywords.length ? `<span class="kw"> · ${esc(s.keywords.join(', '))}</span>` : '';
     return `<div class="news-item">
@@ -2027,6 +2030,20 @@ function renderNews(q, data) {
         <span class="news-time">${esc(srcName(it.source))} ${esc(newsTime(it))}</span>${kw}</span></div>`;
   }).join('');
   el.innerHTML = `<div class="news-head">${head}${sumHtml}</div>${rows}`;
+}
+// 급등·급락 카드의 '급락 관련 뉴스' 머리말·호재/악재 수는 그 거래일(시장 현지 날짜 — 국내 서울·미국 뉴욕) 기사로(210차 — 12/11 코스피 -4% 급락 날 12:30 화면의
+// ±3% 카드 27개 중 15개가 '급락 관련 뉴스 · 호재 우세'였다: 뉴스는 이틀 치라 봇 요약이 전날(오른 날) 기사까지 셌다 — LG전자우 -3.55%의 '호재 우세 (호재 4·악재 0)'는
+// 모두 12/10 기사 · 파두 -8.98%·LS ELECTRIC -5.86%는 보이는 기사에 그날 것이 하나도 없었다). 보이는 기사에 그날 것이 없거나 시세 시각을 모르면 null — '최근 뉴스'와
+// 봇 요약(이틀 치) 그대로. 세는 것은 그날 기사 전부(봇 요약처럼 보이는 5건 밖도), 시세 안내 기사('시세')는 봇이 중립으로 바꿔 두어 안 셈
+function moverNewsSum(q, items, shown) {
+  const t = Date.parse(q.asOf);
+  if (!Number.isFinite(t)) return null;
+  const m = marketOf(q), day = marketYmd(t, m);
+  const isDay = (it) => !!it && Number.isFinite(it.pubMs) && marketYmd(it.pubMs, m) === day;
+  if (!shown.some(isDay)) return null;
+  let pos = 0, neg = 0;
+  for (const it of items) if (isDay(it)) { const tone = it.sentiment && it.sentiment.tone; if (tone === 'pos') pos++; else if (tone === 'neg') neg++; }
+  return { label: pos > neg ? '호재 우세' : neg > pos ? '악재 우세' : '중립', tone: pos > neg ? 'pos' : neg > pos ? 'neg' : 'neutral', pos, neg };
 }
 
 // ---------- 루프 ----------

@@ -3531,6 +3531,19 @@ const MUTANTS = [
   ["[209 일봉 받은 기록] 채운 종목도 셈", F, "patched++; histFresh.delete(code);", "patched++;"],
   ["[209 일봉 받은 기록] 안 남김", F, "if (histFresh.size) { fs.mkdirSync(", "if (false) { fs.mkdirSync("],
   ["[209 일봉 받은 기록] 받은 시각 대신 0", F, "{ at: now, codes: [...histFresh].sort() }", "{ at: 0, codes: [...histFresh].sort() }"],
+  // 210차 — 급등·급락 카드의 '급락 관련 뉴스' 머리말·호재/악재 수는 그 거래일 기사로
+  ["[210 뉴스 머리말] 그날 기사 안 봄", A, "  const daySum = isMover ? moverNewsSum(q, items, shown) : null;", "  const daySum = null;"],
+  ["[210 뉴스 머리말] 3% 안도 그날 기사로", A, "  const daySum = isMover ? moverNewsSum(q, items, shown) : null;", "  const daySum = moverNewsSum(q, items, shown);"],
+  ["[210 뉴스 머리말] 봇 요약 그대로", A, "  const sum = daySum || (data && data.summary);", "  const sum = data && data.summary;"],
+  ["[210 뉴스 머리말] 그날 기사 없어도 급락 관련", A, "  if (!shown.some(isDay)) return null;", ""],
+  ["[210 뉴스 머리말] 보이는 것 대신 전체", A, "  if (!shown.some(isDay)) return null;", "  if (!items.some(isDay)) return null;"],
+  ["[210 뉴스 머리말] 보이는 것만 셈", A, "for (const it of items) if (isDay(it))", "for (const it of shown) if (isDay(it))"],
+  ["[210 뉴스 머리말] 한국 날짜로", A, "const m = marketOf(q), day = marketYmd(t, m);", "const m = 'KR', day = marketYmd(t, m);"],
+  ["[210 뉴스 머리말] 시세 시각 안 봄", A, "  if (!Number.isFinite(t)) return null;", ""],
+  ["[210 뉴스 머리말] 중립을 악재로", A, "neg > pos ? '악재 우세' : '중립', tone:", "neg >= pos ? '악재 우세' : '중립', tone:"],
+  ["[210 뉴스 머리말] 요약 색 그대로", A, "tone: pos > neg ? 'pos' : neg > pos ? 'neg' : 'neutral', pos, neg };", "tone: 'neutral', pos, neg };"],
+  ["[210 뉴스 머리말] 악재 안 셈", A, "else if (tone === 'neg') neg++; }", "}"],
+  ["[210 뉴스 머리말] 보이는 기사 수", A, "  const shown = items.slice(0, isMover ? 5 : 3);", "  const shown = items.slice(0, 5);"],
 ];
 
 const args = process.argv.slice(2);

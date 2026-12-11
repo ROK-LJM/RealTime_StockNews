@@ -9883,6 +9883,73 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test('급락 관련 뉴스 머리말·호재/악재 수는 그 거래일 기사로(210차 — 12/11 코스피 -4% 급락 날 12:30 화면의 ±3% 카드 27개 중 15개가 전날(오른 날) 기사까지 센 \'급락 관련 뉴스 · 호재 우세\' — LG전자우 -3.55% \'호재 우세 (호재 4·악재 0)\'는 모두 12/10 기사): 보이는 기사에 그날(국내 서울·미국 뉴욕 날짜) 것이 없으면 \'최근 뉴스\'와 봇 요약 · 있으면 그날 기사 전부만 셈 · 3% 안·시세 시각 모름·기사 없음은 예전대로', async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const cut = (a, b) => { const i = appJs.indexOf(a); assert.ok(i >= 0, a); const j = appJs.indexOf(b, i); assert.ok(j > i, b); return appJs.slice(i, j); };
+  const top = appJs.slice(appJs.indexOf('function newsTime('), appJs.indexOf('\n', appJs.indexOf('function extLink(')) + 1);
+  const el = { innerHTML: '' };
+  const rn = vm.runInNewContext(`${top}${cut('function marketOf(', '\n')}\n${cut('function marketYmd(', '// 첫 체결 전')}${cut('function renderNews(', '// ---------- 루프')}; renderNews`,
+    { document: { getElementById: () => el }, location: { href: 'https://rok-ljm.github.io/' }, MOVER_THRESHOLD: 3, URL, Intl, newsNew: () => false });
+  const kst = (s) => Date.parse(s + '+09:00');
+  const it = (title, at, tone) => ({ title, link: 'https://n.example/' + encodeURIComponent(title), source: '연합', pubMs: at,
+    sentiment: { tone, label: tone === 'pos' ? '호재' : tone === 'neg' ? '악재' : '중립', keywords: [] } });
+  const headOf = () => (el.innerHTML.match(/^<div class="news-head"><span>([^<]*)<\/span>(?:<span class="news-sum ([a-z]+)">([^<]*)<\/span>)?<\/div>/) || []).slice(1);
+  const rows = () => (el.innerHTML.match(/class="news-item"/g) || []).length;
+  const KR = (code, pct, asOf = '2026-12-11T03:30:00.000Z') => ({ code, market: 'KR', currency: 'KRW', changePct: pct, ...(asOf ? { asOf } : {}) });
+  // ① 12/11 LG전자우 -3.55% — 그날 기사는 03:33 시세 마감 기사(중립) 하나, 나머지는 12/10(오른 날) 기사
+  const lg = [it('LG전자 15만5000원 마감…하루 새 6000원 올라', kst('2026-12-11T03:33:00'), 'neutral'),
+    it('SK하이닉스·소부장 또 던진 외국인! 그런데 삼성SDI·LG전자에 3,100억 양매수?', kst('2026-12-10T18:41:00'), 'pos'),
+    it("美 반도체 훈풍, 코스피 '활짝'...LG전자·대우건설도 '급등'", kst('2026-12-10T16:18:00'), 'pos'),
+    it('삼성전자도 제치고 LG전자 앞다퉈 담아', kst('2026-12-10T15:46:00'), 'neutral'),
+    it('LG전자, 통신 사각지대 없는 자동차 만든다', kst('2026-12-10T14:34:00'), 'neutral'),
+    it('LG전자 CES 기대감', kst('2026-12-10T10:00:00'), 'pos'), it('LG전자 강세 출발', kst('2026-12-10T09:30:00'), 'pos'),
+    { title: '발행 시각 모름', link: 'https://n.example/x', source: '연합', sentiment: { tone: 'pos', label: '호재', keywords: [] } }];
+  const lgSum = { label: '호재 우세', tone: 'pos', pos: 4, neg: 0, total: 8 };
+  rn(KR('066575', -3.55), { items: lg, summary: lgSum });
+  assert.deepEqual(headOf(), ['급락 관련 뉴스', 'neutral', '중립 (호재 0·악재 0)'], 'LG전자우 — 그날 기사만 셈(전날 호재 4건은 안 셈) — ' + el.innerHTML.slice(0, 200));
+  assert.equal(rows(), 5, '보이는 기사는 그대로 5건(전날 기사도 시각과 함께)');
+  // ② 파두 -8.98% — 보이는 기사가 모두 전날 것이면 '최근 뉴스'와 봇 요약(이틀 치)
+  rn(KR('440110', -8.98), { items: [it('J.P. Morgan, 파두 지분 5.38%→5.04%로 축소', kst('2026-12-10T16:47:00'), 'neutral'), it('파두 공급 계약', kst('2026-12-10T11:00:00'), 'pos')],
+    summary: { label: '호재 우세', tone: 'pos', pos: 1, neg: 0 } });
+  assert.deepEqual(headOf(), ['최근 뉴스', 'pos', '호재 우세 (호재 1·악재 0)'], '그날 기사 없음');
+  // ③ 그날 악재 2건 + 전날 호재 3건 — 그날 것만
+  rn(KR('005930', -5.3), { items: [it('코스피 이대로 내려앉나...삼성전자 급락', kst('2026-12-11T11:06:00'), 'neg'), it('美수출규제 강화', kst('2026-12-11T11:27:00'), 'neg'),
+    it('삼성전자, 19조 M&A 효과', kst('2026-12-11T10:41:00'), 'neutral'), it('삼성전자 강세', kst('2026-12-10T15:00:00'), 'pos'), it('삼성전자 신고가', kst('2026-12-10T10:00:00'), 'pos'),
+    it('삼성전자 수주', kst('2026-12-10T09:10:00'), 'pos')], summary: { label: '호재 우세', tone: 'pos', pos: 3, neg: 2 } });
+  assert.deepEqual(headOf(), ['급락 관련 뉴스', 'neg', '악재 우세 (호재 0·악재 2)'], '그날 악재 2건');
+  // ④ 급등도 같은 규칙
+  rn(KR('108490', 5.5), { items: [it('로보티즈 휴머노이드 기대', kst('2026-12-11T09:20:00'), 'pos'), it('로보티즈 하락', kst('2026-12-10T14:00:00'), 'neg'), it('로보티즈 매도', kst('2026-12-10T13:00:00'), 'neg')],
+    summary: { label: '악재 우세', tone: 'neg', pos: 1, neg: 2 } });
+  assert.deepEqual(headOf(), ['급등 관련 뉴스', 'pos', '호재 우세 (호재 1·악재 0)'], '급등');
+  // ⑤ 미국은 뉴욕 날짜 — 정규장 마감 12/10 16:00(한국 12/11 06:00), 한국 날짜로 세면 뉴욕 아침 기사가 빠지고 결과가 달라짐
+  rn({ code: 'MSFT', market: 'US', currency: 'USD', changePct: -3.56, asOf: '2026-12-10T21:00:00.000Z' }, { items: [
+    it('Microsoft falls after hours', Date.parse('2026-12-11T01:00:00Z'), 'neg'), // 뉴욕 12/10 20:00 · 한국 12/11 10:00
+    it('Microsoft slides', Date.parse('2026-12-10T16:00:00Z'), 'neg'), // 뉴욕 12/10 11:00 · 한국 12/11 01:00
+    it('Microsoft opens lower', Date.parse('2026-12-10T14:00:00Z'), 'neg'), // 뉴욕 12/10 09:00 · 한국 12/10 23:00
+    it('Microsoft AI deal', Date.parse('2026-12-10T03:00:00Z'), 'pos'), // 뉴욕 12/9 22:00 — 전날
+  ], summary: { label: '악재 우세', tone: 'neg', pos: 1, neg: 3 } });
+  assert.deepEqual(headOf(), ['급락 관련 뉴스', 'neg', '악재 우세 (호재 0·악재 3)'], '미국은 뉴욕 날짜로');
+  // ⑥ 3% 안이면 예전대로(최근 뉴스·봇 요약·3건)
+  rn(KR('000720', 1), { items: [it('a', kst('2026-12-11T10:00:00'), 'neg'), it('b', kst('2026-12-10T10:00:00'), 'pos'), it('c', kst('2026-12-10T09:00:00'), 'pos'), it('d', kst('2026-12-10T08:00:00'), 'pos')],
+    summary: { label: '호재 우세', tone: 'pos', pos: 3, neg: 1 } });
+  assert.deepEqual(headOf(), ['최근 뉴스', 'pos', '호재 우세 (호재 3·악재 1)'], '3% 안');
+  assert.equal(rows(), 3, '3% 안은 3건');
+  // ⑦ 시세 시각을 모르면 예전 봇 요약 · ⑧ 기사 없음
+  rn(KR('066575', -3.55, null), { items: lg, summary: lgSum });
+  assert.deepEqual(headOf(), ['최근 뉴스', 'pos', '호재 우세 (호재 4·악재 0)'], '시세 시각 모름');
+  rn(KR('066575', -3.55), { items: [], summary: null });
+  assert.ok(el.innerHTML.startsWith('<div class="news-head"><span>최근 뉴스</span></div>') && el.innerHTML.includes('관련 뉴스를 찾지 못했습니다.'), '기사 없음 — ' + el.innerHTML);
+  // ⑨ 그날 기사는 보이는 5건 밖도 센다 · ⑩ 보이는 5건에 그날 것이 없으면 최근 뉴스
+  rn(KR('042660', -3.04, '2026-12-11T06:00:00.000Z'), { items: [0, 1, 2, 3, 4, 5].map((k) => it('수주' + k, kst(`2026-12-11T1${k}:00:00`), 'pos')).concat([it('악재', kst('2026-12-10T10:00:00'), 'neg')]),
+    summary: { label: '호재 우세', tone: 'pos', pos: 6, neg: 1 } });
+  assert.deepEqual(headOf(), ['급락 관련 뉴스', 'pos', '호재 우세 (호재 6·악재 0)'], '보이는 5건 밖도 셈');
+  rn(KR('042660', -3.04, '2026-12-11T06:00:00.000Z'), { items: [0, 1, 2, 3, 4].map((k) => it('전날' + k, kst(`2026-12-10T1${k}:00:00`), 'pos')).concat([it('그날', kst('2026-12-11T09:30:00'), 'neg')]),
+    summary: { label: '호재 우세', tone: 'pos', pos: 5, neg: 1 } });
+  assert.deepEqual(headOf(), ['최근 뉴스', 'pos', '호재 우세 (호재 5·악재 1)'], '보이는 5건에 그날 것 없음');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('그 거래일 기사만') && help.includes('그날 기사가 하나도 없는데 전날 기사를 ‘급락 관련’이라 부르지 않아요'), '설명서');
+});
 await test('정규장 종가 다시 맞춤(209차 — 11/30 15:31 회차의 네이버 값이 삼성전자·SK하이닉스는 아직 종가 동시호가 중 표시값이라 그대로 굳어 다음 날 아침까지 187,800원 +4.86%·1,201,000원 +8.20%(공식 191,700원 +7.04%·1,237,000원 +11.44%)): 마감 30분 뒤 새로 받은 일봉의 그날 종가가 다르면 그 값으로 — 등락·고가·저가·시간외·급등락 기록도 · 마감 30분 전·다른 날 받은 일봉, 그 회차에 못 받은 종목, 지난날 봉, 10% 넘게 다름은 그대로 · 수능일은 17시 뒤 · 일봉 받은 시각·종목 기록(못 받은 종목·보완한 종목 빼고)', async () => {
   const at = (hm, d = '2026-11-30') => T(`${d}T${hm}+09:00`), T930 = '2026-11-30T15:30:00+09:00';
   const lock = (code, price, prevClose, high, low, asOf = T930) => ({ code, market: 'KR', name: code, currency: 'KRW', ok: true, price, prevClose, change: price - prevClose,
