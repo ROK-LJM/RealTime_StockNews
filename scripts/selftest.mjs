@@ -9885,6 +9885,61 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test("사이드카 원인 진단 거르기(216차 — 211차 지시 전에 만든 12/11 진단 '코스피 매도 사이드카 발동에 따른 시장 패닉과 …로 급락'(삼성전자 11:55)·'코스피 급락 및 매도 사이드카 발동에 따른 약세'(현대차 12:10)가 오후에도 카드·급등락 기록에 남던 것): 사이드카·서킷브레이커를 원인으로 쓴 진단은 버리고 요인 줄은 그 줄만 뺌 · 그날 급등락 기록에도 안 지킴 · 시장 급락의 예로 쓴 것·지난 기록은 그대로", async () => {
+  src.resetState(); src.setAiBudget(null);
+  // 원인으로 씀 — 실제 진단·기록(12/11·12/4·11/23·11/20)과 꼴을 바꾼 글
+  for (const t of [
+    '코스피 매도 사이드카 발동에 따른 시장 패닉과 미국발 반도체 수출 규제 강화 우려로 급락', '코스피 급락 및 매도 사이드카 발동에 따른 약세', '코스피 4%대 급락 및 매도 사이드카 발동에 따른 투매',
+    '코스피 대폭락과 매도 사이드카 발령 여파로 급락', '앤트로픽 급락 여파와 코스피 사이드카 발동으로 7%대 급락', '코스닥 매도 사이드카 발동 여파와 JP모건 지분 축소 공시로 급락',
+    '코스피 서킷브레이커 발동으로 인한 투매에 급락', '서킷 브레이커 발동 영향으로 하락', '매도 사이드카 발동 등에 따른 투자심리 위축으로 하락', '사이드카 탓에 낙폭 확대',
+    '사이드카 발동 때문에 급락', '사이드카 발동의 여파로 하락', '사이드카 발동에 따라 투매가 이어지며 급락', '사이드카 발동으로 인해 하락',
+  ]) assert.equal(src.MA_CAUSE_RE.test(t), true, '원인으로 씀: ' + t);
+  // 원인 아님 — 시장 급락의 예·'속'·'함께'·결과로 씀·해제·'에도'·부풀린 말(114차가 따로 뗌)·조치 시각·장치 설명
+  for (const t of [
+    '코스피 매도 사이드카 발동 등 시장 급락과 대규모 인수 앞둔 차입 부담 우려로 급락', '코스닥 매수 사이드카 발동 속 JP모건 지분 취득 및 자사주 소각 호재로 급등',
+    '코스피 급등과 사이드카 발동 속 저가 매수세 유입으로 급반등', '코스피 급락에 따른 투자 심리 위축과 AI 산업 자금난 우려 부각으로 인한 SK하이닉스 급락',
+    '오늘 코스피가 매도 사이드카 발동과 함께 4% 넘게 급락한 거시적 충격 속에서', '시장 충격으로 인한 매도 사이드카 발동과 반도체주 급락', '사이드카 해제 뒤 낙폭 축소',
+    '사이드카 발동에도 실적 기대감에 상승', '코스피 서킷브레이커 수준의 급락과 프로그램 매도세에 하락', '09시 04분 코스피 매도 사이드카 발동',
+    '매도 사이드카 발동에 따른 프로그램 매도 호가 5분 정지', '서킷브레이커 발동으로 인한 거래 20분 정지',
+  ]) assert.equal(src.MA_CAUSE_RE.test(t), false, '원인 아님: ' + t);
+  // 봇 — 저장된 진단(AI 차례가 아니어도 — 몫 없음): 제목이 그러면 버림 · 요인 줄은 그 줄만 뺌 · 시장 급락의 예로 쓴 것은 그대로
+  const LIST = [['005930', '삼성전자'], ['000660', 'SK하이닉스'], ['278470', '에이피알']];
+  const PCT = { '005930': -4.2, '000660': -3.8, '278470': -2.3 };
+  const HY = '코스피 급락에 따른 투자 심리 위축과 AI 산업 자금난 우려 부각으로 인한 SK하이닉스 급락', AP = '코스피 매도 사이드카 발동 등 시장 급락과 대규모 인수 앞둔 차입 부담 우려로 급락';
+  const noRoom = (r) => { const b = bud.startBudget(null, NOW_KR), cap = Math.floor(bud.capacity(b, ['model-primary', 'model-fallback']) * b.fraction);
+    writeData(r, 'status.json', statusSeed({ 'model-primary': Math.ceil(cap / 2), 'model-fallback': Math.floor(cap / 2) })); };
+  const r1 = workspace(LIST.map(([code, name]) => ({ code, market: 'KR', name })));
+  writeData(r1, 'analysis.json', {
+    '005930': { headline: '코스피 매도 사이드카 발동에 따른 시장 패닉과 미국발 반도체 수출 규제 강화 우려로 급락', summary: 's', factors: ['코스피 4%대 급락 및 매도 사이드카 발동에 따른 투매', '미국 정부의 반도체 수출 규제 강화'], outlook: 'o', model: 'm', sig: '-4|x', at: NOW_KR - 10 * MIN, pv: src.ANALYSIS_PV },
+    '000660': { headline: HY, summary: 's', factors: ['코스피 매도 사이드카 발동에 따른 시장 전반의 투매', 'AI 산업 자금난 우려 부각', '09시 04분 코스피 매도 사이드카 발동'], outlook: 'o', model: 'm', sig: '-4|x', at: NOW_KR - 10 * MIN, pv: src.ANALYSIS_PV },
+    '278470': { headline: AP, lite: true, model: 'm', sig: '-2|x', at: NOW_KR - 10 * MIN, pv: src.ANALYSIS_PV },
+  });
+  noRoom(r1);
+  await pipeline(r1, { krPct: PCT, krAt: NOW_KR });
+  const a1 = read(r1, 'analysis.json');
+  assert.equal(a1['005930'], undefined, '사이드카를 원인으로 쓴 진단은 버림: ' + JSON.stringify(a1['005930']));
+  assert.deepEqual([a1['000660']?.headline, a1['000660']?.factors], [HY, ['AI 산업 자금난 우려 부각', '09시 04분 코스피 매도 사이드카 발동']], '요인 줄은 그 줄만 뺌');
+  assert.equal(a1['278470']?.headline, AP, '시장 급락의 예로 쓴 진단은 그대로');
+  // 급등락 기록 — 그날 기록에 남은 그런 AI 이유는 안 지킴(기사 없으면 시장 흐름) · 시장 급락의 예로 쓴 것은 그대로 · 지난 기록은 그대로(지난 데이터는 사용자 결정 뒤)
+  const none = () => text('<?xml version="1.0"?><rss><channel></channel></rss>');
+  const OLD = { d: '20261013', p: -6.07, r: '코스피 매도 사이드카 발동에 따른 시장 충격으로 급락', s: 'ai' };
+  const r2 = workspace(LIST.map(([code, name]) => ({ code, market: 'KR', name })));
+  writeData(r2, 'stocklist.json', { v: 2, kr: LIST.map(([code, name], i) => [code, name, 'KOSPI', i + 1]), us: [], meta: {} });
+  writeData(r2, 'moves.json', {
+    '005930': [{ d: '20261015', p: -4.2, r: '코스피 급락 및 매도 사이드카 발동에 따른 약세', s: 'ai' }, OLD],
+    '278470': [{ d: '20261015', p: -2.3, r: AP, s: 'ai' }],
+  });
+  noRoom(r2);
+  await pipeline(r2, { krPct: PCT, krAt: NOW_KR, idxPct: -4.79, news: none });
+  const m2 = read(r2, 'moves.json');
+  assert.deepEqual(m2['005930'], [{ d: '20261015', p: -4.2, r: '코스피 -4.79% 흐름 — 종목만의 이유 기사 없음', s: 'mkt' }, OLD], '그날 기록만 바꿈: ' + JSON.stringify(m2['005930']));
+  assert.deepEqual(m2['278470'], [{ d: '20261015', p: -2.3, r: AP, s: 'ai' }], '시장 급락의 예로 쓴 AI 이유는 그대로');
+  // 설명서
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('(종목 진단도 같아요 — ‘사이드카 발동에 따른 …’처럼 그 말을 원인으로 댄 종목 진단은 버리고 그날 급등락 기록에도 남기지 않으며, 요인 줄에 그렇게 쓴 줄은 그 줄만 빼요)'), '설명서');
+  src.resetState(); src.setAiBudget(null);
+});
+
 await test("큰 소식(215차): 지시문 — 내 종목 이름이 나오기만 하고 다른 일을 다룬 기사는 refs에 넣지 말라고 이름(12/11 11:30 '스페이스X-테슬라 합병 무산'에 스페이스X가 나올 뿐인 TSMC·AT&T 기사가 묶여 TSMC가 관련 종목에 붙었다) · 같은 사건이면 다른 종목 기사도 넣으라는 말(87차)은 그대로 · 설명서", async () => {
   src.resetState(); src.setAiBudget(null);
   const now = T('2026-12-11T11:30:00+09:00');

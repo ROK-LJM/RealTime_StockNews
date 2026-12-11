@@ -18,7 +18,7 @@ import {
   getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
   usCloseOf, usCloseWindow, usCloseDue, getUsCloseNews, usCloseHeads, aiUsClose, US_CLOSE_AHEAD, US_CLOSE_ROWS,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
-  aiNoCauseOf, noCauseLine, PROMO_RE, seedFullTitles, newsFeed, THEME_SESSION_AHEAD,
+  aiNoCauseOf, noCauseLine, PROMO_RE, MA_CAUSE_RE, seedFullTitles, newsFeed, THEME_SESSION_AHEAD,
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours, fastNews } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
@@ -602,7 +602,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     console.log(`  · 종합분석 대상 ${movers.length}건 — 신규 호출 ${calls}건${briefed ? `(한 줄 진단 묶음 1번 — ${briefed}종목)` : ''}, 다음 회차로 미룸 ${deferred + waited}건${waited ? `(한도 배분 대기 ${waited})` : ''}${kept ? ` · 2% 아래로 내려간 그날 진단 ${kept}건 유지` : ''}`);
     // 지금 등락과 반대 방향으로 끝맺은 진단은 남기지 않는다(96차 — 저장된 것도: 11/20 안랩 -4.16%에 '…동반 상승 기대감으로 관심 집중'). 없으면 다음 회차에 다시
     // 고객 행사·경품·ESG 평가를 원인으로 쓴 진단도 남기지 않는다(159차 — 12/7 SK텔레콤 +4.70% '여행 일정 등록 고객 대상 포인트 제공 이벤트로 상승' · 그런 기사는 이제 AI에 넘기지 않음)
-    for (const [c, d] of Object.entries(analysis)) { const q = quotesByCode[c]; if (d && q && q.ok && againstMove(d.headline, q.changePct)) { console.log(`    진단 버림(${c} ${q.changePct}% — 방향 반대): ${d.headline}`); delete analysis[c]; } else if (d && PROMO_RE.test(String(d.headline ?? ''))) { console.log(`    진단 버림(${c} — 고객 행사·ESG 평가가 원인): ${d.headline}`); delete analysis[c]; } }
+    // 사이드카·서킷브레이커를 원인으로 쓴 진단도 남기지 않고(216차 — 211차 지시 전에 만든 12/11 삼성전자 '코스피 매도 사이드카 발동에 따른 시장 패닉과 …로 급락'), 요인 줄에 그렇게 쓴 줄은 그 줄만 뺀다
+    for (const [c, d] of Object.entries(analysis)) { const q = quotesByCode[c]; if (d && q && q.ok && againstMove(d.headline, q.changePct)) { console.log(`    진단 버림(${c} ${q.changePct}% — 방향 반대): ${d.headline}`); delete analysis[c]; } else if (d && PROMO_RE.test(String(d.headline ?? ''))) { console.log(`    진단 버림(${c} — 고객 행사·ESG 평가가 원인): ${d.headline}`); delete analysis[c]; } else if (d && MA_CAUSE_RE.test(String(d.headline ?? ''))) { console.log(`    진단 버림(${c} — 사이드카·서킷브레이커가 원인): ${d.headline}`); delete analysis[c]; } else if (d && Array.isArray(d.factors) && d.factors.some((f) => MA_CAUSE_RE.test(String(f)))) { analysis[c] = { ...d, factors: d.factors.filter((f) => !MA_CAUSE_RE.test(String(f))) }; console.log(`    요인 줄 뺌(${c} — 사이드카·서킷브레이커가 원인)`); } }
     write('analysis.json', analysis);
   } catch (e) { console.error('  ✗ 종합분석 실패 — analysis.json 유지:', e.message); }
 
@@ -768,7 +769,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const oldItemD = old && old.s === 'disc' ? (disclosures[it.code]?.items || []).find((x) => x && x.title && cut(`[${x.tag || '공시'}] ${x.title}`) === old.r) : null;
           const oldDiscOk = !(old && old.s === 'disc' && (discDir(String(old.r ?? '').replace(/^\[[^\]]*\]\s*/, '')) === -Math.sign(q.changePct) || (oldItemD && oldItemD.date < discFrom)));
           const oldMktOk = !(old && old.s === 'mkt' && !mk); // 시장 흐름 이유는 지금도 시장 흐름 안일 때만(32차 — 시장보다 더 움직이면 그 폭의 새 이유로, 99차)
-          const oldAiOk = !(old && old.s === 'ai' && (aiNoCauseOf(old.r, q.changePct, ix) || PROMO_RE.test(String(old.r ?? '')))); // 예전에 남긴 AI 이유도 지금 지수와 맞지 않는 '재료 없이 시장 따라'(158차)·고객 행사·ESG 평가가 원인(159차)이면 안 지킨다
+          const oldAiOk = !(old && old.s === 'ai' && (aiNoCauseOf(old.r, q.changePct, ix) || MA_CAUSE_RE.test(String(old.r ?? '')) || PROMO_RE.test(String(old.r ?? '')))); // 예전에 남긴 AI 이유도 지금 지수와 맞지 않는 '재료 없이 시장 따라'(158차)·고객 행사·ESG 평가가 원인(159차)·사이드카·서킷브레이커를 원인으로 쓴 것(216차 — 그날 기록만 · 지난 기록은 그대로)이면 안 지킨다
           const oldRank = old && oldDiscOk && oldMktOk && oldAiOk && !(old.s === 'news' && !oldNewsOk) ? rankOf(old) : 0;
           const keep = old && oldRank > rankOf(why);
           const entry = { d: day, p: Math.round(q.changePct * 100) / 100, r: cut(String(keep ? old.r : why.r)), s: keep ? old.s : why.s };
