@@ -1306,6 +1306,7 @@ export function pickReasonNews(items, pct, day, ymd, names = [], now = null, kee
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
   return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && (prNews(it.title) || outlookNews(it.title))) && !(nameDir(it.title, names) === 0 && mktAlert(it.title) && (s > 0 || !alertDownOk(it.title))) && !(s < 0 && nameDir(it.title, names) === 0 && shortAlert(it.title))
+      && !(it.sentiment && it.sentiment.other) // 다른 회사가 그 종목에 대는 기사(221차 — 종목 뉴스 목록이 표시, markOtherDeals)는 그 종목 이유 아님
       && !(s && !keepUnknown && dir(it) === 0 && weakTitle(it.title)) // 방향 모를 약한 글(물음·전망·칼럼·나열)은 이유 아님 — 방향이 같은 약한 글만 맨 뒤(204차)
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         // 지난 날의 약한 글(나열·전망·물음·칼럼·추천 꼭지·매매 정리)도 오늘 이유 아님(138차 — 11/30 대덕전자 +9.74%가 11/29 '…삼성전기·대덕전자 눈여겨 봐라', 12/2 효성중공업이
@@ -1317,6 +1318,37 @@ export function pickReasonNews(items, pct, day, ymd, names = [], now = null, kee
       && !(day && otherDayLead(it.title, day)) // 'DD일, …'로 시작하는 기사는 그 날짜가 거래일일 때만(163차, 화면과 같음)
       && !(day && now != null && ymd(now) > day && Number.isFinite(it.pubMs) && ymd(it.pubMs) > day)) // 거래일이 지난 뒤엔 그 뒤에 나온 기사도 그날 이유 아님(134차)
     .map((it, i) => [tier(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2] || null;
+}
+
+// 다른 회사가 그 종목에 물건을 대거나 공사·주문을 따낸 기사(221차) — 12/11 16:20 새 소식 "태성, 심텍 'SOCAMM'용 동도금장비 46억 원 규모 수주"가 심텍에
+// '호재 · 수주'로 보였다(수주한 곳은 태성 — 심텍은 장비를 사는 쪽). 맨 앞 '회사, ' 다음에 그 종목 이름이 오고(과·와·에·향·(으)로부터·띄어쓰기가 이어질 때 — '현대차증권'은
+// 현대차가 아님) 첫 마디(…·...까지)에 공급·납품·수주·증축·벤더 말이 있으면 일은 앞 회사의 것 — 그 종목 뉴스에선 호재·악재로 세지 않고(중립, markOtherDeals) 오르내린
+// 이유로도 쓰지 않는다(other — pickReasonNews, 봇·화면). '디아이티, SK하이닉스와 479억 규모 제조장비 공급계약'(호재 · 계약)·'현림로봇, 삼성전기 공급 계약 체결에 주가 30% 급등'
+// (급등은 현림로봇 주가인데 삼성전기 이름 뒤 방향으로 읽혔다)·'삼성E&A, 삼성전기 세종 신공장 증설공사 수주…' 같은 10/20~12/11 제목 18,949건 중 41건(호재 26건 — 모두 앞 회사의 일).
+// 발주·구매·주문·요청처럼 사는 쪽이 움직인 말이 제목에 있으면 그대로('DHT홀딩스, 한화오션에 VLCC 발주·공급계약'은 한화오션이 대는 쪽) · 앞 회사가 그 종목 이름을 품거나
+// 그 안에 들면('HD현대, HD현대중공업에 …') 같은 집안이라 그대로 · 증권사·운용사·은행·정부·외국인·기관·개인·지수가 앞이면('키움증권, 한화오션 수주 모멘텀에 목표가 상향')
+// 그 종목 얘기라 그대로 · 큰 고객사가 앞이면('엔비디아, SK하이닉스와 HBM4 공급계약') 그 종목이 대는 쪽이라 그대로. 한 기사가 여러 내 종목에 걸리면 새 소식(newsFeed)은
+// 모두 사는 쪽일 때만 중립
+const DEAL_SUPPLY_RE = /공급|납품|수주|증축|벤더/;
+const DEAL_BUY_RE = /발주|구매|주문|요청/;
+const DEAL_NOT_MAKER_RE = /증권|운용|은행|정부|외국인|기관|개인|코스피|코스닥|증시|엔비디아|테슬라|애플|구글|마이크로소프트|아마존|메타|오픈AI|AMD|브로드컴|퀄컴/;
+export function otherDeal(title, names) {
+  const t = String(title ?? '').replace(/^\s*(?:\[[^\]]*\]\s*)+/, '').replace(/^["'“”‘’]+/, '');
+  const m = t.match(/^([가-힣A-Za-z0-9&.\-]{2,12}),\s*/);
+  const ns = (Array.isArray(names) ? names : []).filter((n) => typeof n === 'string' && n.length >= 2);
+  if (!m || DEAL_NOT_MAKER_RE.test(m[1]) || ns.some((n) => m[1].includes(n) || n.includes(m[1]))) return false;
+  const rest = t.slice(m[0].length);
+  const name = ns.filter((n) => rest.startsWith(n)).sort((a, b) => b.length - a.length)[0];
+  if (!name) return false;
+  const after = rest.slice(name.length);
+  return /^(?:과|와|에|향|(?:으)?로부터|\s)/.test(after) && DEAL_SUPPLY_RE.test(after.split(/…|\.{2,}/)[0]) && !DEAL_BUY_RE.test(t);
+}
+// 그 종목을 가리키는 이름들(otherDeal) — 종목 이름·우선주의 보통주 이름·줄임 이름(NEWS_ALIAS)
+export const dealNames = (item) => { const code = String(item?.code ?? '').trim(); return [...new Set([item?.name, krBaseName(item?.name || code, code), ...(NEWS_ALIAS[code] || [])])].filter((n) => typeof n === 'string' && n.length >= 2); };
+// 종목 뉴스 목록에서 다른 회사가 대는 기사를 중립으로(시세 안내 '시세'는 그대로) — other: 오르내린 이유에서 빼는 표(getNews)
+export function markOtherDeals(items, names) {
+  for (const it of Array.isArray(items) ? items : []) if (it && it.title && !(it.sentiment && it.sentiment.label === '시세') && otherDeal(it.title, names)) it.sentiment = { label: '중립', tone: 'neutral', score: 0, keywords: [], other: true };
+  return items;
 }
 
 // days: 찾을 기간(일) — 호출부가 그 종목의 마지막 거래일 기준으로 준다(43차, 평일 장중 2일 · 주말엔 금요일 기사까지)
@@ -1344,6 +1376,7 @@ export async function getNews(item, days = 2) {
       : await googleNews(`${enName || item.name || code} ${code} stock`, false, days, keep, keys, enName ? `${item.name || code} ${code} stock` : null, extra);
     // 시세 안내 기사의 '상승·하락'은 가격 설명일 뿐 호재·악재가 아니다 — '시세' 표시로 바꾸고 호재·악재 집계에서 뺀다
     for (const it of items) if (priceOnly(it.title)) it.sentiment = { label: '시세', tone: 'neutral', score: 0, keywords: [] };
+    markOtherDeals(items, dealNames(item)); // 다른 회사가 그 종목에 대는 기사는 중립 · 오르내린 이유에서도 뺌(221차)
     let pos = 0, neg = 0;
     for (const it of items) { if (it.sentiment.tone === 'pos') pos++; else if (it.sentiment.tone === 'neg') neg++; }
     const summary = { label: pos > neg ? '호재 우세' : neg > pos ? '악재 우세' : '중립', tone: pos > neg ? 'pos' : neg > pos ? 'neg' : 'neutral', pos, neg, total: items.length };
@@ -1381,7 +1414,7 @@ export function feedTone(s) {
 }
 const feedNorm = (t) => normTitle(String(t ?? '').replace(/[…!?:;|/]/g, '')); // 제목 비교 — normTitle(띄어쓰기·부호)에 말줄임·느낌표·물음표·쌍점·세로줄·빗금까지
 // news: 이번 회차 news.json · prev: 직전 feed.json · codes: 지금 내 종목(빠진 종목의 기사는 지움) → { items: [{ codes, title, source, link, pubMs, seen, tone, kw }] } 들어온 순
-export function newsFeed(news, prev, now = Date.now(), codes = null) {
+export function newsFeed(news, prev, now = Date.now(), codes = null, names = null) {
   const allow = Array.isArray(codes) ? new Set(codes) : null;
   const boot = !prev || !Array.isArray(prev.items);
   const keep = (x) => x && typeof x.title === 'string' && x.title.trim() && Array.isArray(x.codes) && Number.isFinite(x.seen) && Number.isFinite(x.pubMs) && x.seen <= now
@@ -1424,6 +1457,8 @@ export function newsFeed(news, prev, now = Date.now(), codes = null) {
       list.push(x); index(x);
     }
   }
+  // 다른 회사가 대는 기사(221차 — otherDeal)는 걸린 내 종목이 모두 사는 쪽일 때만 중립 — 이번 회차에 종목이 더 붙은 기사까지 회차 끝에 다시 매긴다(names: 종목별 이름 — fetch.mjs)
+  if (names) for (const x of list) Object.assign(x, x.codes.every((c) => otherDeal(x.title, names[c])) ? { tone: 'neu', kw: '' } : toneOf({ title: x.title, sentiment: retag(x.title) }));
   list.sort((a, b) => b.seen - a.seen || b.pubMs - a.pubMs || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
   return { items: list.slice(0, FEED_MAX) };
 }

@@ -2384,7 +2384,7 @@ await test("새로 들어온 소식(198차, 봇 — sources.mjs newsFeed·feedTo
   assert.equal(src.newsFeed({ ZZZ: { ok: true, items: [A1] } }, null, now, ['042660']).items.length, 0, '내 종목이 아닌 뉴스는 안 받음');
   // fetch.mjs — 직전 feed.json을 이어받아 바뀐 때만 씀 · 지문 목록에 feed.json
   const fetchJs = fs.readFileSync(new URL('./fetch.mjs', import.meta.url), 'utf8');
-  assert.ok(fetchJs.includes('newsFeed(news, prevFeed, now, items.map((it) => it.code))') && fetchJs.includes("if (JSON.stringify(feed) !== JSON.stringify(prevFeed)) write('feed.json', feed);"), 'feed.json 쓰기');
+  assert.ok(fetchJs.includes('newsFeed(news, prevFeed, now, items.map((it) => it.code), ') && fetchJs.includes("if (JSON.stringify(feed) !== JSON.stringify(prevFeed)) write('feed.json', feed);"), 'feed.json 쓰기');
   assert.ok(fetchJs.includes("newsFresh = await collect('news', '뉴스', 'news.json',") && fetchJs.includes('  if (newsFresh) {') && fetchJs.includes('    return good; // 새로 잘 받은 종목 수(198차'),'뉴스를 새로 받은 회차에만(다 실패한 회차는 그대로 — 전부 실패 시험)');
   assert.ok(util.MANIFEST_FILES.includes('feed.json'), '지문 목록');
 });
@@ -9885,6 +9885,134 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test("뉴스 호재·악재(221차 — 12/11 16:20 새 소식 \"태성, 심텍 'SOCAMM'용 동도금장비 46억 원 규모 수주\"가 심텍에 '호재 · 수주', '디아이티, SK하이닉스와 479억 규모 제조장비 공급계약'이 SK하이닉스에 '호재 · 계약'이었다 — 수주·공급한 곳은 앞 회사): 맨 앞 '회사, ' 다음에 그 종목 이름(+과·와·에·향·(으)로부터·띄어쓰기)이 오고 첫 마디에 공급·납품·수주·증축·벤더면 그 종목엔 중립·오르내린 이유 아님(봇·화면) · 발주·구매·주문·요청·증권사·지수·큰 고객사·같은 집안은 그대로 · 새 소식은 걸린 종목이 모두 사는 쪽일 때만 중립", async () => {
+  const od = (t, names) => src.otherDeal(t, names);
+  const N = { 심텍: ['심텍'], 닉스: ['SK하이닉스', '하이닉스', '삼전닉스'], 중공업: ['HD현대중공업', '현대중공업', 'HD현대중'], 엔솔: ['LG에너지솔루션', 'LG엔솔', '엘지에너지솔루션'],
+    대덕: ['대덕전자'], SKT: ['SK텔레콤'], 에어로: ['한화에어로스페이스', '한화에어로'], 삼전: ['삼성전자', '삼전'], 전기: ['삼성전기'], 현대차: ['현대차', '현대자동차'], 오션: ['한화오션'],
+    솔루션: ['한화솔루션'], 건설: ['현대건설'], EA: ['삼성E&A', '삼성이앤에이', '삼성엔지니어링'], 휴림: ['휴림로봇'] };
+  // 실제 제목(10/20~12/11 기사 모음·12/11 새 소식) — 다른 회사가 그 종목에 대는 기사
+  for (const [t, k] of [
+    ["태성, 심텍 'SOCAMM'용 동도금장비 46억 원 규모 수주", '심텍'],
+    ['[속보] 태성, 심텍과 45억9200만원 규모 공급계약…지난해 매출액 대비 12.13%', '심텍'],
+    ['태성, 심텍에 46억 동도금장비 공급…AI 서버 시장 공략', '심텍'],
+    ['디아이티, SK하이닉스와 479억 규모 제조장비 공급계약', '닉스'],
+    ['[속보] 디아이티, SK하이닉스와 478억8000만원 규모 공급계약…지난해 매출액 대비 44.37%', '닉스'],
+    ['디아이티, SK하이닉스에 479억원 규모 반도체 장비 공급', '닉스'],
+    ['동성화인텍, HD현대중공업과 1923억원 규모 LNG운반선 보냉자재 공급계약', '중공업'],
+    ['오토콘시스템, HD현대중공업 울산 미포 사업장에 산업용 청소로봇 ‘MT1’ 납품', '중공업'],
+    ['[특징주] 엘앤에프, LG에너지솔루션과 1조350억원 규모 LFP 양극재 공급계약', '엔솔'],
+    ['포스코퓨처엠, LG에너지솔루션과 배터리 소재 공급 확대 추진', '엔솔'],
+    ['성도이엔지, 대덕전자와 1105억원 규모 B1 증축 프로젝트 계약 체결', '대덕'],
+    ['한미글로벌, 대덕전자 B1 증축·주차타워 신축공사 595억원 수주', '대덕'],
+    ['[특징주] 네이블, SK텔레콤과 19억 규모 공급계약', 'SKT'],
+    ['아이엘로보틱스, SK텔레콤에 휴머노이드 로봇 ‘아이엘봇 H2’ 공급', 'SKT'],
+    ['에이스테크, 한화에어로스페이스 신규 벤더 진입…소형 무기체계용 항재밍 안테나 수주', '에어로'],
+    ["금호타이어, 한화에어로 다목적 무인차량에 '에어리스 타이어' 공급", '에어로'],
+    ["아이씨에이치, 삼성전자 1차 벤더 등록…주가 상한가 '급등'", '삼전'],
+    ['[공시 Pick] 테크윙, 삼성전자와 85억 규모 HBM 검사장비 공급계약에 1%대 상승', '삼전'],
+    ['레인보우로보틱스, 삼성전자 로봇 공급 확대 기대…목표가 68만원-iM', '삼전'],
+    ['[특징주] 삼성E&A, 삼성전기 신공장 증설 수주…주가 7.6%↑', '전기'],
+    ['삼성E&A, 삼성전기 세종 신공장 증설공사 수주…7103억원 규모', '전기'],
+    ['현림로봇, 삼성전기 공급 계약 체결에 주가 30% 급등', '전기'],
+    ['휴림로봇, 삼성전기 장비용 로봇 공급 소식에 장중 상한가', '전기'],
+    ["비아트론, 삼성전기향 '유리기판 핵심' 공급 '주목'…글로벌 톱티어와 3D 디램 장비 '동행'까지", '전기'],
+    ['계양전기, 현대차 부품 공급업체 선정에 상한가', '현대차'],
+    ['[코스피 현미경 분석] 한온시스템, 현대차 EV 플랫폼 수주 등으로 주가 탄력?', '현대차'],
+    ['[모닝 리포트] "나무가, 현대차 로봇 공급망 진입 기대…피지컬 AI 수혜"', '현대차'],
+    // 지어낸 제목 — (으)로부터
+    ['태성, 심텍으로부터 46억 장비 수주', '심텍'],
+  ]) assert.equal(od(t, N[k]), true, t);
+  for (const [t, k] of [
+    // 같은 제목도 앞 회사가 내 종목이면 그 종목 일 — 그대로
+    ['삼성E&A, 삼성전기 세종 신공장 증설공사 수주…7103억원 규모', 'EA'],
+    ['휴림로봇, 삼성전기 장비용 로봇 공급 소식에 장중 상한가', '휴림'],
+    // 실제 제목 — 사는 쪽이 앞이거나 공급·수주 말이 첫 마디에 없음
+    ['세방전지, 한화솔루션과 태양광 전력 장기 구매계약…2027년부터 창원공장에 공급', '솔루션'],
+    ['JP모건, 한화오션 VLCC 추가 발주... 12척·15억5000만달러 계약', '오션'],
+    ['DHT홀딩스, 한화오션에 VLCC 1척 추가 발주', '오션'],
+    ['엔비디아, 삼성전기와 기판 신규계약…내년 매출성장률 75%로 상향', '전기'],
+    ['GS건설, 현대건설·현대ENG와 건설로봇 도입 ‘맞손’', '건설'],
+    // 지어낸 제목 — 사는 쪽 말(발주·구매·주문·요청)
+    ['DHT홀딩스, 한화오션에 VLCC 발주·공급계약 체결', '오션'],
+    ['세방전지, 한화솔루션과 태양광 전력 공급 구매계약', '솔루션'],
+    ['HP, 삼성전자에 SSD 공급 추가 주문', '삼전'],
+    ['현대차, 삼성전기에 전장 부품 공급 요청', '전기'],
+    // 앞이 회사가 아님(증권사·운용사·은행·정부·외국인·기관·개인·지수)·큰 고객사
+    ['키움증권, 한화오션 수주 모멘텀에 목표가 상향', '오션'],
+    ['라이프운용, 삼성전자 납품 비리 의혹 제기', '삼전'],
+    ['산업은행, 한화오션 수주 지원', '오션'],
+    ['정부, 한화오션에 함정 MRO 수주 지원', '오션'],
+    ['외국인, 한화오션 수주 기대에 순매수', '오션'],
+    ['기관, 삼성전기 공급 기대에 순매수', '전기'],
+    ['개인, 한화오션 수주 소식에 순매수', '오션'],
+    ['코스피, 삼성전자 공급 우려에 하락', '삼전'],
+    ['코스닥, 심텍 수주 소식에 반등', '심텍'],
+    ['증시, 한화오션 수주 기대감', '오션'],
+    ['엔비디아, SK하이닉스와 HBM4 공급계약 체결', '닉스'],
+    ['테슬라, LG에너지솔루션과 배터리 공급계약 체결', '엔솔'],
+    ['애플, 삼성전자에 메모리 공급 확대', '삼전'],
+    // 같은 집안(앞 회사가 그 이름을 품거나 그 안에 듦) · 이름 뒤에 다른 말(현대차증권) · 첫 마디 밖(…·...) · 다른 종목
+    ['HD현대, HD현대중공업에 AI 설루션 공급', '중공업'],
+    ['한화오션에코텍, 한화오션에 선박 부품 공급', '오션'],
+    ['SK쉴더스, 현대차증권과 보안관제 공급계약', '현대차'],
+    ['태성, 심텍 주가 반등…장비 수주 기대', '심텍'],
+    ['태성, 심텍 주가 반등...장비 수주 기대', '심텍'],
+    ['태성, 하나마이크론에 장비 공급', '심텍'],
+  ]) assert.equal(od(t, N[k]), false, t);
+  assert.equal(od('동성화인텍, HD현대중공업과 1923억원 규모 LNG운반선 보냉자재 공급계약', ['HD현대중', 'HD현대중공업']), true, '긴 이름 먼저(HD현대중보다 HD현대중공업)');
+  assert.equal(od('태성, 심텍에 장비 공급', []), false); assert.equal(od('태성, 심텍에 장비 공급', null), false); assert.equal(od(null, ['심텍']), false);
+  // 그 종목을 가리키는 이름들 — 종목 이름·보통주 이름·줄임 이름
+  assert.deepEqual(src.dealNames({ code: '329180', name: 'HD현대중공업', market: 'KR' }), ['HD현대중공업', '현대중공업', 'HD현대중']);
+  assert.deepEqual(src.dealNames({ code: '066575', name: 'LG전자우', market: 'KR' }), ['LG전자우', 'LG전자']);
+  // 종목 뉴스 표시 — 중립 + 이유에서 빼는 표 · 그 종목 일은 그대로 · 시세 안내는 그대로
+  const A1 = "태성, 심텍 'SOCAMM'용 동도금장비 46억 원 규모 수주", A2 = '심텍, SOCAMM용 기판 수주 확대에 급등', A3 = '[속보] 태성, 심텍과 45억9200만원 규모 공급계약…지난해 매출액 대비 12.13%';
+  assert.deepEqual([src.tagSentiment(A1).label, src.tagSentiment(A1).keywords], ['호재', ['수주']], '제목만으론 호재');
+  const marked = src.markOtherDeals([{ title: A1, sentiment: src.tagSentiment(A1) }, { title: A2, sentiment: src.tagSentiment(A2) }, { title: A3, sentiment: { label: '시세', tone: 'neutral', score: 0, keywords: [] } }], ['심텍']);
+  assert.deepEqual(marked.map((x) => [x.sentiment.label, !!x.sentiment.other]), [['중립', true], ['호재', false], ['시세', false]]);
+  assert.deepEqual(marked[0].sentiment, { label: '중립', tone: 'neutral', score: 0, keywords: [], other: true });
+  const srcText = fs.readFileSync(new URL('./sources.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const g0 = srcText.indexOf('export async function getNews('), g1 = srcText.indexOf("if (priceOnly(it.title)) it.sentiment = { label: '시세'", g0),
+    g2 = srcText.indexOf('markOtherDeals(items, dealNames(item));', g0), g3 = srcText.indexOf('let pos = 0, neg = 0;', g0);
+  assert.ok(g0 > 0 && g1 > g0 && g2 > g1 && g3 > g2, 'getNews — 시세 안내 표시 뒤·호재/악재 셈 앞에');
+  // 새 소식 — 걸린 내 종목이 모두 사는 쪽이면 중립(목록에서 빠진 뒤 다시 매길 때도) · 그 종목 일인 종목이 하나라도 걸리면 호재 그대로
+  const now = T('2026-12-11T16:25:00+09:00'), MIN = 60e3;
+  const NAMES = { '222800': ['심텍'], '009150': ['삼성전기'], '028050': N.EA };
+  const it1 = { title: A1, source: '전자신문', link: 'https://x/a1', pubMs: now - 5 * MIN, sentiment: src.tagSentiment(A1) };
+  const f1 = src.newsFeed({ '222800': { ok: true, items: src.markOtherDeals([{ ...it1 }], NAMES['222800']) } }, { items: [] }, now, ['222800'], NAMES);
+  assert.deepEqual(f1.items.map((x) => [x.title, x.tone, x.kw]), [[A1, 'neu', '']]);
+  const f2 = src.newsFeed({ '222800': { ok: true, items: [] } }, f1, now + 5 * MIN, ['222800'], NAMES);
+  assert.deepEqual(f2.items.map((x) => [x.tone, x.kw]), [['neu', '']], '목록에서 빠진 뒤 다시 매겨도 중립');
+  const f2b = src.newsFeed({ '222800': { ok: true, items: [] } }, f1, now + 5 * MIN, ['222800']);
+  assert.deepEqual(f2b.items.map((x) => [x.tone, x.kw]), [['pos', '수주']], '종목별 이름이 없으면 예전대로(제목만)');
+  const E = '삼성E&A, 삼성전기 세종 신공장 증설공사 수주…7103억원 규모';
+  const e1 = { title: E, source: '연합뉴스', link: 'https://x/e', pubMs: now - 10 * MIN, sentiment: src.tagSentiment(E) };
+  const news2 = { '009150': { ok: true, items: src.markOtherDeals([{ ...e1 }], NAMES['009150']) }, '028050': { ok: true, items: src.markOtherDeals([{ ...e1 }], NAMES['028050']) } };
+  assert.deepEqual([news2['009150'].items[0].sentiment.label, news2['028050'].items[0].sentiment.label], ['중립', '호재']);
+  const f3 = src.newsFeed(news2, { items: [] }, now, ['009150', '028050'], NAMES);
+  assert.deepEqual(f3.items.map((x) => [x.codes, x.tone, x.kw]), [[['009150', '028050'], 'pos', '수주']], '삼성E&A의 수주 — 호재 그대로(이번 회차에 종목이 더 붙은 기사도)');
+  const f4 = src.newsFeed({ '009150': news2['009150'] }, { items: [] }, now, ['009150'], NAMES);
+  assert.deepEqual(f4.items.map((x) => [x.codes, x.tone]), [[['009150'], 'neu']], '삼성전기만 걸리면 중립');
+  const fetchJs = fs.readFileSync(new URL('./fetch.mjs', import.meta.url), 'utf8');
+  assert.ok(fetchJs.includes('newsFeed(news, prevFeed, now, items.map((it) => it.code), Object.fromEntries(items.map((it) => [it.code, dealNames(it)])))'), 'fetch.mjs가 종목별 이름을 넘김');
+  // 오르내린 이유 — 다른 회사가 대는 기사(표 other)는 그 종목 이유 아님 · 봇과 화면 같음
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(`${block}; ({ pickReasonNews })`, {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const D = T('2026-12-11T10:20:00+09:00');
+  const both = (list, pct, names) => { const a = src.pickReasonNews(list, pct, '20261211', kst, names), b = f.pickReasonNews(list, pct, '20261211', kst, names); assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음'); return a?.title ?? null; };
+  const H1 = '현림로봇, 삼성전기 공급 계약 체결에 주가 30% 급등', H2 = '디아이티, SK하이닉스와 479억 규모 제조장비 공급계약', H3 = '삼성전기, AI 기판 수요에 6% 급등';
+  const raw = (t) => ({ title: t, pubMs: D, sentiment: src.tagSentiment(t) });
+  assert.equal(both([raw(H1)], 5.2, ['삼성전기']), H1, '예전 — 현림로봇 급등이 삼성전기 오른 이유로 읽힘');
+  assert.equal(both(src.markOtherDeals([raw(H1)], ['삼성전기']), 5.2, ['삼성전기']), null, '삼성전기 오른 날 이유 아님');
+  assert.equal(both([{ ...raw(H2), sentiment: { label: '중립', tone: 'neutral', score: 0, keywords: [] } }], -4.1, ['SK하이닉스']), H2, '중립 표시만으론 내린 날 방향 모를 기사로 남음');
+  assert.equal(both(src.markOtherDeals([raw(H2)], ['SK하이닉스']), -4.1, ['SK하이닉스']), null, 'SK하이닉스 내린 날 이유 아님');
+  assert.equal(both([...src.markOtherDeals([raw(H1)], ['삼성전기']), raw(H3)], 5.2, ['삼성전기']), H3, '그 종목 기사는 그대로');
+  // 설명서
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes("다른 낱말 속 글자는 세지 않아요. ‘태성, 심텍 SOCAMM용 장비 46억 수주’·‘디아이티, SK하이닉스와 479억 공급계약’처럼 맨 앞 <b>다른 회사가 내 종목에 물건을 대거나 공사를 따낸</b> 기사는 그 종목에는 중립이고 오르내린 이유로도 쓰지 않아요(일은 앞 회사의 것 — ‘한화오션에 VLCC 발주’처럼 사는 쪽이 움직인 말이 있으면 그대로)."), '설명서');
+});
 await test("뉴스 호재·악재(220차 — 'What Will Decide Apple Stock As Memory Costs Rise?'·'…AI Spending Soars…'·'…Treasury Yields Jump…'가 rise·soar·jump로, 'Nvidia stock erases most of Jensen Huang return gains…'·'Why Nvidia Stock Gave Back Some Gains Today'·'AMD’s Nvidia Rally Fades…'가 gains·rally로, 'Plug Power's $192 Million Paper Gain Masks…'가 gain으로 호재였다): 영어 제목의 주가가 아닌 것(비용·지출·금리·재고·스프레드·공매도 잔고·거품)이 오른다는 말·오른 몫을 내준 말(erase·give back·give up·pare·reverse … gains, rally fades·cools·stalls)·장부상 이익(paper·accounting·noncash·fair value·one-time gain)은 안 셈", async () => {
   const tg = (t) => { const s = src.tagSentiment(t); return [s.tone, s.keywords.join(',')]; };
   for (const [t, want] of [

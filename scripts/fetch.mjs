@@ -18,7 +18,7 @@ import {
   getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
   usCloseOf, usCloseWindow, usCloseDue, getUsCloseNews, usCloseHeads, aiUsClose, US_CLOSE_AHEAD, US_CLOSE_ROWS,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
-  aiNoCauseOf, noCauseLine, PROMO_RE, MA_CAUSE_RE, seedFullTitles, newsFeed, THEME_SESSION_AHEAD,
+  aiNoCauseOf, noCauseLine, PROMO_RE, MA_CAUSE_RE, seedFullTitles, newsFeed, dealNames, THEME_SESSION_AHEAD,
 } from './sources.mjs';
 import { startBudget, toStored, totalUsed, capacity, inSession, isKrSession, nextAllowanceAt, closedCheckDay, usExtWindow, usAfterPostSameDay, krHours, fastNews } from './aibudget.mjs';
 import { validateWatchlist, writeJsonAtomic, analysisSig, sigMove, nearSig, newsOnlySig, manifestOf, prevWeekday } from './util.mjs';
@@ -436,7 +436,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   //      뉴스를 새로 받은 회차에만 고친다(뉴스 차례가 아니거나 다 실패한 회차는 그대로 — 3시간 지난 줄은 화면이 거른다) · 바뀐 게 없으면 쓰지 않는다(받은 시각을 적지 않아서)
   if (newsFresh) {
     try {
-      const prevFeed = readJson('feed.json'), feed = newsFeed(news, prevFeed, now, items.map((it) => it.code));
+      const prevFeed = readJson('feed.json'), feed = newsFeed(news, prevFeed, now, items.map((it) => it.code), Object.fromEntries(items.map((it) => [it.code, dealNames(it)])));
       if (JSON.stringify(feed) !== JSON.stringify(prevFeed)) write('feed.json', feed);
       console.log(`  · 새로 들어온 소식 ${feed.items.length}건(3시간)`);
     } catch (e) { console.error('  ✗ 새로 들어온 소식 실패 — feed.json 유지:', e.message); }

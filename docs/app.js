@@ -927,6 +927,7 @@ function pickReasonNews(items, pct, day, ymd, names = [], now = null, keepUnknow
   const tier = (it) => (/\[(?:ET|美|미국\s?)?특징주\]/.test(it.title) && s && dir(it) === s && Number.isFinite(it.pubMs) && ymd(it.pubMs) === day ? 0
     : weakTitle(it.title) ? 3 : s && dir(it) === s ? (moveWhy(it.title, names) ? 1 : 1.5) : 2);
   return (Array.isArray(items) ? items : []).filter((it) => it && it.title && !priceOnly(it.title) && !LISTING_RE.test(it.title) && !DISC_ROUNDUP_RE.test(it.title) && !CSR_RE.test(it.title) && !laborNews(it.title) && !(s && dir(it) === -s) && !(s < 0 && dir(it) === 0 && (prNews(it.title) || outlookNews(it.title))) && !(nameDir(it.title, names) === 0 && mktAlert(it.title) && (s > 0 || !alertDownOk(it.title))) && !(s < 0 && nameDir(it.title, names) === 0 && shortAlert(it.title))
+      && !(it.sentiment && it.sentiment.other) // 다른 회사가 그 종목에 대는 기사(221차 — 봇이 종목 뉴스 목록에 표시)는 그 종목 이유 아님(봇과 같음)
       && !(s && !keepUnknown && dir(it) === 0 && weakTitle(it.title)) // 방향 모를 약한 글은 이유 아님 — 방향이 같은 약한 글만 맨 뒤(204차, 봇과 같음)
       && !(Number.isFinite(it.pubMs) && ymd(it.pubMs) < day && (PAST_MOVE_RE.test(it.title) || dir(it) !== s // 지난 거래일 시세 기사·방향이 같지 않은 지난 기사는 오늘 이유 아님(97차)
         || (weakTitle(it.title) && !REPORT_RE.test(it.title)))) // 지난 날의 약한 글도 오늘 이유 아님 — 증권사 리포트 요약은 그대로(138차, 봇과 같음)
