@@ -9885,6 +9885,20 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test("큰 소식(215차): 지시문 — 내 종목 이름이 나오기만 하고 다른 일을 다룬 기사는 refs에 넣지 말라고 이름(12/11 11:30 '스페이스X-테슬라 합병 무산'에 스페이스X가 나올 뿐인 TSMC·AT&T 기사가 묶여 TSMC가 관련 종목에 붙었다) · 같은 사건이면 다른 종목 기사도 넣으라는 말(87차)은 그대로 · 설명서", async () => {
+  src.resetState(); src.setAiBudget(null);
+  const now = T('2026-12-11T11:30:00+09:00');
+  const n = (title, h) => ({ title, pubMs: now - h * 3600e3, link: 'https://news.example.com/' + encodeURIComponent(title), source: '테스트일보' });
+  const heads = src.themeHeads([{ code: '005930', name: '삼성전자', market: 'KR' }, { code: '000660', name: 'SK하이닉스', market: 'KR' }],
+    { '005930': { items: [n('삼성전자 새 공장 착공', 1), n('엔비디아 호실적에 삼성전자 상승', 2)] }, '000660': { items: [n('SK하이닉스, 엔비디아 호실적에 급등', 2)] } }, now);
+  NET.routes = routes({ gemini: () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [] }) }] } }] }) }); NET.calls = []; NET.bodies = []; NET.blocked = [];
+  await src.aiThemes(heads, now);
+  const prompt = JSON.parse(NET.bodies.find((b, i) => isGemini(NET.calls[i]))).contents[0].parts[0].text;
+  assert.ok(prompt.includes('내 종목 이름이 나오기만 하고 다른 일을 다룬 기사는 같은 사건이 아니니 넣지 말 것 — 관련 종목이 잘못 붙는다(예: 두 회사 합병 무산 소식에 한 회사 이름이 나올 뿐 다른 회사의 공급망·목표가를 다룬 기사)'), '다른 일 기사는 빼라: ' + prompt);
+  assert.ok(prompt.includes('다른 내 종목에 걸린 기사도 같은 사건이면 모두 refs에 넣을 것'), '같은 사건이면 넣으라는 말(87차)은 그대로');
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('봇이 내 종목들의 기사 제목을 AI로 사건별로 묶어요(내 종목 이름이 나오기만 하고 다른 일을 다룬 기사는 묶지 말라고 일러요 — 관련 종목이 잘못 붙지 않게)'), '설명서');
+});
 await test("뉴스 호재·악재 — 공시 말 '자기주식'은 자사주와 같은 호재 말 · 자사주를 내놓는 말(처분·매각·교환사채·출연)과 매입·취득 '완료'는 호재 아님(214차 — 12/11 '주가 안정 총력 한미반도체, 자기주식 200억 취득 추진'이 새 소식 중립 칸에, '[속보] 현대차, 임금협상 주식 지급 위해 자사주 91만7385주 처분…'은 '자사주'로 호재였다)", () => {
   const tk = (t) => { const s = src.tagSentiment(t); return [s.tone, s.keywords.join(',')]; };
   // ① '자기주식'(공시 말)은 '자사주'와 같은 호재 낱말 — 취득·소각 결정
