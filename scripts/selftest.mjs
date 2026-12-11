@@ -2952,6 +2952,9 @@ await test('이유(99차): 지수와 같은 방향으로 더 움직인 종목은
   news('지금이 한화솔루션(KRX:009830)을 살펴볼 적기일까요?');
   assert.ok(cell(-6.59).includes('코스피 -5.37%보다 1.22%p 더 하락 — 종목만의 이유 기사 없음(AI 대기)'), cell(-6.59));
   assert.ok(cell(-6.59, '한화솔루션', false).includes('— 종목만의 이유 기사 없음(AI 꺼 둠)'), 'AI 꺼 둔 종목: ' + cell(-6.59, '한화솔루션', false));
+  // 방향 모를 약한 글은 204차부터 이유에서 아예 빠지므로 같은 방향 물음 글로도 — 그 글보다 시장보다 더 움직인 폭(preferMarket)
+  news('한화솔루션 급락…지금이 살펴볼 적기일까요?');
+  assert.ok(cell(-6.59).includes('코스피 -5.37%보다 1.22%p 더 하락 — 종목만의 이유 기사 없음'), '같은 방향 물음 글보다도 시장보다 더 움직인 폭(204차): ' + cell(-6.59));
   news("\"없어서 못 판다\" 미국 전력망 슈퍼사이클… 효성중공업·LS ELECTRIC '잭팟' 터지나");
   assert.ok(cell(-9.35, 'LS ELECTRIC').includes('코스피 -5.37%보다 3.98%p 더 하락'), "'…나'로 끝나는 물음 → 시장 흐름: " + cell(-9.35, 'LS ELECTRIC'));
   news('한화솔루션, 마천1구역 입찰 불참');
@@ -2965,7 +2968,9 @@ await test('이유(99차): 지수와 같은 방향으로 더 움직인 종목은
   ip = -0.5;
   assert.ok(cell(-5).includes('아직 이유 정보가 없어요(뉴스·공시·AI 대기)') && cell(-5, 'x', false).includes('아직 이유 정보가 없어요(뉴스·공시 대기 · AI 꺼 둠)'), '지수가 1% 안쪽이면 예전처럼 · AI 꺼 둔 종목');
   news('지금이 한화솔루션(KRX:009830)을 살펴볼 적기일까요?');
-  assert.ok(cell(-5).includes('살펴볼 적기일까요?'), '지수가 1% 안쪽이면 물음 글도 마지막 이유로 그대로');
+  assert.ok(!cell(-5).includes('살펴볼 적기일까요?') && cell(-5).includes('아직 이유 정보가 없어요'), '지수가 1% 안쪽이어도 방향 모를 물음 글은 이유 아님(204차): ' + cell(-5));
+  news('한화솔루션 급락…지금이 살펴볼 적기일까요?');
+  assert.ok(cell(-5).includes('살펴볼 적기일까요?'), '방향이 같은 물음 글은 마지막 이유로 그대로(204차)');
   // '…나'로 끝나는 물음 — 봇·화면 같게(실제 10/20~11/20 제목) · 증권사 출처 '-하나'·'늘어나'·가운데 물음은 아님
   for (const [t, w] of [["\"없어서 못 판다\" 미국 전력망 슈퍼사이클… 효성중공업·LS ELECTRIC '잭팟' 터지나", true], ['SK하이닉스, 저점서 20% 반등…주가 재평가 본격화하나', true],
     ['“삼전 31만원 vs 67만원·닉스 160만원 vs 470만원”…누구 말 믿어야 하나', true], ['"한화오션, 환율·일회성 비용에 3분기 실적 부진…목표가↓"-하나', false],
@@ -2986,7 +2991,7 @@ await test('이유(99차): 지수와 같은 방향으로 더 움직인 종목은
   const mv = (root) => read(root, 'moves.json')['005930'][0];
   const ws = () => { const r = workspace(); writeData(r, 'stocklist.json', list); return r; };
   const BEY = '코스피 -6.00%보다 2.00%p 더 하락 — 종목만의 이유 기사 없음';
-  for (const tail of [', 지금 살펴볼 적기일까요?', ', 미국에 공장 짓나']) {
+  for (const tail of [', 지금 살펴볼 적기일까요?', ', 미국에 공장 짓나', ' 급락…지금 살펴볼 적기일까요?']) { // 마지막은 같은 방향 물음 글(204차 — 방향 모를 약한 글은 이유에서 아예 빠짐)
     const r = ws();
     await pipeline(r, { ...base, krPct: { '005930': -8, '000660': 0.3 }, news: newsOf(tail) });
     assert.deepEqual(mv(r), { d: '20261015', p: -8, r: BEY, s: 'mkt' }, '물음 제목뿐 → 시장보다 더 움직인 폭: ' + tail);
@@ -2995,6 +3000,10 @@ await test('이유(99차): 지수와 같은 방향으로 더 움직인 종목은
   writeData(r2, 'moves.json', { '005930': [{ d: '20261015', p: -7, r: '삼성전자, 미국에 공장 짓나', s: 'news' }] });
   await pipeline(r2, { ...base, krPct: { '005930': -8, '000660': 0.3 }, news: newsOf('') });
   assert.deepEqual([mv(r2).r, mv(r2).s], [BEY, 'mkt'], '예전 물음 제목 이유도 → 시장보다 더 움직인 폭');
+  const r2b = ws(); // 같은 방향 물음 글(204차 — 방향 모를 약한 글은 다시 볼 때 이미 빠짐)
+  writeData(r2b, 'moves.json', { '005930': [{ d: '20261015', p: -7, r: '삼성전자 급락…미국에 공장 짓나', s: 'news' }] });
+  await pipeline(r2b, { ...base, krPct: { '005930': -8, '000660': 0.3 }, news: newsOf('') });
+  assert.deepEqual([mv(r2b).r, mv(r2b).s], [BEY, 'mkt'], '예전 같은 방향 물음 제목 이유도 → 시장보다 더 움직인 폭(204차)');
   const r3 = ws();
   await pipeline(r3, { ...base, idxPct: 6, krPct: { '005930': 8, '000660': 0.3 }, news: newsOf('') });
   assert.deepEqual([mv(r3).r, mv(r3).s], ['코스피 +6.00%보다 2.00%p 더 상승 — 종목만의 이유 기사 없음', 'mkt'], '오른 날');
@@ -5492,6 +5501,9 @@ await test("왜 움직였나(143차): 국내 종목의 업종 대표 ETF가 간�
   assert.ok(f.whyCell(q('053800', 11.39), flat).includes('보안 솔루션 수요 기대에 급등'), '같은 방향 기사는 그대로');
   ctx.state.news['053800'] = { items: [{ title: '안랩·라온시큐어 주가 전망, 지지선 지킬까?', pubMs: now - 600e3, sentiment: { label: '중립', tone: 'neutral' } }] };
   assert.ok(f.whyCell(q('053800', 11.39), flat).includes(US_LINE), '약한 글보다 간밤 미국 업종');
+  // 방향 모를 약한 글은 204차부터 이유에서 아예 빠지므로 같은 방향(호재 태그) 약한 글로도 — 그 글보다 간밤 미국 업종(preferMarket)
+  ctx.state.news['053800'] = { items: [{ title: '안랩·라온시큐어 주가 전망, 지지선 지킬까?', pubMs: now - 600e3, sentiment: { label: '호재', tone: 'pos' } }] };
+  assert.ok(f.whyCell(q('053800', 11.39), flat).includes(US_LINE), '같은 방향 약한 글보다도 간밤 미국 업종(204차)');
   ctx.state.news['053800'] = { items: [] };
   // 시장 흐름 안이면 시장 흐름 줄 · 시장보다 더 움직였으면 간밤 미국 업종이 먼저
   assert.ok(f.whyCell(q('053800', 3.2), { name: '코스닥', pct: 3.0, diff: 0.2, same: true, follows: true, within: true }).includes('코스닥 +3.00% 흐름'), '시장 흐름 안');
@@ -5523,6 +5535,12 @@ await test("왜 움직였나(143차): 국내 종목의 업종 대표 ETF가 간�
   writeData(r3, 'overnight.json', NXF);
   await pipeline(r3, { gemini: () => text('upstream error', 500), news: weak, krAt: NOW_KR });
   assert.equal(read(r3, 'moves.json')['005930'][0].r, '간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', '약한 글보다 간밤 미국 업종');
+  // 방향 모를 약한 글은 204차부터 이유에서 아예 빠지므로 같은 방향(이름 뒤 '상승세') 약한 글로도 — 그 글보다 간밤 미국 업종
+  const weakUp = (m, u) => text(`<?xml version="1.0"?><rss><channel><item><title>${queryName(u)} 주가 상승세, 지지선 지킬까? - 테스트일보</title><link>https://news.example.com/w2</link><pubDate>${PUB10}</pubDate><source url="https://news.example.com">테스트일보</source></item></channel></rss>`);
+  const r3b = workspace();
+  writeData(r3b, 'overnight.json', NXF);
+  await pipeline(r3b, { gemini: () => text('upstream error', 500), news: weakUp, krAt: NOW_KR });
+  assert.equal(read(r3b, 'moves.json')['005930'][0].r, '간밤 미국 반도체(SOXX) +4.35% — 종목만의 이유 기사 없음', '같은 방향 약한 글보다도 간밤 미국 업종(204차)');
   const r4 = workspace();
   writeData(r4, 'overnight.json', NXF);
   writeData(r4, 'stocklist.json', { v: 2, kr: [['005930', '삼성전자', 'KOSPI', 1], ['000660', 'SK하이닉스', 'KOSPI', 2]], us: [['AAPL', '애플', 'Apple Inc.', 'NASDAQ', 1]], meta: {} }); // 상장 시장(코스피)을 알아야 시장 흐름 비교
@@ -8292,11 +8310,15 @@ await test("이유에서 뺄 글(159차, 봇·화면 같음 — 12/7 SK텔레콤
   }
   // 그대로 — 특가법·세제 혜택·지수 포인트·투자 포인트·빅이벤트 · 무인수상함·무인수상정(배)·수상태양광(발전) · 시상은 원래대로 뺌
   for (const [t, pct] of [['○○그룹 회장 특가법 위반 혐의 기소', -3.2], ['반도체 세액공제 혜택 확대…설비 투자 늘린다', 3], ["미 '블루웨이브 쇼크'에 코스피 300포인트 '뚝'…삼성전자 7%·SK하이닉스 9%대 급락", -7],
-    ['삼성전기 목표주가 괴리율 확대 속 투자자가 주목할 핵심 포인트', 3], ["FOMC·삼전닉스 실적 발표… 코스피 '빅이벤트' 버텨낼까", 3],
+    ['삼성전기 목표주가 괴리율 확대 속 투자자가 주목할 핵심 포인트', 3],
     ['HD현대중공업·안두릴, 600t급 무인수상함 진수…내년 초 미국서 시험', 3], ['LIG D&A, 무인수상정에 유도로켓 탑재… 시험발사 모두 ‘명중’', 3], ['한화솔루션, 수상태양광 발전소 준공', 3]]) {
     assert.equal(src.PROMO_RE.test(t), false, '고객 행사 아님: ' + t);
     assert.equal(both([it(t)], pct), t, '이유 후보 그대로: ' + t);
   }
+  // '빅이벤트'도 고객 행사 아님 — 다만 '…버텨낼까'는 방향 모를 물음 글이라 204차부터 이유 아님(방향이 같은 물음 글만 맨 뒤 이유)
+  const big = "FOMC·삼전닉스 실적 발표… 코스피 '빅이벤트' 버텨낼까";
+  assert.equal(src.PROMO_RE.test(big), false, '고객 행사 아님: ' + big);
+  assert.equal(both([it(big)], 3), null, '방향 모를 물음 글 — 이유 아님(204차)');
   for (const t of ['LG전자, 투명 OLED TV로 CES 최고 혁신상…5년 연속 수상 By EBN', '한미반도체, SK하이닉스서 HBM 기술혁신 공로 감사패 수상 By EBN']) assert.equal(both([it(t)], 3), null, '시상은 원래대로 이유 아님: ' + t);
   // 물음표 꼭지 연재·영어 낚시 제목은 맨 뒤(약한 제목) · 묻고 원인을 잇는 제목·원인이 붙은 GF Score 제목은 그대로
   for (const [t, w] of [
@@ -8593,6 +8615,12 @@ await test("이유에서 뺄 글(163차, 봇·화면 같음 — 12/8 LIG D&A -6.
   assert.equal(both([it(NC, '2026-12-08T10:00:00+09:00')], -3.02, ['심텍']), NC, "'DD일 …'(쉼표 없음)은 날짜로 시작하는 기사 아님");
   const LIG = '[개장 전 주요 공시]롯데렌탈·코오롱티슈진·배럴·LIG D&A 등';
   assert.equal(both([it(LIG, '2026-12-08T08:25:00+09:00')], -6.21, ['LIG D&A']), null, '공시 모음은 이유 아님');
+  // 204차부터 오늘 기록에선 방향 모를 나열 글이라 먼저 빠짐 — 공시 모음 규칙은 지난날 기록 다시 보기(keepUnknown — 예전 규칙)에서도 그대로 비움(내린 날·오른 날)
+  for (const p of [-6.21, 6.21]) {
+    const one = [{ title: LIG, sentiment: src.tagSentiment(LIG) }];
+    const a = src.pickReasonNews(one, p, day, kst, ['LIG D&A'], null, true), b = f.pickReasonNews(one, p, day, kst, ['LIG D&A'], null, true);
+    assert.equal(a, null, '지난 기록 다시 보기 — 공시 모음 비움(봇) ' + p); assert.equal(b, null, '지난 기록 다시 보기 — 공시 모음 비움(화면) ' + p);
+  }
   const ONE = '[공시] 삼성E&A, 삼성전자 기흥 골조공사 계약';
   assert.equal(both([it(ONE, '2026-12-08T08:25:00+09:00')], 3.1, ['삼성E&A']), ONE, '회사 하나의 공시 기사는 그대로');
   // 약한 글 — 날짜로 시작하는 자동 수급·주간 수급 꼭지('주가'로 잘못 쓴 것 포함)
@@ -8848,11 +8876,11 @@ await test("이유(168차): 내린 날엔 연구 성과 홍보('…규명'·'기
   for (const t of ['한수원 진상 규명 청문회 열려', '한화오션, 화재 원인 규명 착수', '교보證 “한화솔루션, 3분기 실적 쇼크…태양광 수익성 회복 확인 필요”',
     '신세대·구세대, 반도체 업황 점검', '기아·현대, 美 관세 대응 점검', '삼성전자, 신세대와 연구 문화 점검', '체코 원전 시공사 교체 논란에 ’현대건설 유력설’ 급부상…국회 청문회서 한수원 진상 규명'])
     assert.equal(both([it(t)], -2.01), t, '이유 후보 그대로: ' + t);
-  // 전망('반등 가능성')은 연구 홍보가 아님 — 172차부터 오르내림 말 없는 전망 반등 글이라 내린 날엔 빠지고, 오른 날 홀로면 그대로
+  // 전망('반등 가능성')은 연구 홍보가 아님 — 172차부터 오르내림 말 없는 전망 반등 글이라 내린 날엔 빠지고, 204차부터 오른 날 홀로도 이유 아님(방향 모를 약한 글)
   const g = vm.runInNewContext(`${block}; ({ prNews })`, {});
   assert.equal(g.prNews('삼성전자 반등 가능성 주목'), false, "'반등 가능성'은 연구 홍보 아님");
   assert.equal(src.outlookNews('삼성전자 반등 가능성 주목'), true, '172차 전망 반등 글');
-  assert.equal(both([it('삼성전자 반등 가능성 주목')], 2.01), '삼성전자 반등 가능성 주목', '오른 날 홀로면 그대로');
+  assert.equal(both([it('삼성전자 반등 가능성 주목')], 2.01), null, '오른 날 홀로도 이유 아님(204차)');
 });
 
 await test('큰 소식 호재·악재(169차, 12/8 사용자 요청 — \'큰 소식 보면 좋은 소식인지 나쁜 소식인지 모르겠다\', 시안 A): AI가 묶을 때 같은 호출에서 호재·악재·엇갈림도 고름 · 이름·요약의 낱말 어조와 반대면 안 붙임 · AI가 안 줬거나 다른 말이면 낱말 어조로(중립이면 없음) · 지난 큰 소식은 정리한 이름·요약 낱말로 채우고 AI가 정한 것(\'\' 포함)은 그대로 · 화면은 소식 이름 앞에 카드 뉴스와 같은 칸(호재 빨강·악재 파랑·엇갈림 회색)', async () => {
@@ -9030,10 +9058,14 @@ await test("전망 반등 글(172차, 봇·화면 — 12/4 심텍 -9.64%·대덕
   const parts = "다시 주목받는 부품주…삼성전기·대덕전자·심텍 '반등 기대'";
   assert.equal(both([it(parts, '2026-12-04T10:20:00')], -9.64, '20261204', ['심텍']), null, '내린 날 이유 아님');
   assert.equal(both([{ title: parts, sentiment: src.tagSentiment(parts) }], -8.25, '20261204', ['대덕전자']), null, '지난 기록 다시 보기 — 비움');
-  // 오른 날엔 맨 뒤 — 다른 방향 모를 기사가 있으면 그것, 그 글뿐이면 그 글
+  // 오른 날엔 다른 방향 모를 기사가 있으면 그것 — 그 글뿐이면 204차부터 이유 없음(방향 모를 약한 글)
   const other = '심텍, 북미 고객사에 기판 공급 확대';
   assert.equal(both([it(parts, '2026-12-08T10:20:00'), it(other, '2026-12-08T08:00:00')], 3, '20261208', ['심텍']), other, '오른 날 — 다른 기사 먼저');
-  assert.equal(both([it(parts, '2026-12-08T10:20:00')], 3, '20261208', ['심텍']), parts, '오른 날 — 그 글뿐이면 그 글');
+  assert.equal(both([it(parts, '2026-12-08T10:20:00')], 3, '20261208', ['심텍']), null, '오른 날 — 그 글뿐이면 이유 없음(204차)');
+  // 지난날 급등락 기록 다시 보기(fetch.mjs — keepUnknown, 204차 전 규칙)에선 이 차수 규칙이 그대로 — 내린 날엔 비우고, 오른 날 그 글뿐이면 맨 뒤 이유로 남김
+  const bothK = (items, pct, day, names) => { const a = src.pickReasonNews(items, pct, day, kst, names, null, true), b = f.pickReasonNews(items, pct, day, kst, names, null, true); assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음(지난 기록)'); return a?.title ?? null; };
+  assert.equal(bothK([{ title: parts, sentiment: src.tagSentiment(parts) }], -8.25, '20261204', ['대덕전자']), null, '지난 기록 다시 보기 — 내린 날 전망 글은 비움');
+  assert.equal(bothK([{ title: parts, sentiment: src.tagSentiment(parts) }], 3.1, '20261208', ['심텍']), parts, '지난 기록 다시 보기 — 오른 날 전망 글은 남김');
   // 그날 오르내림 말이 함께면 그대로 이유
   const sk = 'SK하이닉스, 솔리다임 상장 철회에 4.42%↑…반등 기대';
   assert.equal(both([it(sk, '2026-12-08T10:00:00'), it(other, '2026-12-08T09:00:00')], 4.42, '20261208', ['SK하이닉스']), sk, '그날 움직임이 적힌 제목은 그대로 먼저');
@@ -9128,7 +9160,7 @@ await test("조건 말·거래소 시장경보 안내·전망 글(173차, 봇·�
   assert.equal(both([it("SK하이닉스 주가 반등 시 더 빠르게 오를 '이 종목'")], -3, ['SK하이닉스']), null, '조건 말뿐 — 내린 날 이유 아님');
   const rate = '금리 내려가면 바이오·이차전지 뜬다… 삼성바이오로직스·LG엔솔 주목';
   assert.equal(both([it(rate)], -3, ['LG에너지솔루션']), null, "조건 말뿐 — 내린 날 이유 아님('내려가면'을 내림 말로 읽던 것)");
-  assert.equal(both([it(rate)], 3, ['LG에너지솔루션']), rate, '홀로면 오른 날 맨 뒤로라도');
+  assert.equal(both([it(rate)], 3, ['LG에너지솔루션']), null, '홀로여도 방향 모를 전망 글은 이유 아님(204차)');
   const crash = '코스피 5,000선 붕괴...반등 전망 엇갈려, 삼성전자 배당금 변수';
   assert.equal(both([it(crash)], -3, ['삼성전자']), crash, '내림 말이 함께면 내린 날 이유');
   assert.equal(both([it(crash)], 3, ['삼성전자']), null, '…오른 날엔 반대 방향');
@@ -10992,6 +11024,58 @@ await test("미국 장 마감 정리(194차, 화면): 간밤 미국 칸 맨 위 
   const css = fs.readFileSync(new URL('../docs/style.css', import.meta.url), 'utf8'), help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
   assert.ok(css.includes('.nx-ai {') && css.includes('.nx-ai .ai-badge { margin-right: 6px; }'), '스타일');
   assert.ok(help.includes(`칸 맨 위에 "+T('AI 핵심')+" 미국 증시가 왜 올랐(내렸)는지 한 문장을`) && help.includes('그 전엔 ‘AI는 장 마감 뒤’가 붙어요') && help.includes('시간외 움직임은 AI에게 묻지 않아요'), '도움말');
+});
+await test("약한 글 다듬기(204차, 봇·화면 같음 — 12/10 플러그파워 -3.54%의 '왜 움직였나'가 'Could Plug Power (PLUG) Make Investors Richer? …'였고, 제목 속 말줄임 '···'를 종목 나열로 세어 '현대건설, 3분기 영업이익 2217억원···전년比 114.2%↑' 같은 원인 기사 109건이 나열 기사로 밀렸으며, 'SK하이닉스, 말레이시아에 후공정 기지 신설…中 의존도 낮춘다'가 새 소식 악재 칸에 떴다): 물음·전망·칼럼·연재·나열 같은 약한 글은 방향이 같을 때만 맨 뒤 이유(방향 모르면 오른 날·내린 날 모두 아님 · 방향 모를 보통 기사·보합은 예전대로 · 지난날 급등락 기록 다시 보기는 예전 규칙) · 영어 물음으로 시작해 말을 잇는 제목·[칼럼] 꼭지·'…까···'는 약한 글(Why로 묻는 제목·가운데 물음·Is로 시작하는 낱말은 아님) · 말줄임 '···'·'··'는 나열로 안 셈 · 의존도·저항·문턱·적자 폭·부채비율 낮춤은 악재 아님(목표가·눈높이·전망 낮춤은 그대로)", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const block = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const f = vm.runInNewContext(block + '; ({ pickReasonNews, weakTitle })', {});
+  const kst = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const it = (title, h = 11) => ({ title, pubMs: Date.parse('2026-12-10T' + String(h).padStart(2, '0') + ':00:00+09:00'), sentiment: src.tagSentiment(title) });
+  const both = (list, pct, names = [], keep = false) => {
+    const a = src.pickReasonNews(list, pct, '20261210', kst, names, null, keep), b = f.pickReasonNews(list, pct, '20261210', kst, names, null, keep);
+    assert.equal(b?.title ?? null, a?.title ?? null, '봇·화면 같음'); return a?.title ?? null;
+  };
+  const weak = (t, want) => assert.deepEqual([src.weakTitle(t), f.weakTitle(t)], [want, want], (want ? '약한 글: ' : '약한 글 아님: ') + t);
+  // ① 영어 물음으로 시작해 뒤에 말을 잇는 제목 — 약한 글 · Why로 묻는 제목·가운데 물음·'Is…'로 시작하는 낱말은 아님
+  const could = "Could Plug Power (PLUG) Make Investors Richer? Here's How It Could Deliver a 10X Return.";
+  for (const t of [could, 'Is Super Micro Computer Inc (SMCI) a Bargain After 3.2% Drop? GF Value Says Undervalued', 'Should You Buy Nvidia Stock? 3 Pros, 3 Cons',
+    'Will SpaceX stock drop after the December 8 unlock? How SPCX moved on its eight earlier unlock days', 'Does Huang’s Exit Sink Nvidia Stock? History Is Split']) weak(t, true);
+  for (const t of ['Why Is Super Micro Stock Up Today? Shares Jump 8% as Nvidia Deal Expands', 'Nvidia Rallies as Investors Ask: Is the AI Trade Back? Shares Jump 5%',
+    'Isabella Bank Raises Dividend? Shares Up', 'Plug Power Rises as CEO Insider Buying and Fuel-Cell Sector Momentum Meet a Wave of Target Cuts']) weak(t, false);
+  // ② 말줄임 '···'·'··'는 나열로 안 셈 — 가운뎃점으로 넷 넘게 늘어놓은 제목은 그대로 나열 · [칼럼] 꼭지·'…까···' 물음은 약한 글
+  const op = '현대건설, 3분기 영업이익 2217억원···전년比 114.2%↑';
+  for (const t of [op, "HD현대중공업, 3분기 기대치 하회···목표주가 '뚝'", 'SSD가 車 수출 제쳤다··컨트롤러 파두·테스터 네오셈도 분기 최대', "[특징주]삼성전자·SK하이닉스 동반 '급락'···美 AI 투자 우려 '재점화'"]) weak(t, false);
+  for (const t of ['삼성전자·SK하이닉스·한미반도체·리노공업 강세', '[데스크 칼럼] SK하이닉스, 이익 반토막 나도 PER 4배', '[강관우 칼럼] 외국인 8200억 순매수…반도체 반전 1막 올랐다',
+    'HD현대중공업 임단협 마무리될까···노조 2차 잠정합의안 찬반 투표 돌입']) weak(t, true);
+  assert.equal(both([it('현대건설, 마천1구역 시공사 입찰 불참', 12), it(op, 9)], 3, ['현대건설']), op, "'···' 든 원인 기사가 더 최근의 방향 모를 기사보다 먼저");
+  // ③ 방향 모를 약한 글은 오른 날·내린 날 모두 이유 아님 — 방향이 같은 약한 글은 맨 뒤 이유 · 방향 모를 보통 기사·보합은 예전대로
+  assert.equal(both([it(could)], -3.54, ['플러그파워', 'PLUG']), null, '12/10 플러그파워 -3.54% — 방향 모를 영어 물음 제목은 이유 아님');
+  assert.equal(both([it(could)], 3, ['플러그파워', 'PLUG']), null, '오른 날에도 아님');
+  const q = '워시 의장 선택에 국내 증시 촉각…이수페타시스·대덕전자 향방은?', series = '[전자 3형제 경쟁 공식①] 삼성전자 우상향·LG전자 상고하저, 이유는';
+  assert.deepEqual([both([it(q)], 2.64, ['대덕전자']), both([it(series)], 2.78, ['LG전자우', 'LG전자'])], [null, null], '11/26 대덕전자·11/4 LG전자우 기록 이유 — 방향 모를 물음·연재 글');
+  const sameQ = '한화솔루션 급락…지금이 살펴볼 적기일까요?';
+  assert.equal(both([it(sameQ)], -5, ['한화솔루션']), sameQ, '방향이 같은 물음 글은 맨 뒤 이유로 그대로');
+  const pr = '대한항공-HD현대중공업, 수출 함정용 무인기 공동 개발';
+  assert.equal(both([it(q, 12), it(pr, 9)], 3.37, ['HD현대중공업']), pr, '방향 모를 보통 기사는 예전대로 이유 후보');
+  assert.equal(both([it(q)], 0, ['대덕전자']), q, '보합이면 방향 판단 없이(예전대로)');
+  // ④ 지난날 급등락 기록 다시 보기(keepUnknown)는 예전 규칙 — 지난 데이터는 사용자 결정 뒤
+  assert.equal(both([{ title: could, sentiment: src.tagSentiment(could) }], -3.54, ['플러그파워', 'PLUG'], true), could, '지난 기록 다시 보기는 그대로');
+  // ⑤ 급등락 기록(봇) — 오늘 기록의 예전 약한 이유는 지금 규칙으로 안 지키고, 지난날 기록의 같은 꼴 이유는 그대로
+  const root = workspace();
+  const oldQ = '삼성전자 주가, 다시 살펴볼 적기일까요?', pastEn = 'Could Samsung Electronics Make Investors Richer? Here’s How It Could Deliver a 10X Return.', pastQ = '워시 의장 선택에 국내 증시 촉각…SK하이닉스·삼성전자 향방은?';
+  writeData(root, 'moves.json', { '005930': [{ d: '20261015', p: 4.2, r: oldQ, s: 'news' }, { d: '20261013', p: -3.54, r: pastEn, s: 'news' }, { d: '20261012', p: 2.64, r: pastQ, s: 'news' }] });
+  await pipeline(root, { krAt: NOW_KR, gemini: () => text('upstream error', 500), news: () => text('<?xml version="1.0"?><rss><channel></channel></rss>') });
+  const byDay = Object.fromEntries(read(root, 'moves.json')['005930'].map((x) => [x.d, x.r]));
+  assert.notEqual(byDay['20261015'], oldQ, '오늘 기록 — 방향 모를 물음 글은 안 지킴');
+  assert.deepEqual([byDay['20261013'], byDay['20261012']], [pastEn, pastQ], '지난날 기록은 그대로');
+  // ⑥ 줄면 좋은 것을 낮춤은 악재 아님 — 목표가·눈높이·전망 낮춤은 그대로 악재
+  for (const t of ['SK하이닉스, 말레이시아에 후공정 기지 신설…中 의존도 낮춘다', '삼성SDI, 전기차 배터리 저항 30% 이상 낮춘 혁신 기술로 대통령상', 'SK하이닉스 1주도 100개로 쪼개 24시간 거래…“자산 토큰화, 투자자 문턱 낮춰”',
+    '한화솔루션, 적자 폭 낮췄다', '부채비율 크게 낮춘 한화솔루션']) assert.notEqual(src.tagSentiment(t).label, '악재', '악재 아님: ' + t);
+  for (const t of ['증권가, 삼성전자 목표가 낮춰', 'LG엔솔 눈높이 낮춘 증권가', '현대차, 올해 판매 전망 낮췄다', 'HBM 의존도 낮춘 삼성전자, 목표가도 낮춰']) assert.equal(src.tagSentiment(t).label, '악재', '그대로 악재: ' + t);
+  // ⑦ 사용설명서
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes('방향을 알 수 없으면 오른 날이든 내린 날이든 쓰지 않아요') && help.includes('[칼럼]·[데스크칼럼] 꼭지도 맨 뒤예요') && help.includes('제목 속 말줄임 ‘···’는 종목을 늘어놓은 가운뎃점으로 세지 않아요') && help.includes('줄면 좋은 것을 낮췄다는 말도 부정으로 세지 않아요'), '사용설명서');
 });
 // ---------- 정리 · 결과 ----------
 for (const d of workspaces) fs.rmSync(d, { recursive: true, force: true });

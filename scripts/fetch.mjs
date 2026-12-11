@@ -670,7 +670,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
     const recheck = (x, tz, names) => {
       if (!x.r || !(x.s === 'news' || x.s === 'disc')) return x;
       const bad = x.s === 'news'
-        ? !pickReasonNews([{ title: String(x.r), sentiment: tagSentiment(x.r) }], x.p, x.d, (ms) => ymdIn(ms, tz), names)
+        ? !pickReasonNews([{ title: String(x.r), sentiment: tagSentiment(x.r) }], x.p, x.d, (ms) => ymdIn(ms, tz), names, null, true) // 방향 모를 약한 글(204차)도 지난날 기록에선 그대로 — 지난 데이터는 사용자 결정 뒤
         : discDir(String(x.r).replace(/^\[[^\]]*\]\s*/, '')) === -Math.sign(x.p);
       if (!bad) return x;
       cleared++;
