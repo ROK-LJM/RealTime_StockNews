@@ -10831,6 +10831,23 @@ await test('미국 장 마감 정리 시점(194차): S&P 500이 장중이 아니
   assert.deepEqual([due(2, 20), due(1, 59), due(1, 60), due(0, 100), due(2, 240), due(3, 30, { day: '20261209', summary: '요약' })], [true, false, true, false, false, false]);
   assert.equal(src.usCloseDue(null, S, null, CL + 90 * MIN), false, '기사 목록 없음');
 });
+await test('미국 장 마감 시각(207차 — 12/11 S&P 500 마지막 체결 시각이 마감 뒤 06:26:47까지 움직여 정리가 07:21에야 나옴): 그날 정규장 마감(16:00 ET · 조기 폐장일 13:00 · 서머타임) · 마지막 체결이 마감 전이면 그 시각 · 그 마감으로 20분 뒤 창·1시간 뒤 1건', async () => {
+  const cal = await import('./calendar.mjs');
+  const sp = (asOf, marketStatus = 'CLOSE') => [{ symbol: '^GSPC', marketStatus, asOf }];
+  const CL = T('2026-12-10T21:00:00Z'); // 12/10(목) 16:00 EST = 12/11 06:00 KST
+  assert.deepEqual(src.usCloseOf(sp('2026-12-10T21:26:47.000Z')), { day: '20261210', close: CL }, '12/11 실제 — 마감 뒤 움직인 지수 시각(06:26:47) → 06:00');
+  assert.deepEqual(src.usCloseOf(sp('2026-12-10T21:00:27.000Z')), { day: '20261210', close: CL }, '마감 27초 뒤');
+  assert.deepEqual(src.usCloseOf(sp('2026-12-10T21:00:00.000Z')), { day: '20261210', close: CL }, '마감 때');
+  assert.deepEqual(src.usCloseOf(sp('2026-12-10T20:59:59.000Z')), { day: '20261210', close: CL - 1000 }, '마감 전에 멈췄으면 그 시각');
+  assert.deepEqual(src.usCloseOf(sp('2026-11-27T18:20:00Z')), { day: '20261127', close: T('2026-11-27T18:00:00Z') }, '조기 폐장일(추수감사절 다음 날) 13:00 EST');
+  assert.deepEqual(src.usCloseOf(sp('2027-06-15T20:25:00Z')), { day: '20270615', close: T('2027-06-15T20:00:00Z') }, '서머타임 16:00 EDT');
+  assert.equal(src.usCloseOf(sp('2026-12-10T21:26:47.000Z', 'OPEN')), null, '장중');
+  assert.deepEqual([cal.usCloseOn('20261210'), cal.usCloseOn('20261127'), cal.usCloseOn('20270615')], [CL, T('2026-11-27T18:00:00Z'), T('2027-06-15T20:00:00Z')]);
+  // 12/11 그대로 — 06:20에 창이 열리고 07:00부터 1건으로(전엔 지수 시각을 따라 06:47·07:27)
+  const S = src.usCloseOf(sp('2026-12-10T21:26:47.000Z'));
+  assert.deepEqual([src.usCloseWindow(null, S, CL + 19 * MIN + 59e3), src.usCloseWindow(null, S, CL + 20 * MIN)], [false, true], '06:20부터');
+  assert.deepEqual([src.usCloseDue(null, S, [{ title: 'a' }], CL + 59 * MIN), src.usCloseDue(null, S, [{ title: 'a' }], CL + 60 * MIN)], [false, true], '07:00부터 1건으로');
+});
 await test('미국 장 마감 정리 입력(194차): 결과 속 숫자(%)는 입력 자료에 있는 것만(반올림·N%대 허용 · 지시문 숫자는 안 봄) · 종목 기사는 마감 하루 전 뒤·시세 안내·사회공헌 빼고 최신 3건(뉴욕 날짜)', () => {
   const F = 'S&P 500 +0.62% · 나스닥 +1.05%\n1. [12/10] 뉴욕증시, 엔비디아 실적 기대에 상승\n[1] 애플(AAPL) +3.10%';
   assert.equal(src.strangePct('S&P 500 0.62%·나스닥 1.05% 상승', F), null);
@@ -10991,6 +11008,14 @@ await test("미국 장 마감 정리(194차, 봇): 마감 20분 뒤 그 장 기�
   writeData(r7, 'usclose.json', uc);
   await go(r7, {}, AT + 5 * MIN);
   assert.deepEqual([ucCalls(), read(r7, 'analysis.json').AAPL], [0, undefined]);
+  // 지수 마지막 체결 시각이 마감 뒤에도 움직여도(207차 — 12/11 S&P 500 06:26:47) 마감은 그날 16:00 ET — 마감 25분 뒤에 정리하고 마감 6·13분 뒤 첫 마감 기사도 넣는다
+  // (지수 시각을 마감으로 쓰면 창이 마감 44분 뒤에야 열리고 '마감 10분 전 뒤'가 마감 14분 뒤가 되어 두 기사 모두 빠진다)
+  const drift = (m, u) => (decodeURIComponent(m[1]) === '^GSPC' && !/interval=5m/.test(u) ? json(closed('^GSPC', CLOSE + 24 * MIN)) : yahooUs(m, u));
+  const EARLY = [['뉴욕증시, 엔비디아 실적 기대에 상승 마감', CLOSE + 13 * MIN, '연합뉴스'], ['[속보] 뉴욕증시 상승 마감…나스닥 1%대 올라', CLOSE + 6 * MIN, '한국경제']];
+  const r9 = workspace(WL);
+  await go(r9, { yahoo: drift, news: newsUs(EARLY) });
+  const u9 = read(r9, 'usclose.json');
+  assert.deepEqual([ucCalls(), u9.day, u9.close, u9.items.map((x) => x.t)], [1, '20261014', CLOSE, EARLY.map((h) => h[0])], '지수 시각이 마감 24분 뒤여도 마감 25분 뒤에 정리 · 마감 6·13분 뒤 기사');
   // 봇 기본 — 장 마감 정리 켬(usClose를 안 줘도) · 애프터마켓 이유(6-1)는 끔
   const r8 = workspace(WL);
   NET.routes = routes(R()); NET.calls = []; NET.bodies = []; NET.blocked = [];

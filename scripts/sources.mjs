@@ -5,7 +5,7 @@
 import { mapLimit, sigMove, prevWeekday } from './util.mjs';
 import { allowance, pickModel, isKrSession, krHours } from './aibudget.mjs';
 import { MINOR_DISC_RE } from './dart.mjs';
-import { usLastClose } from './calendar.mjs';
+import { usLastClose, usCloseOn } from './calendar.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
@@ -2281,10 +2281,15 @@ export async function aiExtBriefs(movers, heads, now = Date.now()) {
 export const US_CLOSE_WAIT_MS = 20 * 60e3, US_CLOSE_LATE_MS = 60 * 60e3, US_CLOSE_UNTIL_MS = 4 * 3600e3, US_CLOSE_TRIES = 2, US_CLOSE_AHEAD = 2, US_CLOSE_HEADS = 8, US_CLOSE_ROWS = 8;
 // 마지막으로 끝난 미국 정규장 — S&P 500이 장중이 아니고 마지막 체결 시각(asOf — getMarket)이 있으면 { day: 그 장의 뉴욕 날짜, close: 마감 시각 }
 // (휴장일엔 앞 거래일 것 그대로라 4시간 창이 이미 지나 부르지 않는다 · 일찍 닫는 날은 그 시각부터)
+// 마감 시각은 그날 정규장 마감(16:00 ET · 조기 폐장일 13:00 — calendar.mjs usCloseOn) — 야후 지수의 마지막 체결 시각은 마감 뒤에도 한동안 움직여(207차 — 12/11
+// S&P 500이 06:00:27 → 06:26:47, 나스닥은 07:15:59까지) 그대로 쓰면 '마감 20분 뒤'가 06:47로 밀리고 06:06~06:13 첫 마감 기사들이 '마감 10분 전 뒤' 밖이 되어
+// 정리가 07:21에야 나왔다(미국 종목 시세 시각은 06:00:00~06:00:02). 마지막 체결이 그날 마감 전이면(일찍 멈춘 날) 그 시각
 export function usCloseOf(indices) {
   const sp = (Array.isArray(indices) ? indices : []).find((i) => i && i.symbol === '^GSPC');
   const t = sp ? Date.parse(sp.asOf) : NaN;
-  return sp && sp.marketStatus !== 'OPEN' && Number.isFinite(t) ? { day: ymdIn(t, 'America/New_York'), close: t } : null;
+  if (!(sp && sp.marketStatus !== 'OPEN' && Number.isFinite(t))) return null;
+  const day = ymdIn(t, 'America/New_York'), c = usCloseOn(day);
+  return { day, close: c <= t ? c : t };
 }
 // 그 장을 이미 정리했나 — 요약이 있거나, 요약을 버린 것(입력에 없는 숫자·사건 · 지수와 반대 방향)이 2번이면 그 장은 끝(화면 docs/app.js usAiWait와 같은 기준)
 export const usCloseDone = (prev, sess) => !!prev && !!sess && prev.day === sess.day && (!!prev.summary || (prev.tries || 0) >= US_CLOSE_TRIES);

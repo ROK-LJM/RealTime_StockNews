@@ -282,6 +282,12 @@ function nyToKst(s, h, mi = 0) {
   }
   return null;
 }
+// 그 뉴욕 날짜(YYYYMMDD)의 정규장 마감 시각(ms) — 16:00 ET(조기 폐장일 13:00 — US_EARLY) · 서머타임은 뉴욕 시각으로(nyToKst) · 주말·휴장인지는 부르는 쪽이 본다
+// (207차 — sources.mjs usCloseOf도 씀: 야후 지수의 마지막 체결 시각은 마감 뒤에도 한동안 움직여 마감 시각으로 그대로 쓸 수 없다)
+export function usCloseOn(s) {
+  const c = nyToKst(String(s), US_EARLY[s] ? 13 : 16);
+  return c ? c.ms : NaN;
+}
 // 지난 미국 정규장 마감 시각(ms, 187차 — 미국 지수 선물 등락의 기준, sources.mjs getFutures): now 앞의 마지막 미국 거래일 16:00 ET(조기 폐장일 13:00 — US_EARLY) ·
 // 주말·휴장일(US_CLOSED) 건너뜀 · 서머타임은 뉴욕 시각으로(nyToKst). 휴장 표는 2027년까지(US_CAL_UNTIL) — 그 뒤 휴장일은 평일로 본다(표를 늘릴 때 함께)
 export function usLastClose(now) {
@@ -290,8 +296,8 @@ export function usLastClose(now) {
   let s = `${p.year}${p.month}${p.day}`;
   for (let k = 0; k < 10; k++, s = plus(s, -1)) {
     if ([0, 6].includes(new Date(dU(s)).getUTCDay()) || US_CLOSED[s]) continue;
-    const c = nyToKst(s, US_EARLY[s] ? 13 : 16);
-    if (c && c.ms <= now) return c.ms;
+    const c = usCloseOn(s);
+    if (c <= now) return c;
   }
   return NaN;
 }

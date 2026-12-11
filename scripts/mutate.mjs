@@ -2811,9 +2811,9 @@ const MUTANTS = [
   // 187차 — 미국 지수 선물(봇·화면)·큰 소식 일정 칸
   ["[187 선물 기준] 주말 안 건너뜀", C, "if ([0, 6].includes(new Date(dU(s)).getUTCDay()) || US_CLOSED[s]) continue;", "if (US_CLOSED[s]) continue;"],
   ["[187 선물 기준] 휴장일 안 건너뜀", C, "if ([0, 6].includes(new Date(dU(s)).getUTCDay()) || US_CLOSED[s]) continue;", "if ([0, 6].includes(new Date(dU(s)).getUTCDay())) continue;"],
-  ["[187 선물 기준] 조기 폐장도 16:00", C, "const c = nyToKst(s, US_EARLY[s] ? 13 : 16);", "const c = nyToKst(s, 16);"],
-  ["[187 선물 기준] 아직 안 온 마감도", C, "    if (c && c.ms <= now) return c.ms;", "    if (c) return c.ms;"],
-  ["[187 선물 기준] 마감 때 그 마감 아님", C, "    if (c && c.ms <= now) return c.ms;", "    if (c && c.ms < now) return c.ms;"],
+  ["[187 선물 기준] 조기 폐장도 16:00", C, "const c = nyToKst(String(s), US_EARLY[s] ? 13 : 16);", "const c = nyToKst(String(s), 16);"],
+  ["[187 선물 기준] 아직 안 온 마감도", C, "    if (c <= now) return c;", "    if (Number.isFinite(c)) return c;"],
+  ["[187 선물 기준] 마감 때 그 마감 아님", C, "    if (c <= now) return c;", "    if (c < now) return c;"],
   ["[187 선물] 마감 뒤 봉도 기준", S, "if (Number.isFinite(ts[i]) && (ts[i] + FUT_BAR_S) * 1000 <= closeMs && Number.isFinite(cl[i])) { bi = i; break; }", "if (Number.isFinite(ts[i]) && ts[i] * 1000 <= closeMs && Number.isFinite(cl[i])) { bi = i; break; }"],
   ["[187 선물] 빈 값 봉을 기준으로", S, "if (Number.isFinite(ts[i]) && (ts[i] + FUT_BAR_S) * 1000 <= closeMs && Number.isFinite(cl[i])) { bi = i; break; }", "if (Number.isFinite(ts[i]) && (ts[i] + FUT_BAR_S) * 1000 <= closeMs) { bi = i; break; }"],
   ["[187 선물] 마감에서 먼 봉도", S, "if (bi < 1 || closeMs - (ts[bi] + FUT_BAR_S) * 1000 > FUT_NEAR_MS || ", "if (bi < 1 || "],
@@ -3150,7 +3150,7 @@ const MUTANTS = [
   ["[194 장 마감 정리] 앞당김 1번", S, "US_CLOSE_AHEAD = 2,", "US_CLOSE_AHEAD = 1,"],
   ["[194 장 마감 정리] 내 종목 0개", S, "US_CLOSE_ROWS = 8", "US_CLOSE_ROWS = 0"],
   ["[194 장 마감 정리] 장중에도", S, "sp && sp.marketStatus !== 'OPEN' && Number.isFinite(t)", "sp && Number.isFinite(t)"],
-  ["[194 장 마감 정리] 한국 날짜", S, "{ day: ymdIn(t, 'America/New_York'), close: t }", "{ day: ymdIn(t, 'Asia/Seoul'), close: t }"],
+  ["[194 장 마감 정리] 한국 날짜", S, "const day = ymdIn(t, 'America/New_York'), c = usCloseOn(day);", "const day = ymdIn(t, 'Asia/Seoul'), c = usCloseOn(day);"],
   ["[194 장 마감 정리] 버린 횟수 안 셈", S, "(!!prev.summary || (prev.tries || 0) >= US_CLOSE_TRIES)", "(!!prev.summary)"],
   ["[194 장 마감 정리] 다른 장 정리도 끝으로", S, "!!prev && !!sess && prev.day === sess.day &&", "!!prev && !!sess &&"],
   ["[194 장 마감 정리] 끝난 장도 다시", S, " && !usCloseDone(prev, sess);", ";"],
@@ -3493,6 +3493,11 @@ const MUTANTS = [
   ["[206 아침 지연] 마감도 경고", A, "if (valid.every((x) => x.marketStatus === 'PREOPEN')) return '개장 후 갱신 없음';", "return '개장 후 갱신 없음';"],
   ["[206 개장 전 안내] 지연이어도 개장 전이라", A, "(staleOf(key, valid, null, ms) ? PRE_STUCK : preOpenText(", "(false ? PRE_STUCK : preOpenText("],
   ["[206 개장 전 안내] 늘 지연 안내", A, "(staleOf(key, valid, null, ms) ? PRE_STUCK : preOpenText(", "(true ? PRE_STUCK : preOpenText("],
+  // 207차 — 미국 장 마감 시각은 그날 정규장 마감(지수 마지막 체결 시각은 마감 뒤에도 움직임 — 12/11 S&P 500 06:26:47)
+  ["[207 장 마감 시각] 지수 시각 그대로", S, "return { day, close: c <= t ? c : t };", "return { day, close: t };"],
+  ["[207 장 마감 시각] 마감 전에 멈춘 날도 마감 시각", S, "return { day, close: c <= t ? c : t };", "return { day, close: Number.isFinite(c) ? c : t };"],
+  ["[207 장 마감 시각] 한국 날짜의 마감", S, "c = usCloseOn(day);", "c = usCloseOn(ymdIn(t, 'Asia/Seoul'));"],
+  ["[207 장 마감 시각] 마감 시각 1분 늦게", C, "  return c ? c.ms : NaN;", "  return c ? c.ms + 60e3 : NaN;"],
 ];
 
 const args = process.argv.slice(2);
