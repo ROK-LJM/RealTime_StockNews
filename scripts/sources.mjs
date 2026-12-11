@@ -393,7 +393,7 @@ const NEG = ['급락', '폭락', '하락', '약세', '적자', '손실', '소송
   // 110차 — 'TSM retreats over 4% as … chip export restrictions weigh'·'TSMC Stock (TSM) Dips After Hackers Ransom …'·'Nvidia Stock Loses Key Support'·'Amazon Stock Moves Lower'을
   // 중립으로 보던 것(10/20~11/25 영어 제목 3,800여 건 중 태그가 바뀌는 것 58건 — 거의 그 종목이 오르내렸다는 제목). 'buy the dip'처럼 이름씨 dip은 사는 쪽 의견 글이라 뺀다 · 'turn lower cash burn'처럼 뜻이 갈리는 'turn lower'도 뺀다
   'retreat', 'retreats', 'retreated', 'dips', 'dipped', 'plummet', 'plummets', 'plummeted', 'loses', 'sheds', 'move lower', 'moves lower', 'trading lower', 'edges lower', 'close lower', 'closes lower'];
-const POS = ['급등', '폭등', '상승', '강세', '흑자', '호실적', '수주', '계약', '신고가', '인수', '합병', '자사주', '자기주식', '배당', '상향', '매수', '돌파', '신제품', '승인', '호재', '사상최대', '최대실적', '확대', '성장', '상한가', '훈풍', '껑충', '불기둥', '훨훨', '랠리', '쾌재', '들썩', '높여', '높인', '높였', '수혜',
+const POS = ['급등', '폭등', '상승', '강세', '흑자', '호실적', '수주', '계약', '신고가', '인수', '합병', '자사주', '자기주식', '배당', '상향', '매수', '돌파', '신제품', '승인', '호재', '사상최대', '최대실적', '확대', '성장', '상한가', '훈풍', '호황', '껑충', '불기둥', '훨훨', '랠리', '쾌재', '들썩', '높여', '높인', '높였', '수혜',
   // 99차 — '…LS ELECTRIC '잭팟' 터지나'·'…AI 서버용 MLCC '잭팟''·'실적 호조'를 중립으로 보던 것 · 가격 화살표('…전력기기 기대에 1.72%↑')
   '잭팟', '대박', '호조', '청신호', '↑',
   'surge', 'jump', 'soar', 'beat', 'beats', 'upgrade', 'record', 'deal', 'approval', 'approved', 'contract', 'buyback', 'rally', 'gain', 'gains', 'strong', 'bullish', 'rise', 'rises', 'tops',
@@ -490,6 +490,15 @@ const SUBWORD_OFF_RE = /연기금|공조사업|설문\s?조사|여론\s?조사|�
 // 한화오션…인도 입찰엔 관심 표명만'처럼 경쟁에 나선다는 기사가 모두 호재였다). '수주전'·'수주 전쟁'(뒤가 토씨이거나 낱말 끝)은 지우고 센다 — '수주전 승리'·'수주전서 따냈다'처럼
 // 이긴 말이 바로 뒤에 오면 그대로(수주) · '수주 전망·전략·전환'은 수주전이 아니라 그대로 · '수주전 불발'은 위의 무산 말(117차)이 먼저
 const BID_RACE_RE = /수주\s?전(?:쟁)?(?=$|[^가-힣]|(?:에서|에|을|이|은|의|도|서|과|와|만|으로|까지)(?:$|[^가-힣]))(?!(?:에서|에|서)?\s?(?:승리|승기|따|낙점|최종\s?승|승자|이겼|이긴))/g;
+// 배경으로 쓴 '호황'은 세지 않는다(217차 — '호황'을 긍정 낱말로 세면서: '…전력기기 호황 속 43만원대'·'상선 호황 끝나도 괜찮다?'·''호황의 덫''·'메모리 호황 지속 여부에 촉각'·
+// '호황 꺾인다'·'호황 정점'처럼 배경·끝·물음으로 쓴 '호황'만 뺀다(뒷말은 그대로) · '…호황에도 떨어지는 이유는?'은 양보 꼴(175차)이 이미 뺌 · '호황 끝없다'·'호황 꺾이지 않는다'·'호황 속도'는 그대로).
+// 12/11 '中 메모리 증설 차질 전망…삼전·닉스 호황 더 길어지나'가 '차질' 하나로 악재라 삼성전자 -5.35%의 급등락 기록 이유로 뽑혔다
+const BOOM_OFF_RE = /호황(?:기)?(?:의)?(?=\s?(?:속(?!도)|끝(?!없|이\s?없)|꺾(?!이지\s?않)|정점|고점|피크|마무리|둔화|덫|유통\s?기한|지속\s?(?:여부|성)))/g;
+// 배당 절차 말은 '배당'으로 세지 않는다(217차 — 12/11 'HD현대에너지솔루션, 배당기준일을 이사회 결정일로 변경…결산 배당 여부 추후 결정'·'배당 기준일 맞은 SK텔레콤, 6만6800원에 거래'가
+// 호재였다 — 배당을 정한 뒤 기준일을 잡게 바뀌어 12~2월마다 '배당기준일 변경 안내'가 나온다 · '배당락'도 기준일 다음 날 값이 배당만큼 빠지는 일)
+const DIV_PROC_RE = /배당\s?(?:기준\s?일|락|여부)/g;
+// 수주에 나서는 말은 따낸 수주가 아니다(217차 — 212차 수주전과 같음: 12/11 '5129가구 '잠실 장미' 잡아라… 현대건설, 수주 출사표'·'…잠실 장미아파트 재건축 수주 나서'가 '수주'로 호재였다)
+const BID_GO_RE = /수주(?:에)?\s?(?=출사표|도전장|나서|나선|나섰|나설|채비|총력|사활|정조준)/g;
 // 줄면 좋은 것을 낮췄다는 말은 악재가 아니다(204차 — 12/10 'SK하이닉스, 말레이시아에 후공정 기지 신설…中 의존도 낮춘다'가 '낮춘' 하나로 새 소식 악재 칸에,
 // '삼성SDI, 전기차 배터리 저항 30% 이상 낮춘 혁신 기술로 대통령상'·'…자산 토큰화, 투자자 문턱 낮춰'가 악재였다 · 10/20~12/10 제목 18,650건 중 '낮춰·낮춘·낮췄' 58건 —
 // 목표가·눈높이·전망·기대치·지분가치를 낮춘 것은 그대로 악재). 의존도·부채·비용·원가·불량률·저항·문턱·장벽·리스크·위험·부담·이자·손실·적자·탄소·배출·발열·전력·금리·우려·
@@ -522,7 +531,7 @@ export function tagSentiment(text) {
     .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; }).replace(EN_DEAL_WEAK_RE, (m) => m.replace(/deal/gi, ' '))
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
     .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ').replace(TREASURY_OUT_RE, ' ')
-    .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ').replace(SUBWORD_OFF_RE, ' ').replace(BID_RACE_RE, ' ').replace(LOW_GOOD_RE, ' ')
+    .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ').replace(SUBWORD_OFF_RE, ' ').replace(BID_RACE_RE, ' ').replace(LOW_GOOD_RE, ' ').replace(BID_GO_RE, ' ').replace(BOOM_OFF_RE, ' ').replace(DIV_PROC_RE, ' ')
     .replace(GOOD_DROP_RE, ' ').replace(PERF_DOWN_RE, (m) => { perfDown ||= m.match(/급감|감소|둔화/)[0]; return ' '; })
     .replace(FLIP_DOWN_RE, (m) => { flips.neg.push(flipWord(m)); return ' '; }).replace(FLIP_UP_RE, (m) => { flips.pos.push(flipWord(m)); return ' '; });
   const low = raw.toLowerCase();
