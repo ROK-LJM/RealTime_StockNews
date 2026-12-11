@@ -6563,6 +6563,38 @@ await test('공시 오류: 키 오류면 이유 기록·30분 뒤 재시도 · �
     assert.deepEqual(read(bad, 'dartcorp.json').map, {});
   });
 });
+await test('공시 서버 응답 없음(203차 — 12/11 개장 무렵 회차가 8분씩 걸려 1분 시세가 멈춤): 시간 초과 2번이면 그 회차 남은 공시 요청 안 보냄 · 직전 값 · 다음 회차에 다시', async () => {
+  await withDartKey(async () => {
+    const extra = { 111111: '00111111', 222222: '00222222', 333333: '00333333' };
+    const items = [...ITEMS, { code: '111111', market: 'KR', name: '가나' }, { code: '222222', market: 'KR', name: '다라' }, { code: '333333', market: 'KR', name: '마바' }];
+    const corpZip = () => new Response(makeZip([['CORPCODE.xml', corpXml(extra)]]));
+    const root = workspace(items);
+    await pipeline(root, { corpZip });
+    assert.equal(callsTo(/list\.json/), 5, '국내 5종목');
+    const before = read(root, 'disclosures.json');
+    assert.equal(before['005930'].items.length, 5);
+    const late = () => { throw new DOMException('This operation was aborted', 'AbortError'); }; // 10초 기다린 끝의 시간 초과(실제로 기다리지 않음)
+    await pipeline(root, { corpZip, dartList: late }, NOW_KR + 5 * MIN);
+    assert.equal(callsTo(/list\.json/), 2, '두 번 시간 초과 뒤엔 보내지 않음');
+    assert.ok(dartm.dartSlow(), '이번 회차는 늦음');
+    assert.deepEqual(read(root, 'disclosures.json'), before, '직전 값 유지');
+    assert.equal(read(root, 'status.json').dart, 'ok', '키·한도 오류의 멈춤 표시가 아님');
+    await pipeline(root, { corpZip }, NOW_KR + 10 * MIN);
+    assert.equal(callsTo(/list\.json/), 5, '다음 회차엔 다시 모두');
+    // 본문을 받다 끊긴 것도 시간 초과로 셈
+    const cut = () => new Response(new ReadableStream({ start(c) { c.error(new DOMException('This operation was aborted', 'AbortError')); } }));
+    await pipeline(root, { corpZip, dartList: cut }, NOW_KR + 15 * MIN);
+    assert.equal(callsTo(/list\.json/), 2, '본문 시간 초과도 셈');
+    assert.deepEqual(read(root, 'disclosures.json'), before);
+    // 한 번만 늦으면 그냥 넘어감 · 접속 실패(곧바로 끊김)는 기다린 게 아니라 세지 않음
+    let n = 0;
+    await pipeline(root, { corpZip, dartList: (corp) => (n++ === 0 ? late() : json(dartList(corp, DART_ROWS[corp] || []))) }, NOW_KR + 20 * MIN);
+    assert.equal(callsTo(/list\.json/), 5, '한 번 늦은 것은 넘어감');
+    await pipeline(root, { corpZip, dartList: () => { throw new TypeError('fetch failed'); } }, NOW_KR + 25 * MIN);
+    assert.equal(callsTo(/list\.json/), 5, '접속 실패는 세지 않음');
+    assert.deepEqual(read(root, 'disclosures.json'), before);
+  });
+});
 await test('공시 → AI 분석: 국내 급등락 종목 요청에 최근 공시(오늘 표시) · 새 공시면 다시 분석 · 키 없으면 예전 그대로', async () => {
   const stockBodies = () => NET.bodies.filter((b, i) => isGemini(NET.calls[i]) && b.includes("'삼성전자'"));
   const plain = workspace();

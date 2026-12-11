@@ -3391,6 +3391,14 @@ const MUTANTS = [
   ["[202 낱말] 하락형 그대로", S, "|(?:상승|하락)형|", "|상승형|"],
   ["[202 낱말] 우상향 그대로", S, "|우[상하]향/g;", "/g;"],
   ["[202 낱말] 우하향 그대로", S, "|우[상하]향/g;", "|우상향/g;"],
+  ["[203 공시 느림] 다 차도 보냄", D, "  if (dartSlow()) throw new Error('응답이 늦어 이번 회차는 건너뜀');", ""],
+  ["[203 공시 느림] 시간 초과를 안 셈", D, "e?.name === 'AbortError' && ++slowHits > 0;", "e?.name === 'AbortError';"],
+  ["[203 공시 느림] 접속 실패도 셈", D, "e?.name === 'AbortError' && ++slowHits > 0;", "++slowHits > 0 && e?.name === 'AbortError';"],
+  ["[203 공시 느림] 본문 끊김 안 셈", D, "catch (e) { throw late(e) ? new Error('응답 시간 초과') : e; }", "catch (e) { throw e; }"],
+  ["[203 공시 느림] 회차마다 안 풀림", D, "export function resetDart() { halted = null; slowHits = 0; }", "export function resetDart() { halted = null; }"],
+  ["[203 공시 느림] 한 번에 멈춤", D, "export const DART_SLOW_TRIP = 2;", "export const DART_SLOW_TRIP = 1;"],
+  ["[203 공시 느림] 세 번에 멈춤", D, "export const DART_SLOW_TRIP = 2;", "export const DART_SLOW_TRIP = 3;"],
+  ["[203 공시 느림] 셈이 같아도 계속", D, "export const dartSlow = () => slowHits >= DART_SLOW_TRIP;", "export const dartSlow = () => slowHits > DART_SLOW_TRIP;"],
 ];
 
 const args = process.argv.slice(2);

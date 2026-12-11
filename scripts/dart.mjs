@@ -28,8 +28,14 @@ const dartKey = () => String(process.env.DART_API_KEY || '').trim();
 export const dartEnabled = () => !!dartKey();
 
 let halted = null; // 이번 회차에서 멈춘 이유
-export function resetDart() { halted = null; }
+// 응답 없는 회차(203차) — 12/11 08:45~09:13 공시 서버가 응답하지 않아 국내 46종목을 10초씩 기다리느라 회차가 8분 넘게 걸렸고(평소 30초 안팎 —
+// 그 세 회차만 454~526초, 46종목 × 10초), 그동안 1분마다 받던 개장 시세·뉴스가 멈췄다. 시간 초과가 DART_SLOW_TRIP번이면 이번 회차의 남은 공시 요청은
+// 보내지 않는다(화면은 직전 공시 — 다음 회차에 다시). 키·한도 오류의 멈춤(halted)과 달리 상태 표시는 그대로
+export const DART_SLOW_TRIP = 2;
+let slowHits = 0;
+export function resetDart() { halted = null; slowHits = 0; }
 export const dartHalted = () => halted;
+export const dartSlow = () => slowHits >= DART_SLOW_TRIP;
 
 class DartError extends Error {
   constructor(status, message) { super(`${FATAL[status] || message || '오류'}(${status})`); this.status = status; }
@@ -38,15 +44,18 @@ function noteFatal(e) { if (e?.status && FATAL[e.status] && !halted) halted = e.
 
 // 키가 들어간 주소로 요청 — 실패해도 주소가 메시지에 섞이지 않게 원인만 남긴다
 async function get(name, params, timeout = 10000) {
+  if (dartSlow()) throw new Error('응답이 늦어 이번 회차는 건너뜀'); // 203차 — 공시 목록·달력·본문 모두(받는 쪽이 직전 값 유지)
   const qs = new URLSearchParams({ crtfc_key: dartKey(), ...params });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
+  const late = (e) => e?.name === 'AbortError' && ++slowHits > 0; // 시간 초과면 세고 참(본문을 받다 끊겨도 — 203차)
   try {
     let res;
     try { res = await fetch(`${API}/${name}?${qs}`, { signal: ctrl.signal }); }
-    catch (e) { throw new Error(e?.name === 'AbortError' ? '응답 시간 초과' : '접속 실패'); }
+    catch (e) { throw new Error(late(e) ? '응답 시간 초과' : '접속 실패'); }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return Buffer.from(await res.arrayBuffer());
+    try { return Buffer.from(await res.arrayBuffer()); }
+    catch (e) { throw late(e) ? new Error('응답 시간 초과') : e; }
   } finally { clearTimeout(timer); }
 }
 
