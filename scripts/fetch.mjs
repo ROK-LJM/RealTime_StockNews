@@ -103,6 +103,11 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   const readJson = (name) => {
     try { return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8')); } catch { return null; }
   };
+  // 봇만 쓰는 기록(state/ — 사이트엔 안 올림, 봇이 data와 함께 커밋): 일봉을 새로 받은 시각·종목(209차 — 정규장 종가 다시 맞춤)
+  const statePath = (name) => path.join(root, 'state', name);
+  const readState = (name) => {
+    try { return JSON.parse(fs.readFileSync(statePath(name), 'utf8')); } catch { return null; }
+  };
 
   // AI 하루 예산 — 직전 회차까지 쓴 기록(status.json)을 이어받는다. 한도일(미 태평양시 날짜)이 바뀌었으면 새로 시작.
   const prevStatus = readJson('status.json');
@@ -221,6 +226,16 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
         const kstMin = (ms) => { const d = new Date(ms + 9 * 3600e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
         const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
         const REG = ['price', 'prevClose', 'change', 'changePct', 'open', 'high', 'low', 'volume', 'asOf'];
+        // 정규장 종가 다시 맞춤(209차) — 마감 30분 뒤(평소 16시·수능일 17시)에 새로 받은 야후 일봉의 그날 종가(원 단위 · 그 회차에 새로 받은 종목만 — state/histfresh.json).
+        // 11/30 15:31 회차의 네이버 값이 삼성전자·SK하이닉스는 아직 종가 동시호가 중 표시값(15:20 값 187,800원·1,201,000원)이었는데 그대로 굳어 다음 날 아침까지
+        // +4.86%·+8.20%(공식 191,700원 +7.04%·1,237,000원 +11.44%)로 보였고 급등락 기록도 그 값이었다. 야후 일봉의 그날 종가는 11/18~12/10 17거래일 모두 마감 30분 뒤
+        // 받은 것(16:05·16:30 파일 · 수능일은 17:01)부터 공식 종가와 같았고 15:3x에 받은 것은 대부분 달랐다. 이 회차가 읽는 일봉은 직전 회차까지 받은 것(일봉은 아래 3)에서 받음)
+        const hf = readState('histfresh.json');
+        const postCloseOf = (code, day, closeMin) => {
+          if (!hf || !Number.isFinite(hf.at) || !Array.isArray(hf.codes) || !hf.codes.includes(code) || ymdIn(hf.at, MARKET_TZ.KR) !== day || kstMin(hf.at) < closeMin + 30) return NaN;
+          const h = hist[code], n = Array.isArray(h?.closes) && Array.isArray(h?.dates) ? Math.min(h.closes.length, h.dates.length) : 0;
+          return n && Number.isFinite(h.dates[n - 1]) && ymdIn(h.dates[n - 1], MARKET_TZ.KR) === day ? Math.round(h.closes[n - 1]) : NaN;
+        };
         // 넥스트레이드 애프터마켓 체결가(95차, 11/20 사용자 요청) — 마감 뒤 30분(평소 15:30~16:00, 수능일 16:30~17:00)은 종가를 지키느라 시간외 가격이 없는데
         // 넥스트레이드는 체결 중이다(11/19 16:50 삼성전자 넥스트레이드 196,400원·화면 시간외 줄 없음 — 그 뒤 시간외 줄은 넥스트레이드 값과 거의 같았다).
         // 시간외 가격이 없을 때만, 그날 마감 뒤 애프터마켓 체결이 있었으면(장 구분 'AFTER_MARKET'·거래량 > 0) 그 가격 — 등락은 정규장 종가 대비, 화면은 '시간외' 그대로
@@ -231,7 +246,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           const change = price - q.price;
           return { session: 'post', src: 'nxt', price, change: Math.round(change * 100) / 100, changePct: Math.round((change / q.price) * 10000) / 100, at: t };
         };
-        let fixed = 0, after = 0;
+        let fixed = 0, after = 0, refixed = 0;
         for (const q of quotes) {
           if (!q.ok || q.market !== 'KR' || !(q.price > 0) || q.marketStatus === 'PREOPEN') continue;
           const at = +new Date(q.asOf);
@@ -239,7 +254,17 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
           q.marketStatus = 'CLOSE';
           const day = ymdIn(at, MARKET_TZ.KR), p = prevKr.get(q.code), pAt = p ? +new Date(p.asOf) : NaN;
           let reg = null, fromPrev = false;
-          if (p && p.closeFix && p.price > 0 && Number.isFinite(pAt) && ymdIn(pAt, MARKET_TZ.KR) === day) { reg = Object.fromEntries(REG.map((k) => [k, p[k]])); fromPrev = true; }
+          if (p && p.closeFix && p.price > 0 && Number.isFinite(pAt) && ymdIn(pAt, MARKET_TZ.KR) === day) {
+            reg = Object.fromEntries(REG.map((k) => [k, p[k]])); fromPrev = true;
+            const c = postCloseOf(q.code, day, krHours(at)[1]);
+            if (c > 0 && c !== reg.price && reg.prevClose > 0 && Math.abs(c - reg.price) * 10 <= reg.price) { // 굳힌 값이 동시호가 중 표시값이었으면(209차 — 10% 넘게 다르면 잘못 받은 봉일 수 있어 그대로)
+              const change = c - reg.prevClose;
+              Object.assign(reg, { price: c, change: Math.round(change * 100) / 100, changePct: Math.round((change / reg.prevClose) * 10000) / 100 });
+              if (reg.high > 0 && c > reg.high) reg.high = c;
+              if (reg.low > 0 && c < reg.low) reg.low = c;
+              refixed++;
+            }
+          }
           else if (kstMin(at) < krHours(at)[1] + 30) { q.closeFix = 1; fixed++; const nx = nxtAfter(q, day, krHours(at)[1]); if (nx) { q.ext = nx; after++; } continue; } // 시간외 단일가 전 — 이 값이 정규장 종가(시간외 줄은 넥스트레이드 애프터마켓, 95차)
           else {
             const h = hist[q.code], n = Array.isArray(h?.closes) && Array.isArray(h?.dates) ? Math.min(h.closes.length, h.dates.length) : 0;
@@ -260,7 +285,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
             after++;
           } else { const nx = nxtAfter(q, day, krHours(at)[1]); if (nx) { q.ext = nx; after++; } } // 시간외 가격이 아직 없으면 넥스트레이드 애프터마켓(95차)
         }
-        if (fixed || after) console.log(`  · 국내 정규장 뒤: 종가 표시 ${fixed}종목 · 시간외 가격 ${after}종목`);
+        if (fixed || after || refixed) console.log(`  · 국내 정규장 뒤: 종가 표시 ${fixed}종목 · 시간외 가격 ${after}종목${refixed ? ` · 일봉 종가로 다시 맞춤 ${refixed}종목` : ''}`);
       }
       // 개장 전 국내 시세의 전일 종가(208차) — 프리장이 열린 직후 1~3분 네이버가 전날 저녁 마지막 시간외 가격을 가격·전일 종가로 준다(12/11 08:00 46종목 중 33종목):
       // 야후 일봉의 전날 종가로(sources.mjs preCloseFix — 아침 1분 갱신 burst.mjs도 같은 규칙)
@@ -303,7 +328,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   //      12/8 내 종목 새 기사가 발행 시각부터 news.json에 처음 들어오기까지 국내 중앙 20.5분(274건) · 미국 49분(244건) — 15분 간격이 평균 7.5분쯤(어림)을 더했다
   const minute = new Date(now).getUTCMinutes(); // 한국시간과 분은 같다(정시 단위 시차)
   const due = (kind, it = null) => refreshAll || minute % REFRESH_MIN[kind] < 5 || (fast && FAST_KINDS.has(kind) && !!it && fastNews(it.market, now));
-  async function collect(kind, label, prevFile, isValid, fetchOne, out) {
+  async function collect(kind, label, prevFile, isValid, fetchOne, out, freshSet = null) {
     const prev = readJson(prevFile) || {};
     let fresh = 0, kept = 0, good = 0;
     for (const it of items) {
@@ -311,7 +336,7 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       if (old && !due(kind, it)) { out[it.code] = old; kept++; continue; }
       try {
         const v = await fetchOne(it);
-        if (v && (v.ok !== false || !old)) { out[it.code] = v; fresh++; if (v.ok !== false) good++; }
+        if (v && (v.ok !== false || !old)) { out[it.code] = v; fresh++; if (v.ok !== false) { good++; freshSet?.add(it.code); } }
         else if (old) { out[it.code] = old; kept++; }
       } catch (e) {
         console.error(`    ${label} 실패(${it.code}):`, e.message);
@@ -328,7 +353,8 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
   try {
     const isHist = (v) => isObj(v) && Array.isArray(v.closes) && Array.isArray(v.dates) && v.closes.length >= 2 && v.dates.length === v.closes.length;
     const prevHist = readJson('history.json') || {};
-    await collect('history', '과거시세', 'history.json', isHist, getHistory, history);
+    const histFresh = new Set(); // 이번 회차에 새로 잘 받은 종목(209차 — 아래에서 최근 봉을 직전 것으로 채운 종목은 뺌)
+    await collect('history', '과거시세', 'history.json', isHist, getHistory, history, histFresh);
     // 야후 일봉은 매일 밤(UTC 자정, 한국 09시 무렵) 미국 종목의 마지막 날 봉을 30분~2시간 빠뜨린다(실측 10/15~10/22 매일) —
     // 그대로 쓰면 그 사이 기간 수익률·차트·예측이 전전날 종가 기준이 된다. 새로 받은 게 직전 것보다 최근 1~3일이 모자라면
     // 직전의 그 봉을 이어 붙이고, 그보다 많이 모자라면 깨진 응답으로 보고 직전 것을 그대로 쓴다(겹치는 날은 새 값 우선).
@@ -341,11 +367,13 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
       if (!newer.length) continue;
       history[code] = newer.length > 3 ? p
         : { ...h, dates: [...h.dates, ...newer.map((x) => x[0])], closes: [...h.closes, ...newer.map((x) => x[1])] };
-      patched++;
+      patched++; histFresh.delete(code); // 채운 봉은 마감 전에 받은 값일 수 있다(209차)
     }
     if (patched) console.log(`  · 과거시세: 최근 봉이 빠진 응답 ${patched}건 — 직전 값으로 보완`);
     if (Object.keys(history).length) write('history.json', history);
     else console.warn('  ! 과거시세 전부 비어 있음 — history.json 유지');
+    // 209차 — 새로 받은 시각·종목을 남긴다: 다음 회차 시세 단계(2)가 마감 30분 뒤에 받은 일봉으로 굳힌 정규장 종가를 다시 맞춘다
+    if (histFresh.size) { fs.mkdirSync(path.join(root, 'state'), { recursive: true }); writeJsonAtomic(statePath('histfresh.json'), { at: now, codes: [...histFresh].sort() }); }
   } catch (e) { console.error('  ✗ 과거시세 실패 — history.json 유지:', e.message); }
 
   // 3-1) 코스피·코스닥 하루 종가 1년(125차 — 매매 돌아보기 화면의 '그날 시장 흐름'). 과거 시세와 같은 간격(30분)·파일이 없으면 바로,

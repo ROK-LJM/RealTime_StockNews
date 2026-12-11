@@ -9883,6 +9883,62 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test('정규장 종가 다시 맞춤(209차 — 11/30 15:31 회차의 네이버 값이 삼성전자·SK하이닉스는 아직 종가 동시호가 중 표시값이라 그대로 굳어 다음 날 아침까지 187,800원 +4.86%·1,201,000원 +8.20%(공식 191,700원 +7.04%·1,237,000원 +11.44%)): 마감 30분 뒤 새로 받은 일봉의 그날 종가가 다르면 그 값으로 — 등락·고가·저가·시간외·급등락 기록도 · 마감 30분 전·다른 날 받은 일봉, 그 회차에 못 받은 종목, 지난날 봉, 10% 넘게 다름은 그대로 · 수능일은 17시 뒤 · 일봉 받은 시각·종목 기록(못 받은 종목·보완한 종목 빼고)', async () => {
+  const at = (hm, d = '2026-11-30') => T(`${d}T${hm}+09:00`), T930 = '2026-11-30T15:30:00+09:00';
+  const lock = (code, price, prevClose, high, low, asOf = T930) => ({ code, market: 'KR', name: code, currency: 'KRW', ok: true, price, prevClose, change: price - prevClose,
+    changePct: Math.round(((price - prevClose) / prevClose) * 10000) / 100, open: prevClose, high, low, volume: 1000, marketStatus: 'CLOSE', asOf, closeFix: 1 });
+  const D27 = T('2026-11-27T00:00:00Z'), D30 = T('2026-11-30T00:00:00Z');
+  const hist = (c1, c2) => ({ '005930': { dates: [D27, D30], closes: [179100, c1] }, '000660': { dates: [D27, D30], closes: [1110000, c2] } });
+  const HF = { at: at('16:00:40'), codes: ['000660', '005930', 'AAPL'] };
+  const setup = (h = hist(191699.996, 1237000.004), hf = HF, quotes = [lock('005930', 187800, 179100, 188500, 178000), lock('000660', 1201000, 1110000, 1205000, 1100000)]) => {
+    const r = workspace();
+    writeData(r, 'quotes.json', { quotes });
+    writeData(r, 'history.json', h);
+    if (hf) { fs.mkdirSync(path.join(r, 'state'), { recursive: true }); fs.writeFileSync(path.join(r, 'state', 'histfresh.json'), JSON.stringify(hf)); }
+    return r;
+  };
+  const go = (r) => pipeline(r, { idxStatus: 'CLOSE', krStatus: 'CLOSE', krAt: at('16:05:10'), krExtra: { '005930': { closePrice: '191,500' }, '000660': { closePrice: '1,240,000' } } }, at('16:05:30'));
+  const regOf = (r) => Object.fromEntries(read(r, 'quotes.json').quotes.filter((q) => q.market === 'KR').map((q) => [q.code, [q.price, q.change, q.changePct, q.high, q.low, q.closeFix, q.asOf]]));
+  // ① 16:00 회차에 새로 받은 일봉 — 공식 종가로(야후 종가의 소수 끝자리는 원 단위로)
+  const r1 = setup();
+  await go(r1);
+  assert.deepEqual(regOf(r1), { '005930': [191700, 12600, 7.04, 191700, 178000, 1, T930], '000660': [1237000, 127000, 11.44, 1237000, 1100000, 1, T930] }, '11/30 공식 종가');
+  assert.deepEqual(read(r1, 'quotes.json').quotes.find((q) => q.code === '005930').ext, { session: 'post', price: 191500, change: -200, changePct: -0.1, at: at('16:05:10') }, '시간외는 바로잡은 종가 대비');
+  assert.deepEqual(['005930', '000660'].map((c) => read(r1, 'moves.json')[c][0]).map((x) => [x.d, x.p]), [['20261130', 7.04], ['20261130', 11.44]], '급등락 기록도');
+  // 내린 쪽으로 바로잡으면 저가도
+  const r1b = setup(hist(191700, 1237000), HF, [lock('005930', 195000, 179100, 196000, 194000)]);
+  await go(r1b);
+  assert.deepEqual(regOf(r1b)['005930'].slice(0, 5), [191700, 12600, 7.04, 196000, 191700], '저가도');
+  // ② 마감 30분 전에 받은 일봉(동시호가 전 값일 수 있음)·기록 없음·다른 날 받은 기록 — 그대로
+  for (const hf of [{ ...HF, at: at('15:59:50') }, null, { ...HF, at: at('16:30:00', '2026-11-27') }]) {
+    const r = setup(undefined, hf);
+    await go(r);
+    assert.deepEqual(regOf(r)['005930'].slice(0, 3), [187800, 8700, 4.86], `그대로 — ${JSON.stringify(hf)}`);
+  }
+  // ③ 그 회차에 새로 못 받은 종목 · ④ 지난날 봉 · ⑤ 10% 넘게 다름(꼭 10%는 바로잡음) — 그 종목만 그대로
+  const r3 = setup(undefined, { ...HF, codes: ['000660'] });
+  await go(r3);
+  assert.deepEqual([regOf(r3)['005930'][0], regOf(r3)['000660'][0]], [187800, 1237000], '못 받은 종목은 그대로');
+  const r4 = setup({ ...hist(0, 1237000), '005930': { dates: [T('2026-11-26T00:00:00Z'), D27], closes: [171300, 179100] } });
+  await go(r4);
+  assert.deepEqual([regOf(r4)['005930'][0], regOf(r4)['000660'][0]], [187800, 1237000], '지난날 봉은 안 씀');
+  const r5 = setup(hist(230000, 1321100));
+  await go(r5);
+  assert.deepEqual([regOf(r5)['005930'][0], regOf(r5)['000660'][0]], [187800, 1321100], '10% 넘게 다르면 그대로 · 꼭 10%는 바로잡음');
+  // ⑥ 수능일(마감 16:30) — 17시 뒤에 받은 일봉부터
+  const S = (hm) => at(hm, '2026-11-19');
+  const sat = (hfAt) => setup({ '005930': { dates: [T('2026-11-18T00:00:00Z'), T('2026-11-19T00:00:00Z')], closes: [179100, 191700] } }, { at: hfAt, codes: ['005930'] },
+    [lock('005930', 187800, 179100, 188500, 178000, '2026-11-19T16:30:00+09:00')]);
+  const s1 = sat(S('16:45:00')), s2 = sat(S('17:00:30'));
+  for (const r of [s1, s2]) await pipeline(r, { idxStatus: 'CLOSE', krStatus: 'CLOSE', krAt: S('17:05:10') }, S('17:05:30'));
+  assert.deepEqual([regOf(s1)['005930'][0], regOf(s2)['005930'][0]], [187800, 191700], '수능일은 17시 뒤에 받은 일봉부터');
+  // ⑦ 일봉 받은 시각·종목 기록 — 이번 회차에 새로 잘 받은 종목만(받기 실패한 SK하이닉스·최근 봉을 직전 것으로 채운 애플 빼고)
+  const r7 = workspace();
+  writeData(r7, 'history.json', { AAPL: { dates: [Date.now() - 86400e3 * 5, Date.now() + 86400e3], closes: [200, 201] } });
+  const yahoo = (m, u) => (/range=6mo/.test(u) && /000660/.test(u) ? text('error', 500) : json(yahooChart(decodeURIComponent(m[1]))));
+  await pipeline(r7, { yahoo });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r7, 'state', 'histfresh.json'), 'utf8')), { at: NOW_KR, codes: ['005930'] }, '받은 시각 · 새로 잘 받은 종목만');
+});
 await test('개장 전 전일 종가(208차 — 12/11 08:00 46종목 중 33종목의 가격·전일 종가가 전날 저녁 마지막 시간외 가격이었다: 삼성전자 186,700원·정규장 종가 186,900원, 08:03 무렵 바로잡힘): 야후 일봉의 전날 종가로(개장 전 모양·차이 10% 안일 때만) · 봇 정규 회차·아침 1분 갱신 같음', async () => {
   const at = (hms, d = '2026-12-11') => T(`${d}T${hms}+09:00`);
   const H = (close, d = '2026-12-10') => ({ dates: [at('09:00:00', '2026-12-09'), at('09:00:00', d)], closes: [182400, close] });
