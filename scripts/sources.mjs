@@ -393,7 +393,7 @@ const NEG = ['급락', '폭락', '하락', '약세', '적자', '손실', '소송
   // 110차 — 'TSM retreats over 4% as … chip export restrictions weigh'·'TSMC Stock (TSM) Dips After Hackers Ransom …'·'Nvidia Stock Loses Key Support'·'Amazon Stock Moves Lower'을
   // 중립으로 보던 것(10/20~11/25 영어 제목 3,800여 건 중 태그가 바뀌는 것 58건 — 거의 그 종목이 오르내렸다는 제목). 'buy the dip'처럼 이름씨 dip은 사는 쪽 의견 글이라 뺀다 · 'turn lower cash burn'처럼 뜻이 갈리는 'turn lower'도 뺀다
   'retreat', 'retreats', 'retreated', 'dips', 'dipped', 'plummet', 'plummets', 'plummeted', 'loses', 'sheds', 'move lower', 'moves lower', 'trading lower', 'edges lower', 'close lower', 'closes lower'];
-const POS = ['급등', '폭등', '상승', '강세', '흑자', '호실적', '수주', '계약', '신고가', '인수', '합병', '자사주', '배당', '상향', '매수', '돌파', '신제품', '승인', '호재', '사상최대', '최대실적', '확대', '성장', '상한가', '훈풍', '껑충', '불기둥', '훨훨', '랠리', '쾌재', '들썩', '높여', '높인', '높였', '수혜',
+const POS = ['급등', '폭등', '상승', '강세', '흑자', '호실적', '수주', '계약', '신고가', '인수', '합병', '자사주', '자기주식', '배당', '상향', '매수', '돌파', '신제품', '승인', '호재', '사상최대', '최대실적', '확대', '성장', '상한가', '훈풍', '껑충', '불기둥', '훨훨', '랠리', '쾌재', '들썩', '높여', '높인', '높였', '수혜',
   // 99차 — '…LS ELECTRIC '잭팟' 터지나'·'…AI 서버용 MLCC '잭팟''·'실적 호조'를 중립으로 보던 것 · 가격 화살표('…전력기기 기대에 1.72%↑')
   '잭팟', '대박', '호조', '청신호', '↑',
   'surge', 'jump', 'soar', 'beat', 'beats', 'upgrade', 'record', 'deal', 'approval', 'approved', 'contract', 'buyback', 'rally', 'gain', 'gains', 'strong', 'bullish', 'rise', 'rises', 'tops',
@@ -464,8 +464,15 @@ const nameAt = (t, names) => { for (const n of names || []) { const i = n ? Stri
 const flipWord = (m) => { const w = m.replace(/['‘’"“”]/g, '').trim().split(/\s+/); return w.length > 2 ? w[0] + ' ' + w[w.length - 1] : w.join(' '); };
 // 자사주 매입이 끝났다는 말('55조 자사주 매수 끝났다…'·'자사주 매입 작업 마무리'·'자사주 매입 종료되면서 주가 부진')은 호재가 아니다 — '자사주·매수'를 세지 않음
 // (177차 — '[특징주] 55조 자사주 매수 끝났다…삼성전자·SK하이닉스 약세'가 '자사주·매수' 둘로 호재였다 · 같은 기간 11건 중 태그 바뀜 10건) · 사이엔 짧은 말 하나까지('매입 작업 마무리' —
-// '자사주 소각 결정에 하락세 멈춰'의 '멈춰'는 뒤집는 말 몫) · '마감'은 장 마감 말이라 넣지 않음
-const BUYBACK_END_RE = /자사주\s?(?:매입|매수|소각)?(?:\s?[가-힣]{1,4})?\s?(?:종료|끝났|끝난|끝나|마무리|중단|멈춘|멈춰|멈췄)/g;
+// '자사주 소각 결정에 하락세 멈춰'의 '멈춰'는 뒤집는 말 몫) · '마감'은 장 마감 말이라 넣지 않음 · '완료'도 끝난 말(214차 — 'SK하이닉스 40조 자사주 매입 완료…55조 ‘수급 방어막’ 사라졌다'가 호재였다 · 사이에 주식 수·금액이 끼어도 —
+// '한화오션, 자기주식 56만975주 취득 완료…'·'…자기주식 22만9388주 1495억9999만원에 취득 완료')
+const BUYBACK_END_RE = /(?:자사주|자기\s?주식)\s?(?:매입|매수|소각)?(?:\s?[\d,.]+(?:만|억|조)?[\d,.]*(?:만|억|조)?\s?(?:주|원)에?)*(?:\s?[가-힣]{1,4})?\s?(?:종료|끝났|끝난|끝나|마무리|완료|중단|멈춘|멈춰|멈췄)/g;
+// '자기주식'은 자사주와 같은 말이라 호재 낱말로 센다(214차 — 'SK하이닉스, 20조77억원 규모 자기주식 취득 결정'·'삼성SDI, 자기주식 소각 결정…시가 기준 1조4234억원'·
+// '"주가 안정 총력" 한미반도체, 자기주식 200억 취득 추진'(12/11 새 소식 중립 칸) 등 10/20~12/11 제목 18,882건 중 자기주식 취득·소각 12건이 모두 중립이었다 — 같은 일의
+// '자사주 취득'은 호재). 자사주·자기주식을 내놓는 말(처분·매각·교환사채·출연 — 임직원 보상·교환사채용)은 매입이 아니라 그 낱말을 세지 않는다
+// ('[속보] 현대차, 임금협상 주식 지급 위해 자사주 91만7385주 처분…2715억원 규모'가 '자사주'로 호재였다 · 사이엔 쉼표·가운뎃점·말줄임표 없이 14자까지 — '자사주 소각·처분'의 소각은 그대로)
+// · 내놓는 일을 거둔 말('자사주 처분 철회'·'매각 취소'·'처분 무산')은 내놓는 말이 아니다 — 지우면 남은 '철회'로 악재가 되므로 그대로(전처럼 1:1 중립)
+const TREASURY_OUT_RE = /(?:자사주|자기주식)(?=[^…·,]{0,14}?(?:처분|매각|교환\s?사채|출연)(?!\s?(?:철회|취소|무산)))/g;
 // '성장'이 그 회사의 사업 성장이 아닌 꼴(200차 — 12/10 '새로 들어온 소식' 호재 칸에 '국민성장펀드 “삼성전자 쏠림은 과제”…'가 '성장' 하나로 올라왔다):
 // 농성장(농성하는 곳 — '…하청노동자 농성장 방문')·붙여 쓴 동반성장(상생 — 지수 평가·주간 행사·펀드 · 띄어 쓴 '매출·영업이익 동반 성장'은 실적이라 그대로)·
 // 성장펀드(펀드 이름)·저성장(경기)·성장률(값 — 방향은 상향·둔화 같은 말로)은 지우고, 역성장·마이너스 성장은 악재 말로 센다. '성장주'('AI 성장주 교과서')는 그대로
@@ -514,7 +521,7 @@ export function tagSentiment(text) {
     .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w))
     .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; }).replace(EN_DEAL_WEAK_RE, (m) => m.replace(/deal/gi, ' '))
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
-    .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ')
+    .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ').replace(TREASURY_OUT_RE, ' ')
     .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ').replace(SUBWORD_OFF_RE, ' ').replace(BID_RACE_RE, ' ').replace(LOW_GOOD_RE, ' ')
     .replace(GOOD_DROP_RE, ' ').replace(PERF_DOWN_RE, (m) => { perfDown ||= m.match(/급감|감소|둔화/)[0]; return ' '; })
     .replace(FLIP_DOWN_RE, (m) => { flips.neg.push(flipWord(m)); return ' '; }).replace(FLIP_UP_RE, (m) => { flips.pos.push(flipWord(m)); return ' '; });
