@@ -9883,6 +9883,52 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test('AI 지시 — 사이드카·서킷브레이커는 원인 아님(211차 — 12/11 코스피 -4% 날(09:04 매도 사이드카) 지수 핵심 이유 근거 줄 \'미국 AI 투자 우려와 매도 사이드카 발동이 급락의 직접적 원인으로 제시됨\'·삼성전자 진단 \'코스피 매도 사이드카 발동에 따른 시장 패닉과 …로 급락\'): 입력(시장 줄·기사 제목)에 사이드카·서킷브레이커(띄어 써도)가 있으면 지시 — 지수 핵심 이유·종합분석·한 줄 진단 묶음 · 없으면 안 붙임', async () => {
+  src.resetState(); src.setAiBudget(null);
+  const RULE = '급락·급등의 원인·이유로 쓰지 말 것';
+  const reply = (o) => () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  const reset = (o) => { NET.routes = routes(o ? { gemini: reply(o) } : undefined); NET.calls = []; NET.bodies = []; NET.blocked = []; };
+  const promptOf = () => { const raw = NET.bodies.find((x, i) => isGemini(NET.calls[i])) || ''; try { return JSON.parse(raw).contents[0].parts[0].text; } catch { return ''; } };
+  assert.equal(src.causeRuleFor('코스피 매도 사이드카 09:04'), src.causeRuleFor('코스닥 서킷 브레이커 발동'), '사이드카·띄어 쓴 서킷 브레이커 같은 지시');
+  assert.ok(src.causeRuleFor('서킷브레이커').includes(RULE) && src.causeRuleFor('사이드카').includes("'사이드카 발동에 따른 투매'"), '지시 글');
+  assert.deepEqual([src.causeRuleFor(''), src.causeRuleFor(null), src.causeRuleFor('코스피 급락…외국인 매도')], ['', '', ''], '그 말이 없으면 빈 글');
+  // ① 지수 핵심 이유 — 기사 제목에 그 말이 있을 때만
+  const now = T('2026-12-11T11:10:00+09:00');
+  const H = (title) => ({ title, source: '테스트일보', pubMs: T('2026-12-11T09:10:00+09:00'), link: 'https://news.example.com/' + encodeURIComponent(title) });
+  const coreOk = { summary: '미국 증시 급락과 AI 자금 조달 난항 우려에 코스피 급락', items: [{ index: 1, why: '원인 기사' }] };
+  reset(coreOk); await src.aiCoreNews('코스피', -4.12, [H('[속보]코스피, 4% 안팎 급락…美 AI 투자 우려에 매도 사이드카 발동'), H('코스피·코스닥 급락…AI 자금조달 난항에 불안 커져')], now, true);
+  assert.ok(promptOf().includes(RULE), '지수 핵심 이유 — 사이드카 기사: ' + promptOf().slice(0, 400));
+  reset(coreOk); await src.aiCoreNews('코스닥', -6.2, [H('코스닥 서킷 브레이커 발동…20분 매매 정지'), H('코스닥 급락')], now, true);
+  assert.ok(promptOf().includes(RULE), '띄어 쓴 서킷 브레이커 기사');
+  reset(coreOk); await src.aiCoreNews('코스피', -1.5, [H('코스피·코스닥 급락…AI 자금조달 난항에 불안 커져'), H('외국인 매도에 코스피 하락')], now, true);
+  assert.ok(promptOf().includes('뉴스 목록') && !promptOf().includes(RULE), '그 말이 없으면 안 붙임');
+  // ② 종합분석 — 시장 줄의 사이드카 · 기사 제목의 서킷브레이커 · 둘 다 없음
+  const quote = { ok: true, code: '005930', market: 'KR', name: '삼성전자', price: 177000, changePct: -5.3, high: 179300, low: 176100, marketStatus: 'OPEN', asOf: '2026-12-11T11:50:00+09:00' };
+  const item = (title) => ({ title, pubMs: T('2026-12-11T11:00:00+09:00'), source: '테스트일보', sentiment: src.tagSentiment(title) });
+  const ana = async (market, items) => { reset(); await src.aiStockAnalysis({ quote, news: { ok: true, items }, flow: null, history: null, disclosures: { ok: true, items: [] }, schedule: [], market, now: T('2026-12-11T11:55:00+09:00') }); return NET.bodies.find((b, i) => isGemini(NET.calls[i])) || ''; };
+  let b = await ana({ name: '코스피', pct: -4.63, events: ['매도 사이드카 09:04'] }, [item('삼성전자, 美수출규제 강화에 급락')]);
+  assert.ok(b.includes('(오늘 매도 사이드카 09:04)') && b.includes(RULE), '종합분석 — 시장 줄에 사이드카');
+  b = await ana({ name: '코스피', pct: -4.63, events: [] }, [item('코스피 서킷브레이커 발동…삼성전자 급락')]);
+  assert.ok(b.includes(RULE), '종합분석 — 기사 제목에 서킷브레이커');
+  b = await ana({ name: '코스피', pct: -4.63, events: [] }, [item('삼성전자, 美수출규제 강화에 급락')]);
+  assert.ok(b.includes('美수출규제') && !b.includes(RULE), '종합분석 — 둘 다 없으면 안 붙임');
+  // 미국 종목 — 시장 줄이 있어도 시장 조치 지시(114차 CB_RULE — 국내 장치)는 없음 · 기사 제목에 서킷브레이커가 있으면 원인 금지 지시만
+  const usQuote = { ok: true, code: 'NVDA', market: 'US', currency: 'USD', name: '엔비디아', price: 170, changePct: -3.5, high: 176, low: 169, marketStatus: 'CLOSE', asOf: '2026-12-10T16:00:00-05:00' };
+  const usItem = (title) => ({ title, pubMs: T('2026-12-11T05:30:00+09:00'), source: '테스트일보', sentiment: src.tagSentiment(title) });
+  const anaUs = async (items) => { reset(); await src.aiStockAnalysis({ quote: usQuote, news: { ok: true, items }, flow: null, history: null, disclosures: null, schedule: [], market: { name: '나스닥', pct: -2.1, events: [] }, now: T('2026-12-11T07:00:00+09:00') }); return NET.bodies.find((x, i) => isGemini(NET.calls[i])) || ''; };
+  const CB = '적혀 있지 않은 서킷브레이커를 쓰거나';
+  b = await anaUs([usItem('엔비디아, AI 칩 수요 둔화 우려에 하락')]);
+  assert.ok(b.includes('나스닥 -2.10%') && !b.includes(CB) && !b.includes(RULE), '미국 종목 — 시장 조치 지시 없음 · 그 말이 없으면 원인 금지도 없음: ' + b.slice(0, 300));
+  b = await anaUs([usItem('뉴욕증시 서킷브레이커 공포…엔비디아 급락')]);
+  assert.ok(b.includes('뉴욕증시 서킷브레이커') && !b.includes(CB) && b.includes(RULE), '미국 종목 — 기사 제목에 서킷브레이커가 있으면 원인 금지 지시만');
+  // ③ 한 줄 진단 묶음
+  const two = { items: [{ no: 1, headline: '가' }, { no: 2, headline: '나' }] };
+  const row = (code, pct, events) => ({ quote: { code, name: code, market: 'KR', changePct: pct, asOf: '2026-12-11T09:58:00+09:00' }, market: { name: '코스피', pct: -4.6, events } });
+  reset(two); await src.aiStockBriefs([row('000001', -3, ['매도 사이드카 09:04']), row('000002', -4, ['매도 사이드카 09:04'])], T('2026-12-11T10:00:00+09:00'));
+  assert.ok(promptOf().includes(RULE), '한 줄 진단 묶음 — 사이드카 날: ' + promptOf().slice(0, 300));
+  reset(two); await src.aiStockBriefs([row('000001', -3, []), row('000002', -4, [])], T('2026-12-11T10:00:00+09:00'));
+  assert.ok(promptOf().includes('종목마다') && !promptOf().includes(RULE), '한 줄 진단 묶음 — 그 말이 없으면 안 붙임');
+});
 await test('급락 관련 뉴스 머리말·호재/악재 수는 그 거래일 기사로(210차 — 12/11 코스피 -4% 급락 날 12:30 화면의 ±3% 카드 27개 중 15개가 전날(오른 날) 기사까지 센 \'급락 관련 뉴스 · 호재 우세\' — LG전자우 -3.55% \'호재 우세 (호재 4·악재 0)\'는 모두 12/10 기사): 보이는 기사에 그날(국내 서울·미국 뉴욕 날짜) 것이 없으면 \'최근 뉴스\'와 봇 요약 · 있으면 그날 기사 전부만 셈 · 3% 안·시세 시각 모름·기사 없음은 예전대로', async () => {
   const vm = await import('node:vm');
   const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');

@@ -2523,7 +2523,7 @@ const MUTANTS = [
   ["[AI 판] 판 안 봄", F, " && p.pv === ANALYSIS_PV && (", " && ("],
   ["[AI 판] 판 안 남김", F, "{ ...a, sig, at: now, pv: ANALYSIS_PV }", "{ ...a, sig, at: now }"],
   // ---------- 70차 — 배경지식 금지·재료 없는 날 ----------
-  ["[AI 지시] 배경지식 금지 안 넘김", S, "`${outsideRule(now)}\\n` + matRule + (us || !mk ? '' : CB_RULE) + //", "matRule + (us || !mk ? '' : CB_RULE) + //"],
+  ["[AI 지시] 배경지식 금지 안 넘김", S, "`${outsideRule(now)}\\n` + matRule + (us || !mk ? '' : CB_RULE) + causeRuleFor(", "matRule + (us || !mk ? '' : CB_RULE) + causeRuleFor("],
   ["[AI 지시] 재료 없음 지시 안 넘김", S, "`${outsideRule(now)}\\n` + matRule + (us", "`${outsideRule(now)}\\n` + (us"],
   ["[AI 지시] 재료 없어도 지시 없음", S, "const matRule = noMaterial ? ", "const matRule = false ? "],
   ["[AI 지시] 오늘 공시 있어도 재료 없음", S, " && !discs.some((d) => String(d.date || '') === today);", ";"],
@@ -3544,6 +3544,15 @@ const MUTANTS = [
   ["[210 뉴스 머리말] 요약 색 그대로", A, "tone: pos > neg ? 'pos' : neg > pos ? 'neg' : 'neutral', pos, neg };", "tone: 'neutral', pos, neg };"],
   ["[210 뉴스 머리말] 악재 안 셈", A, "else if (tone === 'neg') neg++; }", "}"],
   ["[210 뉴스 머리말] 보이는 기사 수", A, "  const shown = items.slice(0, isMover ? 5 : 3);", "  const shown = items.slice(0, 5);"],
+  // 211차 — 입력(시장 줄·기사 제목)에 사이드카·서킷브레이커가 있으면 그것을 원인으로 쓰지 말라는 AI 지시
+  ["[211 사이드카 원인] 핵심 이유 지시 없음", S, "causeRuleFor(list) +", "'' +"],
+  ["[211 사이드카 원인] 종합분석 지시 없음", S, "causeRuleFor(`${mkLine}\\n${heads}`) +", "'' +"],
+  ["[211 사이드카 원인] 종합분석 시장 줄 안 봄", S, "causeRuleFor(`${mkLine}\\n${heads}`)", "causeRuleFor(heads)"],
+  ["[211 사이드카 원인] 종합분석 기사 안 봄", S, "causeRuleFor(`${mkLine}\\n${heads}`)", "causeRuleFor(mkLine)"],
+  ["[211 사이드카 원인] 한 줄 진단 지시 없음", S, "causeRuleFor(lines) +", "'' +"],
+  ["[211 사이드카 원인] 서킷브레이커는 안 봄", S, "const MA_WORD_RE = /사이드카|서킷\\s?브레이커/;", "const MA_WORD_RE = /사이드카/;"],
+  ["[211 사이드카 원인] 띄어 쓴 서킷 브레이커 안 봄", S, "const MA_WORD_RE = /사이드카|서킷\\s?브레이커/;", "const MA_WORD_RE = /사이드카|서킷브레이커/;"],
+  ["[211 사이드카 원인] 늘 지시", S, "export const causeRuleFor = (text) => (MA_WORD_RE.test(String(text ?? '')) ? CAUSE_RULE : '');", "export const causeRuleFor = (text) => CAUSE_RULE;"],
 ];
 
 const args = process.argv.slice(2);
