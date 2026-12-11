@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getKrQuotesLive, getKrIndices, computeMood, carryHiAt } from './sources.mjs';
+import { getKrQuotesLive, getKrIndices, computeMood, carryHiAt, preCloseFix } from './sources.mjs';
 import { writeJsonAtomic, manifestOf } from './util.mjs';
 import { krHours } from './aibudget.mjs';
 
@@ -120,6 +120,7 @@ export async function burstOnce({ root = ROOT, dataDir = path.join(root, 'docs',
   // 시간외 체결이 섞임 — 34차) 정규 회차처럼 정규장 종가를 되살리는 처리가 여기엔 없어 틀린 가격('장중'이면 아침 등락 알림까지)이 된다 — 쓰지 않고 끝내 08:00 회차에 맡긴다
   if (plan.at === preTickOf(plan.at) && !fresh.every((q) => !q || !q.ok || q.marketStatus === 'PREOPEN')) return '밤사이 시세';
   carryHiAt(prevQuotes, file.quotes, clock()); // 고가 시각(128차 — 화면 아침 흐름) · 정규 회차와 같은 규칙
+  preCloseFix(file.quotes, readJson('history.json') || {}, clock()); // 개장 전 전일 종가(208차 — 프리장 직후 네이버가 전날 시간외 가격을 줌) · 정규 회차와 같은 규칙
   // 아직 첫 체결 전(9시 전 · 수능일·새해 첫날처럼 늦게 여는 날 · 9시 몇 초 안)이면 넥스트레이드 프리마켓 값이 바뀐 종목이 있을 때만 시세를 쓴다(121차 —
   // 지수는 정규 회차가: 35차 예상 지수). 바뀐 게 없으면 쓰지 않는다 — 값이 그대로라 커밋만 늘어난다. 다음 눈금에 다시
   // '장중'인 종목이 하나도 없으면 모두 여기로(193차 — 08:00:10엔 국내 시세가 아직 어제 장 '마감'일 수 있고 휴장일도 '마감'이다. '개장 전'만 보면 그때 장중처럼 지수까지 쓴다)

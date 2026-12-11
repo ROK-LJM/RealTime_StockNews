@@ -238,6 +238,25 @@ export function carryHiAt(prev, quotes, now = Date.now()) {
   return quotes;
 }
 
+// 개장 전 국내 시세의 전일 종가(208차): 프리장이 열린 직후(08:00~08:03 무렵) 네이버가 여러 종목의 가격·전일 종가를 전날 저녁 마지막 시간외 가격으로 준다
+// (12/11 08:00 46종목 중 33종목 — 삼성전자 186,700원, 정규장 종가 186,900원 · 확인한 11/18~12/11 18거래일 모두 · 08:03 무렵 바로잡힘). 그동안 화면 카드의 '전일 종가'·보유 평가가
+// 그 값으로 틀렸다. 야후 일봉(30분마다 받음)의 마지막 봉이 지난날 봉이고 그 종가가 다르면 그 값으로 — 11/18~12/11 18거래일 아침 8시 전 파일에서 늘 전날 봉이
+// 마지막이었고 종가가 네이버의 바로잡힌 전일 종가와 모두 같았다(넥스트레이드 기준가는 12/2 안랩이 달라 안 씀). 개장 전엔 가격 = 전일 종가(등락 0).
+// 개장 전 모양(가격 = 전일 종가)이 아니거나·일봉이 없거나 오늘 봉이면 그대로, 차이가 10% 넘으면(액면분할·무상증자처럼 기준가가 바뀐 날일 수 있어 — 18거래일 오류 값의 차이는 최대 8.54%) 네이버 값.
+// quotes를 고치고 고친 종목 수를 돌려준다(fetch.mjs 정규 회차·burst.mjs 아침 1분이 쓰기 직전에 부름)
+export function preCloseFix(quotes, hist, now = Date.now()) {
+  const today = ymdIn(now, 'Asia/Seoul');
+  let n = 0;
+  for (const q of quotes || []) {
+    if (!q || !q.ok || q.market !== 'KR' || q.marketStatus !== 'PREOPEN' || !(q.prevClose > 0) || q.price !== q.prevClose) continue;
+    const h = hist && hist[q.code], k = Array.isArray(h?.closes) && Array.isArray(h?.dates) ? Math.min(h.closes.length, h.dates.length) : 0;
+    const c = k ? Math.round(h.closes[k - 1]) : NaN, t = k ? h.dates[k - 1] : NaN; // 원 단위로(야후 종가의 소수 끝자리)
+    if (!(c > 0) || !Number.isFinite(t) || ymdIn(t, 'Asia/Seoul') >= today || c === q.prevClose || Math.abs(q.prevClose - c) > c * 0.1) continue;
+    q.price = c; q.prevClose = c; n++;
+  }
+  return n;
+}
+
 // ---------- 지수 + 분위기 ----------
 // 한국 지수(코스피·코스닥) — 네이버 실시간, 실패하면 야후(20분 지연). fallback=false면 네이버만(개장 직후 집중 갱신 — 지연 값보다 직전 값이 낫다)
 export async function getKrIndices(fallback = true) {

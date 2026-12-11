@@ -9883,6 +9883,55 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test('개장 전 전일 종가(208차 — 12/11 08:00 46종목 중 33종목의 가격·전일 종가가 전날 저녁 마지막 시간외 가격이었다: 삼성전자 186,700원·정규장 종가 186,900원, 08:03 무렵 바로잡힘): 야후 일봉의 전날 종가로(개장 전 모양·차이 10% 안일 때만) · 봇 정규 회차·아침 1분 갱신 같음', async () => {
+  const at = (hms, d = '2026-12-11') => T(`${d}T${hms}+09:00`);
+  const H = (close, d = '2026-12-10') => ({ dates: [at('09:00:00', '2026-12-09'), at('09:00:00', d)], closes: [182400, close] });
+  const pre = (code, price, extra = {}) => ({ code, market: 'KR', name: code, currency: 'KRW', price, prevClose: price, change: 0, changePct: 0, open: null, high: null, low: null, volume: null,
+    marketStatus: 'PREOPEN', asOf: '2026-12-11T08:00:10+09:00', ok: true, ...extra });
+  const now = at('08:00:12');
+  // 실제 12/11 08:00:12 — 삼성전자(넥스트레이드 있음)·LG전자우(없음) 모두 일봉의 전날 종가로
+  const qs = [pre('005930', 186700), pre('066575', 56000)];
+  assert.equal(src.preCloseFix(qs, { '005930': H(186900), '066575': H(56300) }, now), 2);
+  assert.deepEqual(qs.map((q) => [q.price, q.prevClose, q.change, q.changePct]), [[186900, 186900, 0, 0], [56300, 56300, 0, 0]]);
+  // 그대로 두는 경우
+  const keep = (q, h, label) => { const before = JSON.stringify(q); assert.equal(src.preCloseFix([q], h, now), 0, label); assert.equal(JSON.stringify(q), before, label); };
+  keep(pre('005930', 186900), { '005930': H(186900) }, '이미 같음');
+  keep(pre('005930', 186700), { '005930': H(186900, '2026-12-11') }, '마지막 봉이 오늘 봉');
+  keep(pre('005930', 186700), { '005930': { dates: [at('09:00:00', '2026-12-09'), null], closes: [182400, 186900] } }, '봉 날짜 모름');
+  keep(pre('005930', 186700), {}, '일봉 없음');
+  keep(pre('005930', 186700, { price: 187000, change: 300, changePct: 0.16 }), { '005930': H(186900) }, '개장 전 모양 아님(가격 ≠ 전일 종가)');
+  keep(pre('005930', 186700, { marketStatus: 'OPEN' }), { '005930': H(186900) }, '장중');
+  keep(pre('005930', 186700, { marketStatus: 'CLOSE' }), { '005930': H(186900) }, '마감(정규장 종가 지키기는 34차)');
+  keep(pre('AAPL', 186700, { market: 'US' }), { AAPL: H(186900) }, '해외 종목');
+  keep(pre('005930', 186700, { ok: false }), { '005930': H(186900) }, '받기 실패');
+  keep(pre('005930', 37000), { '005930': H(186900) }, '10% 넘게 다름(액면분할처럼 기준가가 바뀐 날) — 네이버 값');
+  keep(pre('005930', 186900), { '005930': H(186899.99) }, '야후 종가의 소수 끝자리는 원 단위로');
+  const edge = [pre('005930', 110000)];
+  assert.equal(src.preCloseFix(edge, { '005930': H(100000) }, now), 1, '꼭 10%는 바로잡음');
+  assert.equal(edge[0].prevClose, 100000);
+  // 아침 1분 갱신(burst.mjs) — 07:55 회차가 08:00:10 눈금에 받은 개장 전 시세(모의 네이버 70,000원)를 일봉의 전날 종가로 써 둔다(같으면 그대로)
+  const H2 = { '005930': H(70500), '000660': H(70000) };
+  const root = workspace();
+  const kq = (code, price) => ({ code, market: 'KR', name: code, currency: 'KRW', price, prevClose: 68000, change: price - 68000, changePct: 3, marketStatus: 'CLOSE', asOf: '2026-12-10T15:30:00+09:00', ok: true, closeFix: 1 });
+  writeData(root, 'quotes.json', { quotes: [kq('005930', 70500), kq('000660', 70000)] });
+  writeData(root, 'history.json', H2);
+  const pm = { overMarketPriceInfo: { tradingSessionType: 'PRE_MARKET', overMarketStatus: 'OPEN', overPrice: '71,000', fluctuationsRatio: '0.71', accumulatedTradingVolumeRaw: '1200', localTradedAt: '2026-12-11T08:00:05+09:00' } };
+  NET.routes = routes({ krStatus: 'PREOPEN', krPct: { '005930': 0, '000660': 0 }, krExtra: { '005930': pm } });
+  NET.calls = []; NET.bodies = []; NET.blocked = [];
+  let t = at('07:56:05');
+  const prevT0 = process.env.BURST_T0;
+  try {
+    process.env.BURST_T0 = String(at('07:56:05') / 1000);
+    assert.equal(await burst.burstOnce({ root, clock: () => t, sleep: async (ms) => { t += ms; } }), 'written', '프리장 첫 값');
+  } finally { if (prevT0 === undefined) delete process.env.BURST_T0; else process.env.BURST_T0 = prevT0; }
+  const byCode = (list) => Object.fromEntries(list.filter((q) => q.market === 'KR').map((q) => [q.code, [q.marketStatus, q.price, q.prevClose, q.change]]));
+  assert.deepEqual(byCode(read(root, 'quotes.json').quotes), { '005930': ['PREOPEN', 70500, 70500, 0], '000660': ['PREOPEN', 70000, 70000, 0] }, '아침 1분 갱신');
+  // 봇 정규 회차(fetch.mjs) — 08:01 개장 전 시세도 같게
+  const r = workspace();
+  writeData(r, 'history.json', H2);
+  await pipeline(r, { idxStatus: 'CLOSE', krStatus: 'PREOPEN', krPct: { '005930': 0, '000660': 0 }, krAt: at('08:01:00') }, at('08:01:30'));
+  assert.deepEqual(byCode(read(r, 'quotes.json').quotes), { '005930': ['PREOPEN', 70500, 70500, 0], '000660': ['PREOPEN', 70000, 70000, 0] }, '봇 정규 회차');
+});
 await test('프리장 첫 눈금(08:00:10)은 08:00 전 5분 안에 이 단계에 온 회차(07:55)가 기다렸다 받고 끝 — 바로 뒤 08:00 회차가 뉴스·공시·AI를 돈다 · 그 눈금엔 받은 국내 시세가 모두 개장 전일 때만 씀(193차, 12/10 사용자 \'매번 8시 프리장 시작할떄마다 화면이 바로 안 바뀌던데 그것도 좀 개선해줘\' — 전엔 07:55 회차가 창 밖으로 끝나 첫 프리장 값이 08:00 회차 본 작업 뒤 08:01:25~08:01:48에야 올라감)', async () => {
   const at = (hms, d = '2026-12-10') => T(`${d}T${hms}+09:00`);
   const q = (status = 'CLOSE', extra = {}) => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: status }], ...extra });

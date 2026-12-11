@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, overnightCo, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
+  getMarket, getQuotes, getUsExt, getNews, getHistory, carryHiAt, preCloseFix, getStockInvestors, getIndexFlow, getIndexReason, indexQuery, indexNews, levelBand, overnightDue, getOvernight, overnightCo, usSectorFor, aiStockAnalysis, aiStockBriefs, BRIEF_MAX, ANALYSIS_PV, aiThemes, themeHeads, themeFirsts, themeOut, themeDue, themeClean, themeTone, themeMentions, againstMove, themeAm, themeFresh, themeSince, THEME_EARLY_AHEAD, calmExpected, aiExtBriefs, extMovers, extHeads, extDue, extRel, extSame, EXT_AHEAD, toneTail,
   getSidecarNews, sidecarEvents, mergeMeasures, getMacroNews, macroDue,
   usCloseOf, usCloseWindow, usCloseDue, getUsCloseNews, usCloseHeads, aiUsClose, US_CLOSE_AHEAD, US_CLOSE_ROWS,
   aiStatus, aiGate, aiRoom, noteAiSkipped, aiModels, setAiBudget, resetState, STOCK_ANALYSIS_THRESHOLD, pickReasonNews, strongNews, weakTitle, tagSentiment, krBaseName,
@@ -262,6 +262,10 @@ export async function run({ root = ROOT, dataDir = path.join(root, 'docs', 'data
         }
         if (fixed || after) console.log(`  · 국내 정규장 뒤: 종가 표시 ${fixed}종목 · 시간외 가격 ${after}종목`);
       }
+      // 개장 전 국내 시세의 전일 종가(208차) — 프리장이 열린 직후 1~3분 네이버가 전날 저녁 마지막 시간외 가격을 가격·전일 종가로 준다(12/11 08:00 46종목 중 33종목):
+      // 야후 일봉의 전날 종가로(sources.mjs preCloseFix — 아침 1분 갱신 burst.mjs도 같은 규칙)
+      const preFixed = preCloseFix(quotes, readJson('history.json') || {}, now);
+      if (preFixed) console.log(`  · 개장 전 전일 종가: 전날 시간외 가격 대신 일봉 종가 ${preFixed}종목`);
       // 휴장 확인 기록 { KR: 'YYYY-MM-DD', US: … } — 장 시간인데 그 시장 시세가 하나도 '장중'이 아니면 오늘 날짜를 남긴다.
       // 화면은 오늘 기록이 없을 때만 '개장 후 갱신 없음'을 띄운다(수집 중단 경고가 휴장일에 뜨지 않게). 휴장일마다 한 번만 바뀐다.
       const closed = {};

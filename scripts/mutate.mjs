@@ -3498,6 +3498,20 @@ const MUTANTS = [
   ["[207 장 마감 시각] 마감 전에 멈춘 날도 마감 시각", S, "return { day, close: c <= t ? c : t };", "return { day, close: Number.isFinite(c) ? c : t };"],
   ["[207 장 마감 시각] 한국 날짜의 마감", S, "c = usCloseOn(day);", "c = usCloseOn(ymdIn(t, 'Asia/Seoul'));"],
   ["[207 장 마감 시각] 마감 시각 1분 늦게", C, "  return c ? c.ms : NaN;", "  return c ? c.ms + 60e3 : NaN;"],
+  ["[208 개장 전 종가] 바로잡지 않음", S, "    q.price = c; q.prevClose = c; n++;", "    n++;"],
+  ["[208 개장 전 종가] 가격은 그대로", S, "q.price = c; q.prevClose = c; n++;", "q.prevClose = c; n++;"],
+  ["[208 개장 전 종가] 오늘 봉도 씀", S, "ymdIn(t, 'Asia/Seoul') >= today || c === q.prevClose", "c === q.prevClose"],
+  ["[208 개장 전 종가] 봉 날짜 모름도", S, " || !Number.isFinite(t) || ymdIn", " || ymdIn"],
+  ["[208 개장 전 종가] 10% 안 봄", S, " || Math.abs(q.prevClose - c) > c * 0.1) continue;", ") continue;"],
+  ["[208 개장 전 종가] 꼭 10%는 안 고침", S, "Math.abs(q.prevClose - c) > c * 0.1", "Math.abs(q.prevClose - c) >= c * 0.1"],
+  ["[208 개장 전 종가] 개장 전 모양 안 봄", S, " || !(q.prevClose > 0) || q.price !== q.prevClose) continue;", " || !(q.prevClose > 0)) continue;"],
+  ["[208 개장 전 종가] 장 상태 안 봄", S, " || q.marketStatus !== 'PREOPEN' || !(q.prevClose > 0)", " || !(q.prevClose > 0)"],
+  ["[208 개장 전 종가] 해외 종목도", S, "q.market !== 'KR' || q.marketStatus !== 'PREOPEN' || !(q.prevClose > 0)", "q.marketStatus !== 'PREOPEN' || !(q.prevClose > 0)"],
+  ["[208 개장 전 종가] 받기 실패도", S, "if (!q || !q.ok || q.market !== 'KR' || q.marketStatus !== 'PREOPEN'", "if (!q || q.market !== 'KR' || q.marketStatus !== 'PREOPEN'"],
+  ["[208 개장 전 종가] 원 단위 안 함", S, "const c = k ? Math.round(h.closes[k - 1]) : NaN", "const c = k ? h.closes[k - 1] : NaN"],
+  ["[208 개장 전 종가] 마지막 봉 아닌 첫 봉", S, "Math.round(h.closes[k - 1]) : NaN, t = k ? h.dates[k - 1] : NaN", "Math.round(h.closes[0]) : NaN, t = k ? h.dates[k - 1] : NaN"],
+  ["[208 개장 전 종가] 봇 정규 회차가 안 부름", F, "const preFixed = preCloseFix(quotes, readJson('history.json') || {}, now);", "const preFixed = 0;"],
+  ["[208 개장 전 종가] 아침 1분 갱신이 안 부름", BU, "  preCloseFix(file.quotes, readJson('history.json') || {}, clock());", "  "],
 ];
 
 const args = process.argv.slice(2);
