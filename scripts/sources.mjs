@@ -438,6 +438,20 @@ const EN_DEAL_OFF_RE = /\bno\s+deal\b|\bwithout\s+(?:\S+\s+){0,3}deal\b|\bdeal\s
 const EN_DEAL_WEAK_RE = /\bno\s+(?:\S+\s+){1,2}deal\b|\b(?:dead|failed|doomed|derailed|blocked|botched|abandoned|scrapped|collapsed)\s+(?:\S+\s+){0,2}deal\b|\bdeal\s+(?:blocks?|claims?|dispatch)\b|\bdeal\s+of\s+the\s+(?:decade|year|century|day)\b|\bsweetens?\s+the\s+deal\b|\bdeal\s+on\s+(?:a\s+|the\s+)?(?:\S+\s+){0,2}(?:bill|law|legislation|rules?|regulations?)\b/gi;
 const EN_RECORD_PAST_RE = /\b(?:since|off|below|from|under)\s+(?:its\s+|their\s+|the\s+)?(?:\w+\s+){0,2}record(?:\s+highs?)?\b(?!\s+(?:earnings|revenue|sales|profit|results|quarter))/gi;
 const EN_CRASHES_RE = /\b(?:stocks?|shares|it)\s+(?:just\s+)?crashes\b|\bcrashes\s+(?:nearly\s+|over\s+|about\s+)?\d/i;
+// 영어 제목에서 주가가 아닌 것이 오른다는 말은 호재로 세지 않는다(220차 — 160차 '손실·변동성 확대'와 같음: 'What Will Decide Apple Stock As Memory Costs Rise?'·
+// 'Can Microsoft Stock Sustain Margins as AI Data Center Spending Climbs?'·'Amazon Q3 Preview: AWS Backlog Conversion Justifies The Capex Surge'·'…Treasury Yields Jump: Weekly Review'·
+// 'Nvidia CDS spreads surge as stock swings rattle markets'·'Microsoft Short Interest Rises As Bears Remain Below August Peak'·'Microsoft Wins Even If The AI Bubble Pops'가
+// rise·climb·surge·jump·pops로 호재였다). 비용·지출·설비투자·금리(yields)·빚·손실·재고·스프레드·공매도 잔고·거품 바로 뒤의 오름 말만 지움(그 낱말은 남김 — 'Q3 loss jumps'는
+// 'loss'로 악재) · 'Stock Price Jumps'·'memory chip price surge'(파는 쪽엔 좋은 말)·'AI demand surges'는 그대로
+const EN_COST_UP_RE = /\b(costs?|expenses?|spending|capex|yields?|debt|loss(?:es)?|inventor(?:y|ies)|spreads|short\s+interest|bubble)\s+(?:ris(?:e|es)|rose|climb(?:s|ed)?|surge[sd]?|soar(?:s|ed)?|jump(?:s|ed)?|spike[sd]|gains?|pop(?:s|ped))\b/gi;
+// 오른 몫을 내줬다·오름이 멈췄다는 말도 호재가 아니다(220차 — 'Nvidia stock erases most of Jensen Huang return gains as Polymarket exit odds hit 40%'·'Why Nvidia Stock Gave Back
+// Some Gains Today'·'Nvidia shares reverse premarket gains amid governance, regulatory concerns'·'CBRS Pares Some Nvidia Deal Gains After …'·'Microsoft Stock At Risk Of Giving Up Gains …'·
+// 'AMD’s Nvidia Rally Fades: …'·'… chip sector rebound fades'가 gains·rally·rebound로 호재였다). erase·give back·give up·pare·reverse 뒤 다섯 낱말 안(쉼표·마침표 전까지 —
+// 사이에 loss가 오면 아님: 'reverses early losses to gain 2%'는 그대로)의 gains·rally는 그 사이 말까지, 뒤가 fade·cool·stall인 rally·rebound·gains는 그 말만 지움
+const EN_GAIN_GONE_RE = /\b(?:eras(?:e|es|ed|ing)|(?:gave|give|gives|giving)\s+(?:back|up)|par(?:e|es|ed|ing)|revers(?:e|es|ed|ing))\s+(?:(?!loss)[^\s,.;:]+\s+){0,5}?(?:gains?|rally|rallies)\b|\b(?:rally|rallies|rebound|gains?)(?=\s+(?:fad(?:e|es|ed|ing)|cool(?:s|ed|ing)?|stall(?:s|ed|ing)?)\b)/gi;
+// 장부상 이익은 주가 오름이 아니다(220차 — 'Plug Power's $192 Million Paper Gain Masks a Gross Margin Still in the Red'·'…Accounting Gain Masks a Business Still Burning Cash'·
+// '…Fair Value Gains and Cash Usage …'·'… Lean On Noncash Gains'가 gain으로 호재·중립이었다) — paper·accounting·noncash·fair value·one-time 뒤의 gain(s)을 지움
+const EN_PAPER_GAIN_RE = /\b(?:paper|accounting|non-?cash|fair[\s-]value|one-time)\s+gains?\b/gi;
 // 양보 꼴(175차) — '…에도(불구하고)'·'…했지만'(받침 ㅆ 뒤 '지만' — 올랐지만·떨어졌지만·털렸지만·있지만) 앞과 영어 'despite·in spite of·even as·even though·although …'의
 // 낱말은 호재·악재로 세지 않는다(그 뒤가 그날 일 — '삼성전자 '107조 잭팟'에도 주가는 뚝'·'수주 풍년에도…목표주가 '뚝''이 1:1 중립,
 // 'HD현대일렉트릭, 수주잔고 확대에도 6.98% 약세'·'Apple Stock Drops Despite Fiscal Q4 Earnings Beat'가 중립·호재였고, '삼성전기, 코스피 약세에도 3% ↑'·
@@ -544,7 +558,7 @@ export function tagSentiment(text) {
     .replace(/흔들(?:리지\s?않|림\s?없|릴\s?때가\s?아니|려도)|경쟁\s?입찰[^…,·]{0,6}무산/g, '')
     .replace(/(?:수주|계약|승인|협상|투자\s?유치)\s?(?:[가-힣]{1,4}\s)?(불발|무산|실패|좌초|결렬|취소|철회|해지|백지화)/g, (m, w) => (w === '실패' ? '불발' : w === '해지' ? '취소' : w))
     .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; }).replace(EN_DEAL_WEAK_RE, (m) => m.replace(/deal/gi, ' '))
-    .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
+    .replace(EN_RECORD_PAST_RE, ' ').replace(EN_COST_UP_RE, '$1 ').replace(EN_GAIN_GONE_RE, ' ').replace(EN_PAPER_GAIN_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
     .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ').replace(TREASURY_OUT_RE, ' ').replace(BUYBACK_GONE_RE, ' ')
     .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ').replace(SUBWORD_OFF_RE, ' ').replace(BID_RACE_RE, ' ').replace(LOW_GOOD_RE, ' ').replace(BID_GO_RE, ' ').replace(BOOM_OFF_RE, ' ').replace(DIV_PROC_RE, ' ').replace(BID_AIM_RE, ' ').replace(STRIKE_OFF_RE, ' ')
     .replace(GOOD_DROP_RE, ' ').replace(PERF_DOWN_RE, (m) => { perfDown ||= m.match(/급감|감소|둔화/)[0]; return ' '; })

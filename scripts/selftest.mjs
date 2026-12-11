@@ -9885,6 +9885,59 @@ await test('개장 첫 눈금(09:00:10)은 개장 전에 시작한 회차가 받
   assert.match(yml, /export BURST_T0=\$\(date \+%s\)\r?\n[\s\S]*?for n in \$\(seq 1 \d+\); do\r?\n\s*node scripts\/burst\.mjs \|\| break/, '되풀이 전에 시작 시각을 넘김');
 });
 
+await test("뉴스 호재·악재(220차 — 'What Will Decide Apple Stock As Memory Costs Rise?'·'…AI Spending Soars…'·'…Treasury Yields Jump…'가 rise·soar·jump로, 'Nvidia stock erases most of Jensen Huang return gains…'·'Why Nvidia Stock Gave Back Some Gains Today'·'AMD’s Nvidia Rally Fades…'가 gains·rally로, 'Plug Power's $192 Million Paper Gain Masks…'가 gain으로 호재였다): 영어 제목의 주가가 아닌 것(비용·지출·금리·재고·스프레드·공매도 잔고·거품)이 오른다는 말·오른 몫을 내준 말(erase·give back·give up·pare·reverse … gains, rally fades·cools·stalls)·장부상 이익(paper·accounting·noncash·fair value·one-time gain)은 안 셈", async () => {
+  const tg = (t) => { const s = src.tagSentiment(t); return [s.tone, s.keywords.join(',')]; };
+  for (const [t, want] of [
+    // 실제 제목(10/20~12/11 기사 모음) — 주가가 아닌 것이 오름
+    ["What Will Decide Apple Stock As Memory Costs Rise?", ['neutral', '']],
+    ["Can Microsoft Stock Sustain Margins as AI Data Center Spending Climbs?", ['neutral', '']],
+    ["Amazon Q3 Preview: AWS Backlog Conversion Justifies The Capex Surge (NASDAQ:AMZN)", ['neutral', '']],
+    ["Stock Market Rebounds Even As Nvidia CEO Jensen Huang Resigns, Treasury Yields Jump: Weekly Review", ['pos', 'rebounds']],
+    ["Nvidia CDS spreads surge as stock swings rattle markets (NVDA:NASDAQ)", ['neutral', '']],
+    ["Microsoft Short Interest Rises As Bears Remain Below August Peak", ['neutral', '']],
+    ["Microsoft Wins Even If The AI Bubble Pops (NASDAQ:MSFT)", ['neutral', '']],
+    ["Apple’s inventory surges 154% as memory chip costs climb", ['neutral', '']],
+    ["Amazon's Nvidia Chips Are Sitting in Warehouses Without Power as AI Spending Soars, Business Insider Reports", ['neutral', '']],
+    ["Microsoft (NASDAQ: MSFT) Stock Trades At A Premium As Earnings Growth Slows And Capital Spending Surges", ['neutral', '']],
+    ["Is Amazon.com (AMZN) Still Below Fair Value As AI Spending Rises?", ['neutral', '']],
+    // 실제 제목 — 오른 몫을 내줌·오름이 멈춤
+    ["Nvidia stock erases most of Jensen Huang return gains as Polymarket exit odds hit 40%", ['neutral', '']],
+    ["Why Nvidia Stock Gave Back Some Gains Today", ['neutral', '']],
+    ["Nvidia shares reverse premarket gains amid governance, regulatory concerns (NVDA:NASDAQ)", ['neutral', '']],
+    ["CBRS Pares Some Nvidia Deal Gains After Amazon Unveils Chip System To Go ‘Head-To-Head’ With Cerebras", ['neutral', '']],
+    ["Microsoft Stock At Risk Of Giving Up Gains Amid Potential 'AI Winter'. Is Microsoft A Sell Now?", ['neutral', '']],
+    ["Why Nvidia pared opening gains to decline again on Friday?", ['neg', 'decline']],
+    ["SpaceX Falls 4%, CoreWeave Down 13%, Nebius Down 11% as AI Stocks Give Back Nvidia Rally", ['neg', 'falls']],
+    ["AMD’s Nvidia Rally Fades: Michael Burry Calls AMD ‘Too Expensive As Eternal Alternative’", ['neutral', '']],
+    ["Nvidia stock posts 5th day of losses as Trump defends company, chip sector rebound fades", ['neutral', '']],
+    ["Plug Power Sinks as Fuel-Cell Rally Cools and Two Brokerages Trim Targets", ['neg', 'sinks']],
+    ["Plug Power remains a Hold as margin gains stall and risks persist despite some operational improvements.", ['neutral', '']],
+    // 실제 제목 — 장부상 이익
+    ["Plug Power's $192 Million Paper Gain Masks a Gross Margin Still in the Red", ['neutral', '']],
+    ["Plug Power's $192 Million Accounting Gain Masks a Business Still Burning Cash", ['neutral', '']],
+    ["Inside the Third Quarter 2026 Results, Fair Value Gains and Cash Usage: Plug Power (NASDAQ:PLUG) Stock Trades on Heavy Volume", ['neutral', '']],
+    ["Plug Power (PLUG) Stock Slides As Q3 Earnings Lean On Noncash Gains", ['neg', 'slides']],
+    // 그대로인 실제 제목 — 주가·파는 쪽 값·이익이 오름, 이미 악재인 내준 오름
+    ["TSMC Stock Price Jumps 3.21% to $353.34 as Tariff Plan Spares Chips", ['pos', 'jumps']],
+    ["China's CXMT swings to profit as AI demand fuels memory chip price surge", ['pos', 'surge']],
+    ["Microsoft Quarterly Profit Soars as Cloud Growth Accelerates", ['pos', 'soars']],
+    ["Super Micro shares jump as revenue surges, and full-year outlook tops estimates", ['pos', 'jump,tops,surges']],
+    ["Stock Market Today, Nov. 5: Amazon Shares Slide as Technology Selloff Erases Early Gains", ['neg', 'selloff,slide']],
+    ["Software stocks slide as Fortinet and ServiceNow slump, Microsoft reverses early gains (MSFT:NASDAQ)", ['neg', 'slump,slide']],
+    ["Plug Power stock jumped as US indices plunged: Will the gains hold?", ['pos', 'gains,jumped,plunged']],
+    // 꼴을 바꾼 글
+    ["Q3 loss jumps 20%", ['neg', 'loss']], ["Operating expenses surge 30%", ['neutral', '']], ["Company debt soars", ['neutral', '']],
+    ["Costs spiked in Q3", ['neutral', '']], ["Treasury yields rose sharply", ['neutral', '']], ["Treasury yields gain", ['neutral', '']],
+    ["Inventories jump", ['neutral', '']], ["AI bubble popped", ['neutral', '']], ["AI demand surges", ['pos', 'surges']],
+    ["Nvidia reverses early losses to gain 2%", ['pos', 'gain']], ["Nvidia reverses course, gains 2%", ['pos', 'gains']],
+    ["Nvidia gives back its rally", ['neutral', '']], ["Nvidia rally fading", ['neutral', '']], ["Nvidia gains stalled", ['neutral', '']],
+    ["One-time gain lifts profit", ['neutral', '']], ["Non-cash gains boost EPS", ['neutral', '']], ["fair-value gains lift EPS", ['neutral', '']],
+  ]) assert.deepEqual(tg(t), want, t);
+  // 설명서
+  const help = fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8');
+  assert.ok(help.includes("‘Stock Crashes 10%’도 부정이에요. ‘Memory Costs Rise’·‘AI Spending Soars’·‘Treasury Yields Jump’·‘Short Interest Rises’처럼 <b>주가가 아닌 것(비용·지출·금리·공매도 잔고)이 오른다</b>는 말, ‘erases gains’·‘Gave Back Some Gains’·‘reverse premarket gains’·‘Rally Fades’처럼 <b>오른 몫을 내준</b> 말, ‘Paper Gain’·‘Accounting Gain’ 같은 <b>장부상 이익</b>은 긍정으로 세지 않아요."), '설명서');
+});
+
 await test("뉴스 호재·악재(219차 — 12/11 'HD현대에너지솔루션, 모듈 제조사 재무건전성 2분기 연속 1위'가 '제조사' 속 '조사'로 악재, '한화오션 '그리스 잠수함 수주' 위해 …손잡...'이 '수주'로 호재, '…전면파업 종료'·'…공동파업 유보'가 '파업'으로 악재였다): 제조사 속 '조사'·수주를 노리는 말(위해·위한·겨냥)·파업이 끝나거나 미뤄진 말은 안 셈", async () => {
   const tg = (t) => { const s = src.tagSentiment(t); return [s.tone, s.keywords.join(',')]; };
   for (const [t, want] of [
