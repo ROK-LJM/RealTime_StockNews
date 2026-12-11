@@ -478,6 +478,11 @@ const GROWTH_OFF_RE = /농성장|동반성장|성장\s?펀드|저성장|성장�
 // 상승형·하락형(상품 이름 — 'KB증권, 코스피200·삼성전자 연계 '수익 참조 상승형 ELB' 출시')·우상향·우하향(흐름 모양 — '삼성전자, 주가
 // '단기 조정·장기 우상향''이 목표가 '상향'으로 호재 칸에)도 지우고 센다
 const SUBWORD_OFF_RE = /연기금|공조사업|설문\s?조사|여론\s?조사|담보\s?계약|과매[수도]|돌파구|(?:상승|하락)\s?확률|(?:상승|하락)형|우[상하]향/g;
+// 수주전(수주 경쟁)은 따낸 수주가 아니다(212차 — 12/11 '현대건설, '잠실 장미' 재건축 수주전 출사표'·'내년 정비사업 최대어 '잠실 장미' 수주전 개막…현대건설 눈독' 등 4건이
+// '수주'로 새 소식 호재 칸에 · 10/20~12/11 제목 18,882건 중 '29조 '장보고N' 핵잠 수주전 개막…'·'판 커진 ESS 수주전… 삼성SDI·SK온 '2파전' 격돌'·'[조선 인도 수주전③]
+// 한화오션…인도 입찰엔 관심 표명만'처럼 경쟁에 나선다는 기사가 모두 호재였다). '수주전'·'수주 전쟁'(뒤가 토씨이거나 낱말 끝)은 지우고 센다 — '수주전 승리'·'수주전서 따냈다'처럼
+// 이긴 말이 바로 뒤에 오면 그대로(수주) · '수주 전망·전략·전환'은 수주전이 아니라 그대로 · '수주전 불발'은 위의 무산 말(117차)이 먼저
+const BID_RACE_RE = /수주\s?전(?:쟁)?(?=$|[^가-힣]|(?:에서|에|을|이|은|의|도|서|과|와|만|으로|까지)(?:$|[^가-힣]))(?!(?:에서|에|서)?\s?(?:승리|승기|따|낙점|최종\s?승|승자|이겼|이긴))/g;
 // 줄면 좋은 것을 낮췄다는 말은 악재가 아니다(204차 — 12/10 'SK하이닉스, 말레이시아에 후공정 기지 신설…中 의존도 낮춘다'가 '낮춘' 하나로 새 소식 악재 칸에,
 // '삼성SDI, 전기차 배터리 저항 30% 이상 낮춘 혁신 기술로 대통령상'·'…자산 토큰화, 투자자 문턱 낮춰'가 악재였다 · 10/20~12/10 제목 18,650건 중 '낮춰·낮춘·낮췄' 58건 —
 // 목표가·눈높이·전망·기대치·지분가치를 낮춘 것은 그대로 악재). 의존도·부채·비용·원가·불량률·저항·문턱·장벽·리스크·위험·부담·이자·손실·적자·탄소·배출·발열·전력·금리·우려·
@@ -510,7 +515,7 @@ export function tagSentiment(text) {
     .replace(EN_DEAL_OFF_RE, (m) => { offs.push(m.replace(/\s+/g, ' ').toLowerCase()); return ' '; }).replace(EN_DEAL_WEAK_RE, (m) => m.replace(/deal/gi, ' '))
     .replace(EN_RECORD_PAST_RE, ' ').replace(/\bcrashed\s+(?:his|her|their|my|a|an|into|onto)\b/gi, ' ')
     .replace(/무배당/g, () => { noDiv = true; return ' '; }).replace(BUYBACK_END_RE, ' ')
-    .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ').replace(SUBWORD_OFF_RE, ' ').replace(LOW_GOOD_RE, ' ')
+    .replace(/역성장|마이너스\s?성장/g, () => { revGrowth = true; return ' '; }).replace(GROWTH_OFF_RE, ' ').replace(SUBWORD_OFF_RE, ' ').replace(BID_RACE_RE, ' ').replace(LOW_GOOD_RE, ' ')
     .replace(GOOD_DROP_RE, ' ').replace(PERF_DOWN_RE, (m) => { perfDown ||= m.match(/급감|감소|둔화/)[0]; return ' '; })
     .replace(FLIP_DOWN_RE, (m) => { flips.neg.push(flipWord(m)); return ' '; }).replace(FLIP_UP_RE, (m) => { flips.pos.push(flipWord(m)); return ' '; });
   const low = raw.toLowerCase();
