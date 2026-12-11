@@ -1184,6 +1184,50 @@ await test('화면 지연 경고(app.js): 장중 45분 · 개장 30분 뒤 · �
   const mixed = [...q('OPEN', 50, KR_NOON), ...q('CLOSE', 5, KR_NOON)];
   assert.equal(s('KR', mixed, null, KR_NOON), '', '가장 최근 시세 기준');
 });
+await test("아침 1분 갱신 중 지연 경고(206차 — 12/11 09:04~09:14 국내 시세가 멈췄는데 45분 기준이라 경고 없음): 개장 5분 뒤~10:02 국내 시세가 5분 넘게 그대로면 장중도 'N분째 갱신 없음' · 모두 개장 전이면 '개장 후 갱신 없음'·한눈에 안내도 바꿈 · 늦게 여는 날 · 휴장 기록 · 주말·해외·마감 상태는 그대로", async () => {
+  const vm = await import('node:vm');
+  const appJs = fs.readFileSync(new URL('../docs/app.js', import.meta.url), 'utf8');
+  const a = appJs.slice(appJs.indexOf('function marketOf('), appJs.indexOf('// ---------- 데이터 지연 경고'));
+  const b = appJs.slice(appJs.indexOf('// ---------- 데이터 지연 경고'), appJs.indexOf('// ---------- 내 종목 한눈에'));
+  const f = vm.runInNewContext(a + b + '; ({ staleOf, preOpenNote, boardNote, STALE_TIP })', { lastTimeOf: () => '' });
+  const at = (hms, d = '2026-12-11') => T(`${d}T${hms}+09:00`); // 12/11 금요일
+  const q = (status, ageSec, ms, market = 'KR') => ({ ok: true, market, marketStatus: status, asOf: new Date(ms - ageSec * 1000).toISOString() });
+  const s = (list, ms, closed = null, m = 'KR') => f.staleOf(m, list, closed, ms);
+  // 장중 — 5분 넘게 그대로면
+  assert.equal(s([q('OPEN', 301, at('09:20:00'))], at('09:20:00')), '5분째 갱신 없음');
+  assert.equal(s([q('OPEN', 300, at('09:20:00'))], at('09:20:00')), '', '5분까지는 정상(11/30~12/10 아침 9시 뒤 시세 커밋 간격은 길어야 2.5분)');
+  assert.equal(s([q('OPEN', 9 * 60 + 8, at('09:13:20'))], at('09:13:20')), '9분째 갱신 없음', '12/11 09:04:12 시세가 09:13에도 그대로');
+  assert.equal(s([q('OPEN', 600, at('09:20:00')), q('OPEN', 30, at('09:20:00'))], at('09:20:00')), '', '가장 최근 시세 기준');
+  assert.equal(s([q('OPEN', 600, at('10:01:59'))], at('10:01:59')), '10분째 갱신 없음', '10:02 전까지');
+  assert.equal(s([q('OPEN', 600, at('10:02:00'))], at('10:02:00')), '', '10:02부터는 평소(45분) 기준');
+  assert.equal(s([q('OPEN', 46 * 60, at('10:02:00'))], at('10:02:00')), '46분째 갱신 없음');
+  // 개장 전 시세 그대로 — 개장 5분 뒤부터
+  const pre = (ms, ageSec = 9 * 60) => [q('PREOPEN', ageSec, ms), q('PREOPEN', ageSec + 60, ms)];
+  assert.equal(s(pre(at('09:04:59')), at('09:04:59')), '', '개장 5분 전까지는 첫 시세를 기다림');
+  assert.equal(s(pre(at('09:05:00')), at('09:05:00')), '개장 후 갱신 없음');
+  assert.equal(s(pre(at('09:05:00'), 300), at('09:05:00')), '', '방금 받은 개장 전 시세면(시장이 늦게 열림) 경고 안 함');
+  assert.equal(s([...pre(at('09:20:00')), q('CLOSE', 600, at('09:20:00'))], at('09:20:00')), '', '개장 전·마감이 섞이면 ②가 맡음(9시 30분부터)');
+  assert.equal(s([q('CLOSE', 600, at('09:20:00'))], at('09:20:00')), '', '휴장일 국내 시세는 마감 — 9시 30분 전엔 경고 안 함');
+  assert.equal(s(pre(at('09:20:00')), at('09:20:00'), { KR: '2026-12-11' }), '', '봇이 오늘 휴장 확인');
+  assert.equal(s(pre(at('09:20:00')), at('09:20:00'), { KR: '2026-12-10', US: '2026-12-11' }), '개장 후 갱신 없음', '다른 날·다른 시장 기록은 무관');
+  // 주말·해외
+  assert.equal(s([q('OPEN', 600, at('09:20:00', '2026-12-12'))], at('09:20:00', '2026-12-12')), '', '토요일');
+  assert.equal(s([q('OPEN', 600, at('09:20:00'), 'US')], at('09:20:00'), null, 'US'), '', '해외 묶음은 45분 기준');
+  // 늦게 여는 날(수능일 10:00 — 아침 1분 갱신 09:00~11:02)
+  assert.equal(s(pre(at('10:04:59', '2026-11-19')), at('10:04:59', '2026-11-19')), '');
+  assert.equal(s(pre(at('10:05:00', '2026-11-19')), at('10:05:00', '2026-11-19')), '개장 후 갱신 없음');
+  assert.equal(s([q('OPEN', 600, at('11:01:00', '2026-11-19'))], at('11:01:00', '2026-11-19')), '10분째 갱신 없음');
+  assert.equal(s([q('OPEN', 600, at('11:02:00', '2026-11-19'))], at('11:02:00', '2026-11-19')), '');
+  assert.equal(s(pre(at('09:20:00', '2026-11-19')), at('09:20:00', '2026-11-19')), '', '늦게 여는 날 9시대는 개장 전');
+  // '한눈에' 안내 — 지연 경고가 뜨면 '개장 전이라' 대신
+  assert.match(f.preOpenNote('KR', pre(at('09:05:00')), at('09:05:00')), /^개장 뒤 시세가 아직 안 들어와 칸은 개장 전 값 그대로예요/);
+  assert.match(f.preOpenNote('KR', pre(at('08:50:00'), 30), at('08:50:00')), /^9시 개장 전이라/);
+  assert.match(f.preOpenNote('KR', pre(at('09:05:00'), 300), at('09:05:00')), /^9시 개장 전이라/, '방금 받은 시세면 그대로');
+  assert.match(f.preOpenNote('KR', pre(at('10:30:00'), 46 * 60), at('10:30:00')), /^개장 뒤 시세가/, '②(개장 30분 뒤 30분 넘게 그대로)도');
+  assert.match(f.boardNote('KR', pre(at('09:05:00')), at('09:05:00')), /^개장 뒤 시세가 아직/);
+  assert.match(f.STALE_TIP, /아침 국내 시세는 10시까지 1분마다/);
+  assert.match(fs.readFileSync(new URL('../docs/help.html', import.meta.url), 'utf8'), /평일 아침 국내 시세는 10시까지 1분마다 받으므로 그동안은 개장 5분 뒤부터 5분 넘게 그대로면 바로 떠요/);
+});
 await test('아침 집중 갱신 계획(burst.mjs, 121차): 평일 08:00~10:00 · 매분 10초 눈금 · 다음 정규 회차(5분 눈금) 직전까지 · 09:00:10 개장 첫 눈금은 5분 눈금이어도(185차 — 전엔 09:10:10까지 이어서) · 주말·휴장(국내 시세가 개장 전·장중 아님·오늘 휴장 기록)·국내 시세 없음이면 끝 · 워크플로가 되풀이 실행', async () => {
   const at = (hms, d = '2026-11-05') => T(`${d}T${hms}+09:00`);
   const q = (status = 'PREOPEN', extra = {}) => ({ quotes: [{ code: '005930', market: 'KR', ok: true, marketStatus: status }, { code: 'AAPL', market: 'US', ok: true, marketStatus: 'CLOSE' }], ...extra });
@@ -3370,7 +3414,8 @@ await test('늦게 여는 날(46차): 수능일 10:00~16:30·새해 첫 거래�
   assert.deepEqual(JSON.parse(JSON.stringify(f.KRX_LATE)), bud.KRX_LATE, '표는 봇·화면 같음');
   assert.deepEqual([...f.krHours(at('2026-11-19T12:00:00'))], [600, 990]);
   const old = (s, min, ms) => [{ ok: true, marketStatus: s, asOf: new Date(ms - min * MIN).toISOString() }];
-  assert.equal(f.staleOf('KR', old('PREOPEN', 600, at('2026-11-19T10:15:00')), null, at('2026-11-19T10:15:00')), '', '수능일 10:30 전은 첫 수집 대기');
+  assert.equal(f.staleOf('KR', old('PREOPEN', 600, at('2026-11-19T10:04:00')), null, at('2026-11-19T10:04:00')), '', '수능일 개장 5분 전까지는 첫 수집 대기(206차 — 전엔 10:30까지, 이제 아침 1분 갱신 중엔 개장 5분 뒤부터)');
+  assert.equal(f.staleOf('KR', old('PREOPEN', 600, at('2026-11-19T10:15:00')), null, at('2026-11-19T10:15:00')), '개장 후 갱신 없음');
   assert.equal(f.staleOf('KR', old('PREOPEN', 600, at('2026-11-19T10:30:00')), null, at('2026-11-19T10:30:00')), '개장 후 갱신 없음');
   assert.equal(f.staleOf('KR', old('CLOSE', 600, at('2026-11-19T16:15:00')), null, at('2026-11-19T16:15:00')), '개장 후 갱신 없음', '수능일 16:30까지 정규장');
   assert.equal(f.staleOf('KR', old('PREOPEN', 600, at('2026-11-18T09:45:00')), null, at('2026-11-18T09:45:00')), '개장 후 갱신 없음', '평일은 9:30부터');

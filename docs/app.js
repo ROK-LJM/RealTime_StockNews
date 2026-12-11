@@ -1072,7 +1072,11 @@ function mktSched(events, key, ms = Date.now()) {
 // 수집 봇(5분 간격)이 멈추거나 시세 출처가 막혀도 화면은 마지막 값을 그대로 보여준다 — 장중인데 오래 그대로면 알린다.
 //  ① 시세가 '장중'인데 마지막 시각이 45분 넘게 지남. 국내는 15:30~16:00 체결이 없어 정상이어도 26분까지 벌어진다(실측).
 //  ② 시계로는 정규장(개장 30분 뒤부터)인데 시세가 '장중'이 아님 — 봇이 오늘을 휴장(조기 폐장)으로 확인했으면(closed) 제외.
+//  ③ 아침 1분 갱신 중(국내 개장 5분 뒤~10:02 — 늦게 여는 날은 그만큼 뒤로)엔 국내 시세가 5분 넘게 그대로면 '장중'이어도 'N분째 갱신 없음', 모두 '개장 전'
+//     그대로면 '개장 후 갱신 없음'(206차 — 12/11 공시 서버 무응답으로 봇 회차가 밀려 09:04~09:14 시세가 멈췄는데 45분 기준이라 경고가 없었다. 11/30~12/10
+//     아침 9시 뒤 시세 커밋 간격은 길어야 2.5분) · 휴장일 국내 시세는 '개장 전'이 아니라 '마감'이라(scripts/burst.mjs도 이것으로 휴장을 안다) ②가 맡는다.
 const STALE_OPEN_MIN = 45;
+const BURST_STALE_MIN = 5;
 const REG_SESSION = { KR: ['Asia/Seoul', 9 * 60, 15 * 60 + 30], US: ['America/New_York', 9 * 60 + 30, 16 * 60] };
 function marketClock(timeZone, ms) {
   const p = {};
@@ -1088,6 +1092,8 @@ const krHours = (ms) => KRX_LATE[marketClock('Asia/Seoul', ms).day] || [9 * 60, 
 const BURST_SEC = 20;
 const burstWindow = (ms) => { const c = marketClock('Asia/Seoul', ms), late = krHours(ms)[0] - 9 * 60; return !c.weekend && c.min >= 8 * 60 + late && c.min < 10 * 60 + 2 + late; };
 const pollSec = (sec, ms = Date.now()) => (burstWindow(ms) ? Math.min(sec, BURST_SEC) : sec);
+// 아침 1분 갱신 중 개장 BURST_STALE_MIN분 뒤부터(206차 — 그 전엔 개장 첫 시세를 기다리는 때)
+const burstOpen = (ms) => burstWindow(ms) && marketClock('Asia/Seoul', ms).min >= krHours(ms)[0] + BURST_STALE_MIN;
 function fmtAge(ms) {
   const m = Math.floor(ms / 60e3);
   return m < 60 ? `${m}분` : m < 48 * 60 ? `${Math.floor(m / 60)}시간` : `${Math.floor(m / 1440)}일`;
@@ -1097,6 +1103,10 @@ function staleOf(market, valid, closed, ms = Date.now()) {
   const last = Math.max(...valid.map((q) => +new Date(q.asOf)).filter(Number.isFinite));
   if (!Number.isFinite(last)) return '';
   const age = ms - last;
+  if (market === 'KR' && age > BURST_STALE_MIN * 60e3 && burstOpen(ms) && closed?.KR !== marketClock('Asia/Seoul', ms).day) { // ③(206차)
+    if (valid.some((q) => q.marketStatus === 'OPEN')) return `${fmtAge(age)}째 갱신 없음`;
+    if (valid.every((x) => x.marketStatus === 'PREOPEN')) return '개장 후 갱신 없음';
+  }
   if (valid.some((q) => q.marketStatus === 'OPEN')) return age > STALE_OPEN_MIN * 60e3 ? `${fmtAge(age)}째 갱신 없음` : '';
   const s = REG_SESSION[market];
   if (!s || age <= 30 * 60e3) return '';
@@ -1106,7 +1116,9 @@ function staleOf(market, valid, closed, ms = Date.now()) {
 }
 // 개장 전(국내 08:00~09:00 첫 체결 전) — 네이버 시세가 모두 '개장 전'·어제 종가(0%)라 칸이 모두 무채색이다. 비어 보이지 않게 까닭을 한 줄로
 const preOpenText = (h) => `${h}시 개장 전이라 모두 어제 종가(0%)예요 — 첫 체결 뒤 1분쯤 지나 바뀌고, ${h + 1}시까지는 1분마다 새로 받아요.`; // 수능일처럼 늦게 여는 날은 10시(46차) · 아침 1분 갱신(121차)
-const preOpenNote = (key, valid, ms = Date.now()) => (key === 'KR' && valid.length && valid.every((q) => q.marketStatus === 'PREOPEN') ? preOpenText(Math.floor(krHours(ms)[0] / 60)) : '');
+// 개장 뒤에도 '개장 전' 시세 그대로 지연 경고가 뜨면(③·② — 수집이 밀림) '개장 전이라'가 틀리므로 그렇다고(206차 — 12/11 09:00~09:04 '9시 개장 전이라 …' 그대로)
+const PRE_STUCK = '개장 뒤 시세가 아직 안 들어와 칸은 개장 전 값 그대로예요 — 수집이 늦어지고 있어요(보통 개장 1분쯤 뒤 바뀌어요).';
+const preOpenNote = (key, valid, ms = Date.now()) => (key === 'KR' && valid.length && valid.every((q) => q.marketStatus === 'PREOPEN') ? (staleOf(key, valid, null, ms) ? PRE_STUCK : preOpenText(Math.floor(krHours(ms)[0] / 60))) : '');
 // 한국시간 'HH:MM' — 시각을 모르면 ''
 function hmKst(iso) {
   const t = Date.parse(iso);
@@ -1172,7 +1184,7 @@ function renderGroup(g, list, closed) {
 
 // 시장 묶음 요약 — 그룹 이름표와 '한눈에'가 같은 기준을 쓴다.
 // 수집 실패(ok:false) 종목은 집계에서 뺀다 — 넣으면 '전 종목 보합·마감'처럼 잘못 단정된다.
-const STALE_TIP = '보통 5분마다 갱신됩니다. 수집 봇(GitHub Actions)이 멈췄거나 시세 출처에 문제가 있을 수 있어요 — 도움말 FAQ 참고';
+const STALE_TIP = '보통 5분마다(평일 아침 국내 시세는 10시까지 1분마다) 갱신됩니다. 수집 봇(GitHub Actions)이 멈췄거나 시세 출처에 문제가 있을 수 있어요 — 도움말 FAQ 참고';
 function groupInfo(g, list, closed) {
   const valid = list.filter((q) => q && q.ok);
   const up = valid.filter((q) => (q.changePct ?? 0) > 0).length;
