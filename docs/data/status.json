@@ -1,1 +1,1 @@
-{"ai":{"state":"ok","model":"gemini-2.5-flash-lite","used":1,"cap":60},"budget":{"day":"2027-01-01","used":{"gemini-2.5-flash-lite":1},"out":{}},"dart":"ok"}
+{"ai":{"state":"ok","model":"gemini-2.5-flash-lite","used":0,"cap":60},"budget":{"day":"2027-01-02","used":{},"out":{}},"dart":"ok"}
